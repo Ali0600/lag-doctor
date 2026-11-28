@@ -370,63 +370,6 @@ SmartScreen is untouched). WebView2 itself still sends Windows' required diagnos
 data as your Windows settings allow, whatever an app does; once in a while a WebView2 process was seen holding a
 connection to Microsoft, as the runtime does on its own.
 
-## Experience Gained
-
-- **Windows systems programming from Python**: 21 ctypes modules over 19 Windows DLLs plus NVIDIA's NVML
-  (real-time and private ETW sessions, PDH, NtQuerySystemInformation, DXGI/DXCore, ICMP, WLAN) and no third-party
-  package at run time, with zero handles opened to the game and imports limited to the 264 standard-library modules
-  the shipped Python runtime itself reports it can import, both enforced by syntax-tree scans of the code, as is every
-  place that starts a program (a game starts only through Explorer's own ShellExecute, whose 6 COM slots are read
-  back from the SDK's headers); and a
-  desktop app in its own WebView2 window over raw COM vtables, with no loader DLL and its 106 slots and 36 IIDs pinned
-  against Microsoft's SDK IDL, whose tests drive the real window on CI through a whole recording (a stand-in recorder
-  on the real control channel) and crash its page and its browser process mid-recording to prove both recover.
-- **Telemetry on one clock**: 6 collectors (per-frame timing, a 4 Hz system sampler, 1 Hz NVIDIA telemetry,
-  1 Hz laptop fan speeds through ASUS's driver, read-only by construction, 2 Hz network probes, an ETW packet
-  tracker) stamped by QueryPerformanceCounter, so a stutter lines up with
-  the samples around it; the recorder takes 5–10 % of one logical CPU in a real game recording, and attaching and
-  detaching it in turns on a test game (without frame timing, which needs admin rights) moved the mean frame time by
-  less than 0.1 % in a CPU-bound workload.
-- **A diagnosis engine judged against ground truth**: 36 rules with lift-test attribution and
-  evidence-family scoring, scored end to end against LagLab, a fake game with 8 scenarios that logs what it
-  did wrong, and audited on real recordings: 11 bugs fixed, each with a test that fails on the old code, among them
-  a headline that put background programs ahead of a GPU held down by heat 97 % of the time; its bottleneck verdict
-  says how far off the next limit is (the CPU, the GPU or the screen, and how
-  many times faster the limiting part must get), from thread CPU time rather than PresentMon's CPU Busy, which
-  read 16.55 ms of a 16.9 ms GPU-bound frame.
-- **Testing that proves itself**: 6,020 tests, run in CI on GitHub's Windows runners on the exact Python the MSI
-  ships, with SHA-pinned actions, skipping pushes that change only docs (20 of the first 42 to main) under a test
-  that scans every job's inputs, beside jobs that run the built wheel in a fresh venv and the MSI on a throwaway
-  runner; the
-  hardware a runner lacks is declared, so those tests skip there by name and still fail on the laptop if a bug hides
-  the hardware, and the 45 tests on the real PresentMon get its release and gold captures fetched, pinned and cached
-  there, failing rather than skipping if they go missing; plus a mutation harness of 4,813 deliberate
-  sabotages in 78 specs that must each turn a test red, run on a throwaway copy of the tree with hash checks.
-- **Safe automation of system changes**: 7 opt-in fixes, applied from the terminal or the app's window through one
-  shared flow (the change shown first, then exactly that change, never while any recording runs), and a settings
-  sweep that edits a game's settings file between runs and puts it back byte for byte, all behind a write-ahead
-  journal, readback verification, undo and crash healing, with a handle-free identity check before touching any
-  process; the sweep compares settings by
-  Welch's t interval over warmed-up, interleaved runs, and its 38 whole-sweep tests stop, resume and fail it
-  on purpose.
-- **Supply chain and least privilege**: a per-machine WiX MSI of 249 files built in CI from pinned inputs (Python
-  runtime and PresentMon by SHA-256, WiX by SHA-512), installed, run from a fresh shell and uninstalled on a throwaway
-  runner with nothing left behind, its Start-menu shortcut and app ID read back from the installed link, its check
-  proven by 4 sabotaged builds, and promoted as those very bytes (no rebuild) to a draft release whose write token
-  lives in 1 of the release workflow's 2 jobs, which runs no third-party action; PresentMon checked through a deny-write handle and launched by that handle's resolved
-  path; only PresentMon and the ETW trace run elevated, in a windowless relay behind 1 UAC prompt that passes back
-  only the game's data and the player's own programs' byte totals; a capture service to replace that prompt, measured
-  on GitHub's runners before it was built (a 1-privilege LocalService service enabling all 13 ETW providers), that
-  reads each caller from its own token through the pipe and judges the game on its own handle-free snapshots,
-  installed by the MSI with no custom action and checked on a throwaway runner, where a standard account started it,
-  was refused stop and change-config, and recorded a stand-in game through it, with the service's running token read
-  back (1 privilege, its own unrestricted SID); its pipe locked 6 ways (first instance, local clients only, an exact
-  DACL, no access below medium integrity, identification-level clients, checked names), each lock tested against the
-  attack it stops.
-- **Review to fix**: closed all 49 findings (12 high) of an adversarial code review in 3 verified fix waves,
-  cut the capture save from 36 s to 2.6 s to fit the 5 s Windows gives a closing console, and traced a 14-minute
-  game recording with no frame timing to Windows keeping a packaged app's AppData files in a private copy.
-
 ## Credits
 
 Frame timing comes from [Intel PresentMon](https://github.com/GameTechDev/PresentMon) 2.6.0 (MIT licence),

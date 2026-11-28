@@ -483,15 +483,6 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   A Python scan that crashes exits 1 as a match does, so the planted run proves the scan only when its output shows the
   match (PR #78's first chain passed its planted check on a FileNotFoundError, and stopped only because the real scan
   crashed too).
-- **The README's Experience Gained carries totals** (tests, red-first sabotages and their specs, the tests on the real
-  PresentMon). Count them from the source, never the old figure plus your delta: `uv run pytest --collect-only -q`
-  for tests, the mutations in `tests/redfirst/*.json` for sabotages and specs. When PRs merge in parallel, the last
-  to land recounts on main: a total its PR did not touch goes stale without a merge conflict (after #4 and #5, and
-  again after #7). The PresentMon figure (45 since the trace lock's live relay test, 2026-11-26) is the tests that
-  run on CI with a download, not CI's "tests that use a download" count (46, one of which skips there): read a
-  counter at the commit
-  that set a figure before
-  correcting the figure against it.
 - **CI's runner lacks some of this laptop**: no GPU, NVIDIA driver, thermal sensors, ping replies or ASUS fan device
   (`asus_acpi`, declared before a CI run showed it: a GitHub VM has no ASUS firmware). (Its High
   performance plan has no power-mode slider; `slider_mode()` reads the plan's personality, so the power tests hold
