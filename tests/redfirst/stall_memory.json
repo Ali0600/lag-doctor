@@ -1,0 +1,323 @@
+[
+ {
+  "name": "the page-fault floor is raised",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "GAME_FAULTS_RISE_PS = 5000.0 ",
+  "new": "GAME_FAULTS_RISE_PS = 5000.1 ",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_each_memory_floor"
+  ]
+ },
+ {
+  "name": "the memory-growth floor is raised",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "GAME_GROWTH_MB = 32.0 ",
+  "new": "GAME_GROWTH_MB = 32.1 ",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_each_memory_floor"
+  ]
+ },
+ {
+  "name": "the growth is read over two seconds",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "GROWTH_LOOKBACK_S = 1.0\n",
+  "new": "GROWTH_LOOKBACK_S = 2.0\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_climbs_under_its_floor_each_second_is_no_growth"
+  ]
+ },
+ {
+  "name": "the system's hard faults stand in for the game's page faults",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        _Part(_system(cap, S.GAME_PAGE_FAULTS_PS), +1, lambda m: GAME_FAULTS_RISE_PS,\n",
+  "new": "        _Part(_system(cap, S.HARD_FAULTS_PS), +1, lambda m: GAME_FAULTS_RISE_PS,\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall"
+  ]
+ },
+ {
+  "name": "the memory's level stands in for its climb",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        _Part(_rise(_system(cap, S.GAME_PRIVATE_MB), GROWTH_LOOKBACK_S), +1, lambda m: GAME_GROWTH_MB,\n",
+  "new": "        _Part(_system(cap, S.GAME_PRIVATE_MB), +1, lambda m: GAME_GROWTH_MB,\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_games_memory_grew_says_so"
+  ]
+ },
+ {
+  "name": "the memory is judged at every residual",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "            if res == \"game_stall\":\n",
+  "new": "            if res:\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_never_joins_the_gpus_own_work"
+  ]
+ },
+ {
+  "name": "the memory is said whatever the lift test says",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    if memory_summary[\"label\"] == \"supports\":\n",
+  "new": "    if True:\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_bursts_as_often_in_quiet_time_names_no_loading",
+   "tests/test_analysis_frames_attribute.py::test_too_few_stalls_name_no_loading"
+  ]
+ },
+ {
+  "name": "a stall left out of the test still says its memory",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "            if hit is not None and ok:\n",
+  "new": "            if hit is not None:\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_left_out_of_the_test_is_never_said_to_have_taken_in_memory"
+  ]
+ },
+ {
+  "name": "a stall the memory did not move at says it did",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "            if hit is not None and ok:\n",
+  "new": "            if ok:\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_bursts_as_often_in_quiet_time_names_no_loading"
+  ]
+ },
+ {
+  "name": "quiet time never counts as active",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    active = [_evaluate(memory, bases, wa, wb)[0] is not None for wa, wb in windows] if measured else []\n",
+  "new": "    active = [False for wa, wb in windows] if measured else []\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_bursts_as_often_in_quiet_time_names_no_loading"
+  ]
+ },
+ {
+  "name": "each stall's chance is taken at one second",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "            chance[s] = _chance(active, index, s) if active else None\n",
+  "new": "            chance[s] = _chance(active, index, 1) if active else None\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_long_stalls_chance_of_meeting_a_burst_is_taken_at_its_own_length",
+   "tests/test_analysis_frames_attribute.py::test_stalls_longer_than_enough_quiet_stretches_are_left_out_never_judged_shorter"
+  ]
+ },
+ {
+  "name": "an unread memory's chance is still asked for",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "            chance[s] = _chance(active, index, s) if active else None\n",
+  "new": "            chance[s] = _chance(active, index, s)\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_capture_without_the_games_memory_readings_says_nothing_of_it"
+  ]
+ },
+ {
+  "name": "every stall is judged",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    judged = [chance[s] is not None for _, s in stalls]\n",
+  "new": "    judged = [True for _, s in stalls]\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_stalls_longer_than_enough_quiet_stretches_are_left_out_never_judged_shorter"
+  ]
+ },
+ {
+  "name": "the quiet share is never measured",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    b = math.fsum(c for _, c in kept) / n if kept else None\n",
+  "new": "    b = 0.0 if kept else None\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_bursts_as_often_in_quiet_time_names_no_loading",
+   "tests/test_analysis_frames_attribute.py::test_a_long_stalls_chance_of_meeting_a_burst_is_taken_at_its_own_length"
+  ]
+ },
+ {
+  "name": "a stall without a move counts as one",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    a_cnt, n = sum(1 for hit, _ in kept if hit is not None), len(kept)\n",
+  "new": "    a_cnt, n = sum(1 for hit, _ in kept), len(kept)\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_bursts_as_often_in_quiet_time_names_no_loading"
+  ]
+ },
+ {
+  "name": "the lift is the share alone",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    lift = (a_cnt / n) / max(b, LIFT_B_FLOOR) if b is not None else None\n",
+  "new": "    lift = (a_cnt / n) if b is not None else None\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_memory_that_bursts_as_often_in_quiet_time_names_no_loading"
+  ]
+ },
+ {
+  "name": "memory unread still counts as measured",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    measured = any(v is not None for v in bases.values())\n",
+  "new": "    measured = True\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_capture_without_the_games_memory_readings_says_nothing_of_it"
+  ]
+ },
+ {
+  "name": "the left-out count is not kept",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "             \"left_out\": len(stalls) - n}, judged)\n",
+  "new": "             \"left_out\": 0}, judged)\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_stalls_longer_than_enough_quiet_stretches_are_left_out_never_judged_shorter"
+  ]
+ },
+ {
+  "name": "the clause lands on the side line",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "                stalls.append((ev, why, len(why) - 1, took, slides[k]))\n",
+  "new": "                stalls.append((ev, why, len(why) - 2, took, slides[k]))\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall"
+  ]
+ },
+ {
+  "name": "an infinite z is kept",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "                                       \"z\": None if math.isinf(hit.z) else hit.z}\n",
+  "new": "                                       \"z\": hit.z}\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall"
+  ]
+ },
+ {
+  "name": "the clause loses its reading",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "                why[line_at] += f\"; meanwhile {hit.text}, {MEMORY_TAIL}\"\n",
+  "new": "                why[line_at] += f\"; meanwhile, {MEMORY_TAIL}\"\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall",
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_games_memory_grew_says_so"
+  ]
+ },
+ {
+  "name": "the summary leaves the memory out",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    summary[\"game_stall\"][\"memory\"] = memory_summary\n",
+  "new": "    summary[\"game_stall\"][\"memory_test\"] = memory_summary\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall",
+   "tests/test_analysis_frames_attribute.py::test_too_few_stalls_name_no_loading",
+   "tests/test_analysis_frames_attribute.py::test_a_capture_without_the_games_memory_readings_says_nothing_of_it"
+  ]
+ },
+ {
+  "name": "the memory becomes a summary entry of its own",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    summary[\"game_stall\"][\"memory\"] = memory_summary\n",
+  "new": "    summary[\"game_stall\"][\"memory\"] = summary[MEMORY_SIGNAL] = memory_summary\n",
+  "tests": [
+   "tests/test_analysis_frames_attribute.py::test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall"
+  ]
+ },
+ {
+  "name": "a neutral memory still leads the advice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if mem.get(\"label\") != \"supports\" or not a or not n or b is None:\n",
+  "new": "    if mem.get(\"label\") == \"x\" or not a or not n or b is None:\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_whose_memory_said_nothing_keep_their_advice"
+  ]
+ },
+ {
+  "name": "a missing quiet share still leads the advice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if mem.get(\"label\") != \"supports\" or not a or not n or b is None:\n",
+  "new": "    if mem.get(\"label\") != \"supports\" or not a or not n:\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_whose_memory_said_nothing_keep_their_advice"
+  ]
+ },
+ {
+  "name": "a missing count still leads the advice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if mem.get(\"label\") != \"supports\" or not a or not n or b is None:\n",
+  "new": "    if mem.get(\"label\") != \"supports\" or b is None:\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_whose_memory_said_nothing_keep_their_advice"
+  ]
+ },
+ {
+  "name": "quiet time that never moved reads as a share",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return \"none\" if b <= 0 else (\"under 1%\" if b < 0.005 else f\"{100 * b:.0f}%\")\n",
+  "new": "    return \"none\" if b < 0 else (\"under 1%\" if b < 0.005 else f\"{100 * b:.0f}%\")\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "a tiny quiet share rounds to none",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return \"none\" if b <= 0 else (\"under 1%\" if b < 0.005 else f\"{100 * b:.0f}%\")\n",
+  "new": "    return \"none\" if b <= 0 else (\"under 1%\" if b < 0.0005 else f\"{100 * b:.0f}%\")\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "the left-out stalls go unsaid",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        left = f\"; {took[3]} too long to judge against the quiet time were left out\" if took[3] else \"\"\n",
+  "new": "        left = \"\"\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "the finding says nothing of the memory",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        c.neutral(\"frame_timing\", f\"in {took[0]} of {took[1]} of them the game took in memory faster than usual, \"\n",
+  "new": "        c.neutral(\"frame_timing\", f\"in {took[1]} of {took[1]} of them the game took in memory faster than usual, \"\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "the other stalls lose the old advice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                  + ([(f\"At the other {others} it paused on its own\", STALL_PAUSE_ADVICE)] if others > 0 else [])\n",
+  "new": "                  + []\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "no other stall still gets the old advice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                  + ([(f\"At the other {others} it paused on its own\", STALL_PAUSE_ADVICE)] if others > 0 else [])\n",
+  "new": "                  + ([(f\"At the other {others} it paused on its own\", STALL_PAUSE_ADVICE)] if others >= 0 else [])\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "the old first advice stays beside the new",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                  + advice[1:])\n",
+  "new": "                  + advice)\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "the summary gets no tail",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    tail = f\"; at {took[0]} of them it was taking in memory, {attribute.MEMORY_TAIL}\" if took else \"\"\n",
+  "new": "    tail = \"\"\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that"
+  ]
+ },
+ {
+  "name": "the example line is cut where it was",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "_text(ev.detail['why'][1], 400)}",
+  "new": "_text(ev.detail['why'][1], 320)}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_stall_lines_memory_clause_is_kept_whole_in_its_example"
+  ]
+ }
+]

@@ -345,10 +345,14 @@ def test_causes_blocked_by_the_same_missing_source_are_listed_together():
 def test_every_cause_has_a_problem_label_and_a_neutral_topic():
     import re
     from pathlib import Path
-    from lagdoctor.analysis import rules
+    from lagdoctor.analysis import attribute, rules
     from lagdoctor.report import labels
     src = (Path(__file__).resolve().parents[1] / "lagdoctor" / "analysis" / "attribute.py").read_text(encoding="utf-8")
-    produced = {r.cause for r in rules.RULES} | set(re.findall(r'_Cause\("([a-z_]+)"', src)) | {"game_stall", "gpu_spike"}
+    # a cause named by a module constant counts too; the game's memory is the one signal built as a _Cause that is no
+    # cause (it never reaches ev.causes, tests/test_analysis_frames_attribute.py), so it alone is left out
+    built = {lit or getattr(attribute, const) for lit, const in re.findall(r'_Cause\((?:"([a-z_]+)"|([A-Z][A-Z_]*))', src)}
+    assert attribute.MEMORY_SIGNAL in built
+    produced = {r.cause for r in rules.RULES} | (built - {attribute.MEMORY_SIGNAL}) | {"game_stall", "gpu_spike"}
     assert len(produced) > 30                       # the scan found the real lists, not nothing
     assert produced <= set(labels.CAUSES), sorted(produced - set(labels.CAUSES))
     assert set(labels.TOPICS) == set(labels.CAUSES), sorted(set(labels.TOPICS) ^ set(labels.CAUSES))

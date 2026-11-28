@@ -1517,6 +1517,61 @@ def test_a_causes_example_keeps_a_long_why_line_whole():
     assert f"For example at 2.0 s: {line}." in [e.text for e in res.evidence]
 
 
+def test_a_stall_lines_memory_clause_is_kept_whole_in_its_example():
+    # the longest a stall's line runs with what the game's memory did beside it
+    line = ("nothing else that moved explains it: in a frame held 1160 ms the game's busiest thread ran 105 ms less "
+            "than usual, nearer waiting (290 ms less) than working through it (870 ms more); the GPU's share of it is "
+            "unknown, so the game waited on itself; meanwhile it took in memory at 1,160,000 page faults a second "
+            "(normally 118,000), as when a game loads data")
+    assert 320 < len(line) < 400
+    res = run("game_stall", make(), events=stalls(line), causes={"game_stall": lift("supports", a=6, n=6, lift_=None)})
+    assert f"For example at 2.0 s: {line}." in [e.text for e in res.evidence]
+
+
+def stalls(line="a line", n=6):
+    return [LagEvent(id=i, kind="stutter", t_start=1.0 + i, t_end=1.15 + i, severity=150.0,
+                     detail={"side": "cpu", "why": ["side line", line]}, causes=["game_stall"]) for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("mem, stalls_n, line, titles", [
+    ({"a": 4, "n": 6, "lift": 3.14, "b": 0.2, "label": "supports", "left_out": 0}, 6,
+     "In 4 of 6 of them the game took in memory faster than usual, against 20% of the quiet stretches as long, as when "
+     "a game loads data.",
+     ["The game was taking in memory at 4 of them", "At the other 2 it paused on its own"]),
+    # quiet time that never moved: never "50 times as often", the floored lift's reciprocal
+    ({"a": 6, "n": 6, "lift": 50.0, "b": 0.0, "label": "supports", "left_out": 2}, 8,
+     "In 6 of 6 of them the game took in memory faster than usual, against none of the quiet stretches as long, as "
+     "when a game loads data; 2 too long to judge against the quiet time were left out.",
+     ["The game was taking in memory at 6 of them", "At the other 2 it paused on its own"]),
+    ({"a": 6, "n": 6, "lift": 200.0, "b": 0.004, "label": "supports"}, 6,
+     "In 6 of 6 of them the game took in memory faster than usual, against under 1% of the quiet stretches as long, as "
+     "when a game loads data.",
+     ["The game was taking in memory at 6 of them"]),
+])
+def test_stalls_the_game_spent_taking_in_memory_lead_its_advice_with_that(mem, stalls_n, line, titles):
+    res = run("game_stall", make(), events=stalls(n=stalls_n),
+              causes={"game_stall": lift("supports", a=stalls_n, n=stalls_n, lift_=None, memory=mem)})
+    assert is_finding(res), res
+    texts = [e.text for e in res.evidence]
+    assert line in texts, texts
+    assert [f.title for f in res.fixes] == titles + ["Note where in the game it happens"], res.fixes
+    assert not any("nothing else on the PC moved" in f.detail for f in res.fixes), res.fixes
+    assert res.summary.endswith(f"; at {mem['a']} of them it was taking in memory, as when a game loads data."), res.summary
+
+
+@pytest.mark.parametrize("mem", [{"a": 3, "n": 6, "lift": 1.6, "b": 0.31, "label": "neutral"},
+                                 {"a": 3, "n": 6, "lift": None, "b": None, "label": "supports"},
+                                 {"a": None, "n": 6, "lift": 3.0, "b": 0.1, "label": "supports"},
+                                 {"a": 3, "n": 0, "lift": 3.0, "b": 0.1, "label": "supports"},
+                                 {"label": "not_measured"}, "junk", None])
+def test_stalls_whose_memory_said_nothing_keep_their_advice(mem):
+    kw = {} if mem is None else {"memory": mem}
+    res = run("game_stall", make(), events=stalls(), causes={"game_stall": lift("supports", a=6, n=6, lift_=None, **kw)})
+    assert is_finding(res), res
+    assert res.fixes[0].title == "Nothing on this PC moved at those moments", res.fixes
+    assert not any("memory" in e.text for e in res.evidence) and "memory" not in res.summary
+
+
 def test_a_signal_read_with_no_usual_level_is_never_said_not_measured_by_the_rules():
     # attribution says "there was too little quiet time ... to tell its usual level" (the time behind another window
     # left out of its baseline); beside it the rules said the same causes "were not measured" and that there were "no

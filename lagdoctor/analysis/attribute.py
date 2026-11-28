@@ -54,6 +54,10 @@ THREAD_EXTRA_MS = 31.25      # WT 3.5, LC 0.5: two 15.625 ms accounting ticks of
 THREAD_BUSY = 0.85           # LC 3.2: a thread at >= 0.85 of a CPU is busy, not waiting
 IO_EXTRA_BPS = 1 << 20       # [inferred] >= 1 MiB more game reads than normal in that second
 FAULTS_RISE_PS = 1000.0      # LC 4.7 (PAL, S30): Pages Input/sec > 1000 is a warning
+GAME_FAULTS_RISE_PS = 5000.0     # [inferred] a stall's memory: 5,000 more of the game's page faults a second (about
+                                 # 20 MB of 4 KiB pages), past the near-zero quiet level a 2D game can have
+GAME_GROWTH_MB = 32.0            # [inferred] ... or the game's private memory up 32 MB within a second
+GROWTH_LOOKBACK_S = 1.0
 RAM_LOW_FRAC = 0.10          # LC 4.7 (PAL, S30): available < 10 % of RAM is a warning ...
 RAM_LOW_MB = 64.0            # LC 4.7 (PAL, S30): ... < 64 MB critical (used when the RAM size is unknown)
 OTHERS_ONE_PCT = 100.0       # LC 4.6: one non-game process using >= 1 logical CPU more ...
@@ -842,6 +846,48 @@ def _causes(cap: Capture, others: _Others) -> list[_Cause]:
     ]
 
 
+MEMORY_TAIL = "as when a game loads data"
+MEMORY_SIGNAL = "game_memory"   # no cause: never in ev.causes nor a summary key, so labels.CAUSES has none for it
+                                # (tests/test_report.py's scan of the causes built here leaves it out by this name)
+
+
+def _memory(cap: Capture) -> _Cause:
+    """What the game's own memory did at a stall it waited through on itself (DESIGN "Attribution", a stall's memory):
+    its page faults, soft and hard together, and its private memory's climb within a second. No cause of its own: on
+    the owner's recordings both moved at 56 % of the stutters another cause explained, the ones the game read from disk
+    among them, so a cause would take moments from the causes that made the game take in memory. At a stall nothing
+    else explains, it says what the game was doing, and only where that comes more often than in quiet time (the lift
+    test), since the game's page faults burst in about 15 % of quiet seconds there too."""
+    return _Cause(MEMORY_SIGNAL, [
+        _Part(_system(cap, S.GAME_PAGE_FAULTS_PS), +1, lambda m: GAME_FAULTS_RISE_PS,
+              "it took in memory at {v} page faults a second (normally {n})", lambda v: f"{v:,.0f}"),
+        _Part(_rise(_system(cap, S.GAME_PRIVATE_MB), GROWTH_LOOKBACK_S), +1, lambda m: GAME_GROWTH_MB,
+              "its memory grew {v} within a second (normally {n})", lambda v: f"{v:.0f} MB")],
+        why_missing="no page-fault or memory readings for the game")
+
+
+def _memory_test(memory: _Cause, bases: dict[int, _Baseline | None], windows: list[tuple[float, float]],
+                 index: list[int], stalls: list[tuple[_Hit | None, int]]) -> tuple[dict[str, Any], list[bool]]:
+    """The lift test of the game's memory over the stalls (each its hit, or None, and its window's slides), against
+    the quiet windows, as the causes take it but with each stall's chance taken at its own window length: one longer
+    than MIN_BASE_WINDOWS quiet stretches reach is left out (`left_out`), never judged at a shorter length as
+    _expected does, since the game's page faults burst often enough in quiet time that a shorter one understates the
+    chance. ({a, n, b, lift, label, left_out}, whether each stall was judged)."""
+    measured = any(v is not None for v in bases.values())
+    active = [_evaluate(memory, bases, wa, wb)[0] is not None for wa, wb in windows] if measured else []
+    chance: dict[int, float | None] = {}
+    for _, s in stalls:
+        if s not in chance:
+            chance[s] = _chance(active, index, s) if active else None
+    judged = [chance[s] is not None for _, s in stalls]
+    kept = [(hit, chance[s]) for (hit, s), ok in zip(stalls, judged) if ok]
+    a_cnt, n = sum(1 for hit, _ in kept if hit is not None), len(kept)
+    b = math.fsum(c for _, c in kept) / n if kept else None
+    lift = (a_cnt / n) / max(b, LIFT_B_FLOOR) if b is not None else None
+    return ({"a": a_cnt, "n": n, "b": b, "lift": lift, "label": _label(a_cnt, n, lift, measured=measured),
+             "left_out": len(stalls) - n}, judged)
+
+
 def _load_part(cap: Capture) -> _Part:
     """The whole machine's CPU use, the game's included, in CPUs (100 = one logical CPU): what turbo answers to. A
     rise counts at background_cpu's floor for all programs together, two logical CPUs (LC 4.6)."""
@@ -1139,6 +1185,8 @@ def attribute(cap: Capture, fr: dict[str, list], events: Iterable[LagEvent], bou
     slides = [_slides(e.t_start - WINDOW_BEFORE_S, e.t_end + WINDOW_AFTER_S, _grid_stride(start, end)) for e in targets]
 
     bases = {c.name: {k: _baseline(p.series, windows) for k, p in enumerate(c.parts)} for c in causes}
+    memory = _memory(cap)
+    memory_bases = {k: _baseline(p.series, windows) for k, p in enumerate(memory.parts)}
     thread_base = _baseline(thread, windows)
     thread_tick = _tick_spread(thread, windows, thread_base)
     load = _load_part(cap)
@@ -1217,7 +1265,8 @@ def attribute(cap: Capture, fr: dict[str, list], events: Iterable[LagEvent], bou
     residual_counts = {"gpu_spike": 0, "game_stall": 0, "game_cpu_spike": 0}
     worked = 0                            # of game_cpu_spike's, the frozen frames the ticks showed worked through
     blame_cache: dict = {}
-    for ev, (side, side_line, side_source), hits, measured, explained in acts:
+    stalls: list[tuple[LagEvent, list[str], int, _Hit | None, int]] = []   # game_stall's: its why, line, memory, slides
+    for k, (ev, (side, side_line, side_source), hits, measured, explained) in enumerate(acts):
         ranked = sorted(hits.values(), key=lambda h: (-weight[h.cause] * min(h.z, Z_CAP) / Z_MIN,
                                                       CAUSE_ORDER.index(h.cause)))
         why = [side_line] + [h.text for h in ranked]
@@ -1239,6 +1288,9 @@ def attribute(cap: Capture, fr: dict[str, list], events: Iterable[LagEvent], bou
             if explained and line.startswith(NOTHING_MOVED):    # a move ruled out here still moved: never "nothing"
                 line = RULED_OUT + line[len(NOTHING_MOVED):]
             why.append(line)
+            if res == "game_stall":
+                took = _evaluate(memory, memory_bases, ev.t_start - WINDOW_BEFORE_S, ev.t_end + WINDOW_AFTER_S)[0]
+                stalls.append((ev, why, len(why) - 1, took, slides[k]))
         for h in ranked:
             blame = _blame_process(h.cause, others, windows, ev, blame_cache)
             if blame:
@@ -1258,6 +1310,15 @@ def attribute(cap: Capture, fr: dict[str, list], events: Iterable[LagEvent], bou
             first_counts[names[0]] = first_counts.get(names[0], 0) + 1
             first_time[names[0]] = first_time.get(names[0], 0.0) + max(0.0, ev.t_end - ev.t_start)
 
+    # 5: what the game's memory did at the stalls, said only where it beat chance over them all
+    memory_summary, judged = _memory_test(memory, memory_bases, windows, index, [(hit, s) for *_, hit, s in stalls])
+    if memory_summary["label"] == "supports":
+        for (ev, why, line_at, hit, _), ok in zip(stalls, judged):
+            if hit is not None and ok:
+                why[line_at] += f"; meanwhile {hit.text}, {MEMORY_TAIL}"
+                ev.detail["memory"] = {"value": hit.value, "normal": hit.normal,
+                                       "z": None if math.isinf(hit.z) else hit.z}
+
     total_time = math.fsum(max(0.0, e.t_end - e.t_start) for e in targets) or 1.0
     for name, cnt in residual_counts.items():
         if name == "game_cpu_spike":          # `a` stays the signal's count; these are the residual's own: a thread
@@ -1270,6 +1331,7 @@ def attribute(cap: Capture, fr: dict[str, list], events: Iterable[LagEvent], bou
         summary[name] = {"a": cnt, "n": n, "share": 0.0, "lift": None, "label": _label(cnt, n, None, True),
                          "b": None, "weight": 1.0, "time_share": 0.0, "baseline_guard_s": guard,
                          "why": "nothing else moved", "residual": cnt}
+    summary["game_stall"]["memory"] = memory_summary
     for name, entry in summary.items():
         entry["share"] = first_counts.get(name, 0) / n
         entry["time_share"] = first_time.get(name, 0.0) / total_time

@@ -549,6 +549,170 @@ def test_without_system_samples_the_cause_is_unknown_not_a_stall():
     assert summary["game_cpu_spike"]["label"] == "not_measured" and summary["game_stall"]["a"] == 0
 
 
+# --------------------------------------------------------------------------------- a stall's memory ---
+
+MEM_BASE = dict(BASE, **{S.GAME_PAGE_FAULTS_PS: 8000.0, S.GAME_PRIVATE_MB: 4000.0})
+FAULTS = {S.GAME_PAGE_FAULTS_PS: 60000.0}
+MEM_HOT = (-1.0, 1.5)                 # a stall's whole window, so its busiest second reads the burst at any start
+MEANWHILE = "; meanwhile "
+
+
+def no_memory_said(events):
+    return not any(MEANWHILE in w for e in events for w in e.detail["why"]) and not any("memory" in e.detail
+                                                                                         for e in events)
+
+
+def test_a_stall_while_the_game_took_in_memory_says_so_and_stays_the_games_own_stall():
+    # On the owner's recordings 42 % of the lag moments read "nothing else moved ... the game waited on itself",
+    # and in about a third of those the game's own page faults had burst, a rate 4 times their quiet one
+    events, summary = analyse(lag_cap(base=MEM_BASE, during=FAULTS, hot=MEM_HOT))
+    assert firsts(events) == ["game_stall"] * 6
+    mem = summary["game_stall"]["memory"]
+    assert (mem["a"], mem["n"], mem["label"]) == (6, 6, "supports"), mem
+    # no cause of its own, so it needs no label (test_report's scan of the causes attribution names)
+    assert at.MEMORY_SIGNAL not in summary and all(e.causes == ["game_stall"] for e in events)
+    for e in events:
+        line = e.detail["why"][1]
+        assert line.endswith("so the game waited on itself; meanwhile it took in memory at 60,000 page faults a second "
+                             "(normally 8,000), as when a game loads data"), line
+        assert e.detail["memory"] == {"value": 60000.0, "normal": 8000.0, "z": None}
+
+
+def test_a_stall_while_the_games_memory_grew_says_so():
+    events, summary = analyse(lag_cap(base=MEM_BASE, during={S.GAME_PRIVATE_MB: 4300.0}))
+    assert firsts(events) == ["game_stall"] * 6 and summary["game_stall"]["memory"]["label"] == "supports"
+    for e in events:
+        v = e.detail["memory"]["value"]
+        assert at.GAME_GROWTH_MB <= v <= 300.0, v
+        assert e.detail["why"][1].endswith(f"; meanwhile its memory grew {v:.0f} MB within a second (normally 0 MB), "
+                                           "as when a game loads data"), e.detail["why"]
+
+
+def test_memory_that_climbs_under_its_floor_each_second_is_no_growth():
+    # 5 MB a tick from 2 s before each stall: 20 MB within any second, under the 32 MB floor, though over two seconds
+    # it climbs 40 (the "within a second" the line says is the lookback)
+    def climb(s):
+        h = next((h for h in TIMES if h - 2.0 <= s <= h + 0.5), None)
+        return 4000.0 if h is None else 4000.0 + 5.0 * round((s - h + 2.0) / 0.25)
+    cap = lag_cap(base=MEM_BASE)
+    cap.system[S.GAME_PRIVATE_MB] = [climb(s) for s in cap.system[S.T]]
+    events, summary = analyse(cap)
+    mem = summary["game_stall"]["memory"]
+    assert firsts(events) == ["game_stall"] * 6 and (mem["a"], mem["n"]) == (0, 6) and no_memory_said(events), mem
+
+
+def test_stalls_longer_than_enough_quiet_stretches_are_left_out_never_judged_shorter():
+    # a stall's chance of meeting a burst grows with its window: one longer than the quiet stretches can be judged
+    # against reads no verdict, where taking its chance at a shorter length would understate it
+    def stalls_of(duration):
+        return analyse(lag_cap(stutter_ms=2400.0, base=MEM_BASE, during=FAULTS, hot=(-1.0, 3.6), duration=duration))
+    events, summary = stalls_of(30.0)
+    mem = summary["game_stall"]["memory"]
+    assert firsts(events) == ["game_stall"] * 12 and (mem["left_out"], mem["n"]) == (12, 0), mem
+    assert mem["label"] == "too_few_events" and no_memory_said(events), mem
+    _, summary = stalls_of(34.0)            # 4 s more quiet time at the end: long enough stretches to judge them
+    assert summary["game_stall"]["memory"]["label"] == "supports", summary["game_stall"]["memory"]
+
+
+def test_a_stall_left_out_of_the_test_is_never_said_to_have_taken_in_memory():
+    # six short stalls the quiet time can judge, and a 10 s one it cannot: the memory moved at all seven, and only the
+    # six judged say so
+    cap = lag_cap(base=MEM_BASE, duration=60.0)
+    b = SeriesBuilder(F.ALL)
+    t = 0.5
+    while t < 59.8:
+        hold = next((ms for h, ms in [(h, 160.0) for h in TIMES] + [(40.0, 10000.0)] if h <= t < h + 0.01), None)
+        t += (hold or 10.0) / 1000.0
+        b.add(t=t, frame_ms=hold or 10.0, cpu_busy_ms=hold or 10.0, gpu_busy_ms=0.5, displayed=1,
+              display_ms=hold or 10.0, frame_type="Application")
+    cap.frames = b.build()
+    set_spans(cap, [(h + MEM_HOT[0], h + MEM_HOT[1]) for h in TIMES] + [(39.0, 51.5)], FAULTS)
+    events, summary = analyse(cap)
+    mem = summary["game_stall"]["memory"]
+    assert all(e.causes[:1] == ["game_stall"] for e in events), firsts(events)
+    assert mem["label"] == "supports" and mem["left_out"] >= 1, mem
+    long = [e for e in events if e.t_end > 45.0]
+    assert long and all(MEANWHILE not in w for e in long for w in e.detail["why"]) and not any("memory" in e.detail
+                                                                                              for e in long)
+    assert all(e.detail["why"][1].endswith(f"{at.MEMORY_TAIL}") for e in events if e.t_end < 30.0)
+
+
+def stall_bursts(stalls, quiet, duration=60.0):
+    """The six stalls of TIMES, the game's page faults bursting through the whole window of those in `stalls` and on
+    the single ticks at `quiet` in quiet time; elsewhere they alternate 7,000 and 9,000 a second, so they have a
+    spread of their own."""
+    cap = lag_cap(base=MEM_BASE, duration=duration)
+    cap.system[S.GAME_PAGE_FAULTS_PS] = [7000.0 if k % 2 else 9000.0 for k in range(len(cap.system[S.T]))]
+    return set_spans(cap, [(h + MEM_HOT[0], h + MEM_HOT[1]) for h in stalls] + [(q, q) for q in quiet], FAULTS)
+
+
+def test_memory_that_bursts_as_often_in_quiet_time_names_no_loading():
+    # the game's page faults burst in 15 % of the owner's quiet seconds too: a burst at a stall counts only where it
+    # comes more often than chance, by the lift test the causes take
+    half = (4.0, 12.0, 20.0)
+    events, summary = analyse(stall_bursts(half, ()))
+    mem = summary["game_stall"]["memory"]
+    assert (mem["a"], mem["n"], mem["label"]) == (3, 6, "supports"), mem
+    assert sum(MEANWHILE in e.detail["why"][1] for e in events) == 3
+    events, summary = analyse(stall_bursts(half, tuple(28.0 + 4.0 * k for k in range(8))))
+    mem = summary["game_stall"]["memory"]
+    assert mem["a"] == 3 and mem["b"] >= 0.25 and mem["lift"] < at.LIFT_MIN and mem["label"] == "neutral", mem
+    assert firsts(events) == ["game_stall"] * 6 and no_memory_said(events)
+
+
+def test_a_long_stalls_chance_of_meeting_a_burst_is_taken_at_its_own_length():
+    # a 0.9 s frozen frame's window holds three 1 s windows, so the same bursts in quiet time (one tick every 6 s) meet
+    # more of its windows than of a short stutter's: the short stalls' memory beats chance, the long ones' does not
+    def capture(stutter_ms):
+        cap = stall_bursts((4.0, 12.0, 20.0), tuple(28.0 + 6.0 * k for k in range(16)), duration=124.0)
+        cap.frames = lag_cap(base=MEM_BASE, duration=124.0, stutter_ms=stutter_ms).frames
+        return analyse(cap)
+    events, summary = capture(900.0)
+    mem = summary["game_stall"]["memory"]
+    assert firsts(events) == ["game_stall"] * 6 and mem["a"] == 3 and mem["b"] >= 0.25, mem
+    assert mem["label"] == "neutral" and no_memory_said(events), mem
+    _, summary = capture(160.0)
+    short = summary["game_stall"]["memory"]
+    assert short["label"] == "supports" and short["b"] < 0.8 * mem["b"], (short, mem)
+
+
+@pytest.mark.parametrize("k, normal, ok, short", [
+    (0, 8000.0, 13000.0, 12999.9),        # 5,000 more page faults a second
+    (1, 0.0, 32.0, 31.9),                 # the game's memory up 32 MB within a second
+])
+def test_each_memory_floor(k, normal, ok, short):
+    part = at._memory(lag_cap()).parts[k]
+    base = at._Baseline(normal, 0.0)                  # MAD 0: z is infinite, so only the floor decides
+    assert at._judge(part, base, ok)[0] and not at._judge(part, base, short)[0]
+
+
+def test_memory_never_joins_a_moment_another_cause_explains():
+    # a game's memory moves with most of its stutters, the ones it read from disk among them: no cause of its own
+    events, summary = analyse(lag_cap(base=MEM_BASE, during={**FAULTS, **READS}, hot=MEM_HOT))
+    assert firsts(events) == ["asset_streaming"] * 6 and no_memory_said(events)
+    assert summary["game_stall"]["memory"]["n"] == 0
+
+
+def test_memory_never_joins_the_gpus_own_work():
+    events, _ = analyse(lag_cap(stutter_gpu_ms=158.0, base=MEM_BASE, during=FAULTS, hot=MEM_HOT))
+    assert firsts(events) == ["gpu_spike"] * 6 and no_memory_said(events)
+
+
+def test_too_few_stalls_name_no_loading():
+    events, summary = analyse(lag_cap(TIMES[:4], base=MEM_BASE, during=FAULTS, hot=MEM_HOT))
+    assert firsts(events) == ["game_stall"] * 4 and no_memory_said(events)
+    assert summary["game_stall"]["memory"]["label"] == "too_few_events"
+
+
+def test_a_capture_without_the_games_memory_readings_says_nothing_of_it():
+    events, summary = analyse(lag_cap())
+    mem = summary["game_stall"]["memory"]
+    assert mem["label"] == "not_measured" and mem["b"] is None and no_memory_said(events), mem
+    assert all(e.detail["why"][1].endswith("so the game waited on itself") for e in events)
+    _, summary = analyse(lag_cap(stutter_ms=900.0))      # a stall longer than one window, the memory still unread
+    assert summary["game_stall"]["memory"]["label"] == "not_measured", summary["game_stall"]["memory"]
+
+
 def test_the_side_comes_from_the_slowest_presented_frame_not_the_displayed_one():
     # composition dropped the 160 ms frame; the 0.7 ms frame after it (GPU busy 0.6 ms, r = 0.86) is the
     # one on screen. The slow side is still the CPU's.

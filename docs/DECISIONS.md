@@ -251,6 +251,24 @@
 
 ---
 
+## 2026-11-28: A stall's memory: what the game was doing, not a cause of its own
+
+From a list of next steps, the owner picked explaining the moments that read "the game waited on itself" ("do A"):
+on the owner's recordings 42 % of the lag moments ended in that line, which says nothing on the PC moved. The game's
+own page faults and private memory, recorded on every tick and read by no analysis, had burst at about a third of
+them, 4 times as often as in quiet time. How to use them was settled in this change:
+- **A: a note on `game_stall`, behind the lift test (chosen in this change)**: the stall stays the game's own; its
+  line says what the memory did, only where that beat chance over all the stalls. Nothing else in any analysis moves.
+- **B: a cause of its own, in the lift test beside the others (rejected)**: the memory moved at 56 % of the stutters
+  another cause explained, the disk's among them, so it would take moments from the causes that made the game take
+  in memory, and change headlines with them.
+- **C: a note per moment, without the lift test (rejected)**: the game's page faults burst in about 15 % of quiet
+  seconds too, so many such notes would be coincidence.
+
+Revisit hook: `attribute._memory` and `_memory_test`; for B, `attribute._causes` and `CAUSE_ORDER`.
+
+---
+
 ## 2026-11-28: An offline game's network checks: told from its own traffic, no switch
 
 The owner asked for a way to ignore networking for games known to play offline, a click or a checkbox, and

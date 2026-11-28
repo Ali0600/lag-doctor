@@ -1548,6 +1548,27 @@ frames worked through (a thread saturated all along says nothing of the moment).
 cannot clear (the game's frames are under one refresh apart), and in composed GPU-bound play most dropped frames pass
 the refresh test, so there the share decides. No cause at all when the sampler did not measure that moment.
 
+A stall's memory (`attribute._memory`, `_memory_test`): at the stalls the residual names `game_stall`, the game's own
+memory says what it was doing, when it moved there more often than chance. Two signals, judged as the causes' are (a
+robust z of 3.5 over the quiet windows, and a floor): the game's page faults, soft and hard together
+(`game_page_faults_ps`), 5,000 a second over their quiet level, or its private memory (`game_private_mb`) up 32 MB
+within a second (`_rise` over 1 s). They are no cause of their own: on the owner's recordings both moved at 56 % of
+the stutters another cause explained (those the game read from disk among them), so a cause would take moments from
+the causes that made the game take in memory, and the game's page faults burst in about 15 % of quiet seconds too, so
+one burst at one stall says nothing alone. The lift test over the stalls, against the quiet windows at each stall's own
+window length, decides (n >= 5, a >= 3, a / n >= 0.30, lift >= 2). A stall longer than `MIN_BASE_WINDOWS` quiet
+stretches reach is left out (`left_out`), never judged at the longest length they do reach as the causes' `_expected`
+does: with bursts that common in quiet time, a shorter length understates the chance (a review's simulation passed
+coincidence in 12 of 15 tries with 25 s stalls between short quiet stretches). Only then does each judged stall where
+memory moved gain "; meanwhile ..., as when a game loads data" on its line and its reading in `detail["memory"]`, and
+the `game_stall` finding a line with the count and the quiet stretches' share (never the lift as a ratio: a quiet share
+under `LIFT_B_FLOOR` would read as "50 times as often"), in `frame_timing`, so its score and coverage stay as they
+were; a tail on its summary; and "The game was taking in memory at N of them" in place of "Nothing on this PC moved at
+those moments" as its first advice, with "At the other M it paused on its own" keeping the old advice for the rest.
+`summary["game_stall"]["memory"]` holds `{a, n, b, lift, label, left_out}` whatever the verdict. Replayed
+over the owner's 15 recordings on 2026-11-28 it named the memory at 131 of their 272 stalls, in 9 of them, and at none
+of LagLab's end-to-end runs, whose wait hitch takes no memory; nothing else in any of the 49 analyses changed.
+
 | side | signal that moved | cause id |
 |---|---|---|
 | CPU | game's busiest thread up | `game_cpu_spike` (the game's own work: loading, shader compiles, logic) |
@@ -1564,6 +1585,7 @@ the refresh test, so there the share decides. No cause at all when the sampler d
 | none | nothing moved, the game kept presenting and Windows left its frames off the screen | none (the screen held) |
 | none | nothing moved, the thread worked through a long frozen frame | `game_cpu_spike` |
 | none | nothing moved, thread idle | `game_stall` (the game waited on itself) |
+| none | nothing moved, thread idle, the game's page faults or memory up at more stalls than chance | `game_stall`, its line saying what the memory did |
 
 Blame for the background causes names the processes whose own rise clears the cause's floor (CPU: 25 % of a
 CPU; disk and GPU: the cause floors), ordered by rise (`detail["process_rises"]`), never by PID. Every process
