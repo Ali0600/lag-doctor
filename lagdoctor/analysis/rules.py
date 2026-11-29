@@ -1466,7 +1466,7 @@ def _gpu_throttle(cap: Capture, ctx: dict) -> Any:
     verdict = attribute.fan_verdict(cap) if held else None
     res = c.conclude("The GPU slows down from heat or power limits",
                      f"The NVIDIA driver held the GPU's clock down for much of {c.env.part}, which lowers the frame "
-                     "rate while the GPU is the limit.", _heat_fixes(verdict))
+                     "rate while the GPU is the limit.", _heat_fixes(verdict), _first_cause_ids(e, ("gpu_throttle",)))
     if isinstance(res, Finding):        # how deep, second: context after scoring, never a point for or against
         depth = _nv_depth_text(e, power=limited and not held)
         if depth:
@@ -1604,9 +1604,10 @@ def _cpu_throttle(cap: Capture, ctx: dict) -> Any:
         return c.conclude("The CPU ran below its base clock",
                           f"The processor ran below its base clock for most of {e.part} while Windows reported no "
                           "limit; a power mode set outside Windows, such as the laptop maker's quiet mode, can hold it "
-                          "there.", fixes)
+                          "there.", fixes, _first_cause_ids(e, ("cpu_throttle",)))
     return c.conclude("The CPU slows down from heat or power limits",
-                      "Windows reported the processor running below its full speed while the game needed it.", fixes)
+                      "Windows reported the processor running below its full speed while the game needed it.", fixes,
+                      _first_cause_ids(e, ("cpu_throttle",)))
 
 
 def _vram_overflow(cap: Capture, ctx: dict) -> Any:
@@ -1656,7 +1657,8 @@ def _vram_overflow(cap: Capture, ctx: dict) -> Any:
              _held_advice(e, "vram", VRAM_ADVICE, when or EVERYWHERE,
                           "while video memory was full" if when else f"during {e.part}", VRAM_MIN_MB)]
     return c.conclude("Video memory is full", "The game needs more video memory than the GPU has, so data spills "
-                                              "into slower system memory and frames stall while it moves.", fixes)
+                                              "into slower system memory and frames stall while it moves.", fixes,
+                      _first_cause_ids(e, ("vram_overflow",)))
 
 
 def _ram_pressure(cap: Capture, ctx: dict) -> Any:
@@ -1718,7 +1720,8 @@ def _ram_pressure(cap: Capture, ctx: dict) -> Any:
         return c.conclude("Windows nearly ran out of memory to hand out: the page file is small",
                           "Programs had reserved almost all the memory Windows can promise (RAM plus the page file) "
                           "while RAM itself stayed free. At that limit a program that asks for more, the game "
-                          "included, can stall while the page file grows, or fail to get it.", fixes)
+                          "included, can stall while the page file grows, or fail to get it.", fixes,
+                          _first_cause_ids(e, ("memory_paging",)))
     total = ram_gb * 1024.0 if ram_gb and ram_gb > 0 else None
     low_mb = max(RAM_WARN_FRAC * total, RAM_CRIT_MB) if total else RAM_CRIT_MB      # the finding's own floors
     when = _when(e, S.RAM_AVAIL_MB, lambda v: v < low_mb)
@@ -1730,7 +1733,8 @@ def _ram_pressure(cap: Capture, ctx: dict) -> Any:
         held = _held_advice(e, "ram", MEM_ADVICE, EVERYWHERE, f"during {e.part}", MEM_MIN_MB, BROWSERS)
     fixes = [held, _advice("Keep the page file system-managed"), _advice("Add RAM if this happens often")]
     return c.conclude("The PC is low on RAM", "Free memory ran short, so Windows moved memory to and from the disk "
-                                              "while the game ran, which stalls frames.", fixes)
+                                              "while the game ran, which stalls frames.", fixes,
+                      _first_cause_ids(e, ("memory_paging",)))
 
 
 # ---------------------------------------------------------------------------------- setup ---

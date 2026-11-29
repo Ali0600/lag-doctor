@@ -1827,7 +1827,14 @@ last second, which the relay counts as `unattributed_bytes` once the child has g
   claims; then the best confident finding of the part the bound verdict names leads (`diagnose.STEADY_LEADS`: for
   `gpu` the GPU's limit, throttling, wrong GPU, copy between GPUs or another program on it; for `cpu_main` and
   `cpu_all` the CPU's limit or throttling). With both, the other is a side note ("; likely: ..."), so a mixed lag
-  names the cause of each part, and the claimer the headline used to name is never dropped from it. Without either,
+  names the cause of each part, and the claimer the headline used to name is never dropped from it. A finding claims
+  (`Finding.event_ids`) the moments whose best cause (`ev.causes[0]`) is its own: each rule that links a cause to the
+  moments passes them (`rules._first_cause_ids`, or `background_hogs`' moments a program was blamed at), and since
+  2026-11-28 so do `cpu_throttle`, `gpu_throttle`, `vram_overflow` and `ram_pressure` (`memory_paging`): 27 of the
+  owner's moments read "with VRAM full" while the "Video memory is full" finding claimed none of them. A claimer of a
+  mixed lag's FPS drops can outrank the claimer of its pacing, which then goes unnamed: preferring the other part's
+  claimer was tried and undone, since in LagLab's hog scenario the drops' claimer (background programs) is the cause
+  and the pacing (VSync judder) only follows from the low rate. Without either,
   one of the lag's category, else the top finding as a side note. A finding whose own text says it costs no frames
   now (`rules.costs_no_frames`: at the display's rate the wrong GPU and the copy between GPUs, `PACED_BY_DISPLAY`;
   under a cap, VSync, the CPU or waiting the wrong GPU) neither holds the steady rate nor stands for the lag's

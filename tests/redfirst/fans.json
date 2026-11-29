@@ -683,8 +683,8 @@
  {
   "name": "the advice ignores the fans",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "_heat_fixes(verdict))",
-  "new": "_heat_fixes(None))",
+  "old": "_heat_fixes(verdict), _first",
+  "new": "_heat_fixes(None), _first",
   "tests": [
    "tests/test_fans.py::test_fans_held_near_their_fastest_past_5500_rpm_read_as_likely_full_speed_and_the_advice_turns_to_cleaning",
    "tests/test_fans.py::test_a_fan_held_back_leads_the_advice_with_the_makers_fan_mode_keeps_plug_in_and_scores_the_same"
