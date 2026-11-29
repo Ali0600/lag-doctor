@@ -1714,6 +1714,32 @@ def ram(avail, **cols):
     return synth.system_table(30, ram_avail_mb=avail, **cols)
 
 
+CPU_MAIN = {"verdict": "cpu_main", "busiest_thread": 0.95}
+
+
+@pytest.mark.parametrize("rule, cause, cap, stats, bound, title", [
+    ("cpu_throttle", "cpu_throttle", lambda: make(system=cpu_sys(perf=80.0), duration=60.0), {}, CPU_MAIN,
+     "The CPU ran below its base clock"),
+    ("cpu_throttle", "cpu_throttle", lambda: make(system=cpu_sys(limit=80.0, perf=70.0), duration=60.0), {}, CPU_MAIN,
+     "The CPU slows down from heat or power limits"),
+    ("gpu_throttle", "gpu_throttle", lambda: nv_cap(heat()), {"avg_fps": 58.0}, GPU_BOUND,
+     "The GPU slows down from heat or power limits"),
+    ("vram_overflow", "vram_overflow", lambda: make(adapter=NV, system=vram(8000.0, shared=900.0), duration=60.0), {},
+     {"verdict": "gpu"}, "Video memory is full"),
+    ("ram_pressure", "memory_paging", lambda: make(system=ram(1000.0)), {}, {}, "The PC is low on RAM"),
+    ("ram_pressure", "memory_paging", lambda: make(system=ram(8000.0, commit_pct=99.9)), {}, {},
+     "Windows nearly ran out of memory to hand out: the page file is small"),
+])
+def test_a_finding_claims_the_moments_its_cause_explained_best(rule, cause, cap, stats, bound, title):
+    # On the owner's recordings 27 stutters and FPS drops read "the game's spill into shared memory rose ... with VRAM
+    # full" while the "Video memory is full" finding listed none of them, so the headline, which names the finding that
+    # claims the lag's own moments, could never name it for them
+    events = [stutter(i, 2.0 * i, cause if i % 2 else "game_stall") for i in range(1, 10)]
+    res = run(rule, cap(), stats=stats, bound=bound, events=events, causes={cause: lift("supports", a=5, n=9)})
+    assert is_finding(res) and res.title == title, res
+    assert res.event_ids == [1, 3, 5, 7, 9], res.event_ids
+
+
 @pytest.mark.parametrize("avail, kind", [(1638.0, Finding), (1639.0, rules.Cleared)])   # 10 % of 16 GB = 1638.4
 def test_ram_pressure_warns_under_ten_percent_free(avail, kind):
     assert isinstance(run("ram_pressure", make(system=ram(avail))), kind)

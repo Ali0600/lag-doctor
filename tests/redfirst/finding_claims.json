@@ -1,0 +1,65 @@
+[
+ {
+  "name": "the CPU below its base clock claims no moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                          \"there.\", fixes, _first_cause_ids(e, (\"cpu_throttle\",)))\n",
+  "new": "                          \"there.\", fixes)\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ },
+ {
+  "name": "a throttled CPU claims no moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                      \"Windows reported the processor running below its full speed while the game needed it.\", fixes,\n                      _first_cause_ids(e, (\"cpu_throttle\",)))\n",
+  "new": "                      \"Windows reported the processor running below its full speed while the game needed it.\", fixes)\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ },
+ {
+  "name": "a throttled GPU claims no moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "_heat_fixes(verdict), _first_cause_ids(e, (\"gpu_throttle\",)))\n",
+  "new": "_heat_fixes(verdict))\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ },
+ {
+  "name": "full video memory claims no moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                                              \"into slower system memory and frames stall while it moves.\", fixes,\n                      _first_cause_ids(e, (\"vram_overflow\",)))\n",
+  "new": "                                              \"into slower system memory and frames stall while it moves.\", fixes)\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ },
+ {
+  "name": "a small page file claims no moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                          \"included, can stall while the page file grows, or fail to get it.\", fixes,\n                          _first_cause_ids(e, (\"memory_paging\",)))\n",
+  "new": "                          \"included, can stall while the page file grows, or fail to get it.\", fixes)\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ },
+ {
+  "name": "low RAM claims no moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                                              \"while the game ran, which stalls frames.\", fixes,\n                      _first_cause_ids(e, (\"memory_paging\",)))\n",
+  "new": "                                              \"while the game ran, which stalls frames.\", fixes)\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ },
+ {
+  "name": "full video memory claims another cause's moments",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                      _first_cause_ids(e, (\"vram_overflow\",)))\n",
+  "new": "                      _first_cause_ids(e, (\"vram_overflow\", \"game_stall\")))\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
+  ]
+ }
+]
