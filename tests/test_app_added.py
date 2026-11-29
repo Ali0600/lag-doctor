@@ -664,8 +664,8 @@ def test_record_when_it_starts_says_when_to_start_the_game():
 
 
 @pytest.mark.parametrize("reason, title, words", [
-    ("no_game", "The game did not start", "Press Record when it starts again, answer Windows' prompt, then start"),
-    ("game_running", "Not recorded", "start the game once Windows' prompt is answered"),
+    ("no_game", "The game did not start", "Press Record when it starts again, then start the game once lag-doctor"),
+    ("game_running", "Not recorded", "start the game once lag-doctor says to; or record it as it runs"),
 ])
 def test_how_record_when_it_starts_ended_is_said_in_its_own_words(reason, title, words):
     state = recording.RecordingState(play=dict(SELF))

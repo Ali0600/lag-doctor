@@ -199,7 +199,7 @@ def recycle_guard(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_capture_service(monkeypatch):
-    """No test starts or asks about this PC's own capture service (winapi/service.start and query on
+    """No test starts or asks about this PC's own capture service (winapi/service.start, query and startable on
     protocol.SERVICE_NAME): once the MSI is installed it would answer, and a test would record through it. One that
     reaches it reads as a service that is not installed, and fails at its end. Other names pass (they ask about a
     service that does not exist, read-only). A test's own patch overrides this."""
@@ -212,7 +212,7 @@ def capture_service_guard(monkeypatch):
     from lagdoctor.relay import protocol
     from lagdoctor.winapi import service
     caught = []
-    real = {"start": service.start, "query": service.query}
+    real = {"start": service.start, "query": service.query, "startable": service.startable}
 
     def guarded(what):
         def call(name, *args, **kwargs):
@@ -223,6 +223,7 @@ def capture_service_guard(monkeypatch):
         return call
     monkeypatch.setattr(service, "start", guarded("start"))
     monkeypatch.setattr(service, "query", guarded("query"))
+    monkeypatch.setattr(service, "startable", guarded("startable"))
     yield caught
     assert caught == [], " and ".join(caught)
 

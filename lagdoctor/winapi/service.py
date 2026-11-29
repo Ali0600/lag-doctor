@@ -6,9 +6,10 @@ Two sides, ctypes only (the installed runtime has no pywin32):
   and stop (SetServiceStatus), and sets the stop event `main` watches when the SCM asks it to stop
   (RegisterServiceCtrlHandlerExW). This is how E3c ran the embeddable runtime as a service (research note,
   section 8).
-- a caller's: `query` (its state and process id) and `start` (StartServiceW), which an interactive user may call
-  because the install grants interactive users SERVICE_START on the service and nothing more (E9, section 12;
-  DECISIONS 2026-11-25). Nothing here stops, changes or deletes a service.
+- a caller's: `query` (its state and process id), `startable` (whether this account may start it and Windows has
+  not disabled it, read without starting it) and `start` (StartServiceW), which an interactive user may call because
+  the install grants interactive users SERVICE_START on the service and nothing more (E9, section 12; DECISIONS
+  2026-11-25). Nothing here stops, changes or deletes a service.
 
 Layouts from winsvc.h (Windows SDK 10.0.26100), x64.
 """
@@ -22,7 +23,10 @@ from ctypes import wintypes
 from typing import Callable
 
 SC_MANAGER_CONNECT = 0x0001
-SERVICE_QUERY_STATUS, SERVICE_START = 0x0004, 0x0010
+SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START = 0x0001, 0x0004, 0x0010
+SERVICE_DISABLED = 4                  # a start type (QUERY_SERVICE_CONFIGW.dwStartType)
+ERROR_INSUFFICIENT_BUFFER = 122
+MAX_CONFIG_BYTES = 65_536             # a service's configuration past this is not read
 SC_STATUS_PROCESS_INFO = 0
 SERVICE_WIN32_OWN_PROCESS = 0x10
 SERVICE_STOPPED, SERVICE_START_PENDING, SERVICE_STOP_PENDING, SERVICE_RUNNING = 1, 2, 3, 4
@@ -37,6 +41,14 @@ ERROR_FAILED_SERVICE_CONTROLLER_CONNECT = 1063   # StartServiceCtrlDispatcherW i
 ERROR_SERVICE_SPECIFIC_ERROR = 1066
 START_WAIT_HINT_MS = 10_000
 STOP_WAIT_HINT_MS = 30_000
+
+class QUERY_SERVICE_CONFIGW(ctypes.Structure):
+    _fields_ = [("dwServiceType", wintypes.DWORD), ("dwStartType", wintypes.DWORD),
+                ("dwErrorControl", wintypes.DWORD), ("lpBinaryPathName", wintypes.LPWSTR),
+                ("lpLoadOrderGroup", wintypes.LPWSTR), ("dwTagId", wintypes.DWORD),
+                ("lpDependencies", wintypes.LPWSTR), ("lpServiceStartName", wintypes.LPWSTR),
+                ("lpDisplayName", wintypes.LPWSTR)]
+
 
 SERVICE_MAIN_FUNCTION = ctypes.WINFUNCTYPE(None, wintypes.DWORD, ctypes.POINTER(wintypes.LPWSTR))
 HANDLER_FUNCTION_EX = ctypes.WINFUNCTYPE(wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
@@ -76,6 +88,9 @@ _adv.OpenServiceW.restype = ctypes.c_void_p
 _adv.QueryServiceStatusEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
                                       ctypes.POINTER(wintypes.DWORD)]
 _adv.QueryServiceStatusEx.restype = wintypes.BOOL
+_adv.QueryServiceConfigW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+                                     ctypes.POINTER(wintypes.DWORD)]
+_adv.QueryServiceConfigW.restype = wintypes.BOOL
 _adv.StartServiceW.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
 _adv.StartServiceW.restype = wintypes.BOOL
 _adv.CloseServiceHandle.argtypes = [ctypes.c_void_p]
@@ -121,6 +136,29 @@ def query(name: str) -> tuple[str, int]:
     finally:
         _close(manager, handle)
     return STATES.get(st.dwCurrentState, str(st.dwCurrentState)), int(st.dwProcessId)
+
+
+def startable(name: str) -> bool:
+    """Whether this account may start the service and Windows would run it: it opens with the rights start() asks
+    for (OpenServiceW only checks them: nothing starts) and its start type is not Disabled (QueryServiceConfigW, asked
+    for its size first). OSError as query()'s: ERROR_SERVICE_DOES_NOT_EXIST when it is not installed,
+    ERROR_ACCESS_DENIED when a right is not granted."""
+    manager, handle = _open(name, SERVICE_START | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
+    try:
+        needed = wintypes.DWORD(0)
+        if not _adv.QueryServiceConfigW(handle, None, 0, ctypes.byref(needed)):
+            err = ctypes.get_last_error()
+            if err != ERROR_INSUFFICIENT_BUFFER:
+                raise ctypes.WinError(err)
+        size = max(needed.value, ctypes.sizeof(QUERY_SERVICE_CONFIGW))
+        if size > MAX_CONFIG_BYTES:
+            raise OSError(f"the service's configuration is {size} bytes, past the {MAX_CONFIG_BYTES} read")
+        buf = (ctypes.c_uint64 * ((size + 7) // 8))()
+        if not _adv.QueryServiceConfigW(handle, ctypes.byref(buf), size, ctypes.byref(needed)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return QUERY_SERVICE_CONFIGW.from_buffer(buf).dwStartType != SERVICE_DISABLED
+    finally:
+        _close(manager, handle)
 
 
 def start(name: str) -> bool:

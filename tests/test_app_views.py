@@ -766,7 +766,8 @@ def test_compare_says_when_an_older_recording_has_no_conditions(demo):
 
 
 def test_readiness_says_whether_frame_timing_works_and_whether_windows_will_ask():
-    # The app's recordings always ask (they run with --elevate): one in Performance Log Users, for the tracker alone.
+    # Without the capture service (`service` False by default) the app's recordings ask (they run with --elevate):
+    # one in Performance Log Users, for the tracker alone.
     assert views.readiness_view(True, "", "now")["text"].endswith("asks Windows once, for the game-server check")
     assert views.readiness_view(True, "", "no")["text"].endswith("each recording asks Windows once")
     assert views.readiness_view(True, "", "unknown")["text"].endswith("each recording asks Windows once")
@@ -779,12 +780,12 @@ def test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_
     for rights in ("now", "no", "unknown"):
         on = views.readiness_view(True, "", rights, True)
         assert on["ok"] and "capture service, with no prompt" in on["text"] and "asks Windows" not in on["text"]
-        assert on["detail"] == "If the service cannot record, a recording asks Windows once instead."
+        assert on["detail"] == "If the service cannot record for this window, a recording asks Windows once instead."
     plain = views.readiness_view(True, "", "no", False)
     assert plain["text"].endswith("each recording asks Windows once") and plain["detail"] == ""
     unknown = views.readiness_view(True, "", "no", None)
     assert unknown["text"].endswith("each recording asks Windows once")
-    assert unknown["detail"] == "Windows did not say whether lag-doctor's capture service is installed here."
+    assert unknown["detail"] == "lag-doctor could not tell whether its capture service can record here."
     missing = views.readiness_view(False, "PresentMon 2.6.0 is not installed", "no", True)
     assert not missing["ok"] and "lagdoctor setup" in missing["text"]
 
@@ -815,7 +816,7 @@ def test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real
     calls = [n for n in ast.walk(ast.parse(inspect.getsource(app_main.run)))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "App"]
     assert len(calls) == 1
-    assert {k.arg: ast.unparse(k.value) for k in calls[0].keywords}.get("service") == "client.service_installed"
+    assert {k.arg: ast.unparse(k.value) for k in calls[0].keywords}.get("service") == "client.service_ready"
 
 
 # ------------------------------------------------------------------------------------- diagnosis.json --

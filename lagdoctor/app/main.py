@@ -135,7 +135,10 @@ class App:
     owner's own recording): Delete deletes nothing while another process holds it, and Apply and Undo change nothing.
     `fixes` applies and undoes the fixes Results offers (fixes/flow.Fixes: the catalogue's fixes with their real
     backends, the home's fix journal), which only run() passes as well: an App a test builds applies stand-ins, and
-    without it Apply and Undo answer that they are not available."""
+    without it Apply and Undo answer that they are not available. `service()` says whether recordings can go through
+    the capture service (relay/client.service_ready, a read-only question to the SCM that only run() passes too):
+    True, False, or None when Windows would not say; without it the readiness strip says each recording asks Windows
+    once."""
 
     def __init__(self, *, home: Path, runtime: dict, create_fn, log: Callable[[str], None],
                  tell: Callable[[str], None] = tell, activate: bool = True, on_ready: Callable[["App"], None] | None
@@ -164,7 +167,7 @@ class App:
         self.entries: list[library.Entry] = []
         self.loaded: tuple | None = None            # (session id, capture, diagnosis, main chain): the last one read
         self.readiness: dict | None = None
-        self.service = service                      # whether the capture service is installed (None: not asked)
+        self.service = service                      # can recordings go through the capture service (None: never asked)
         self.covers = covers
         self.art: dict[str, tuple[str, bytes]] = {}     # a game id's cover, as covers() read it, or its program's icon
         self.icons: set[str] = set()                    # the game ids whose art is a program's icon
@@ -1245,7 +1248,7 @@ def run() -> int:
         app = App(home=home, runtime=runtime, create_fn=create_fn, log=log,
                   installed=lambda: library.installed_games(log), covers=art.covers, picker=dialogs.pick_program,
                   trash=recycle.to_recycle_bin, capture_lock=sess.CAPTURE_LOCK_NAME, fixes=flow.Fixes(home),
-                  service=client.service_installed)
+                  service=client.service_ready)
         try:
             app.run()
         finally:
