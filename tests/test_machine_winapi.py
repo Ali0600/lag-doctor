@@ -410,7 +410,7 @@ def filetime(day: datetime) -> bytes:
 
 
 @pytest.mark.parametrize("raw, version", [
-    (utf16("32.0.15.9186"), "32.0.15.9186"), (utf16("31.0.101.3962"), "31.0.101.3962"),
+    (utf16("32.0.15.9186"), "32.0.15.9186"), (utf16("31.0.101.5555"), "31.0.101.5555"),
     ("32.0.15.9186".encode("utf-16-le"), "32.0.15.9186"),          # a value stored without its NUL
     (utf16("32.0.15"), None), (utf16("32.0.15.9186.1"), None), (utf16("v32.0.15.9186"), None),
     (utf16("32.0.15.918600"), None), (utf16(""), None), (utf16("32.0.15.9186")[:-1], None), (None, None)])
@@ -420,8 +420,8 @@ def test_a_driver_version_is_four_dotted_numbers_or_none(raw, version):
 
 @pytest.mark.parametrize("raw, day", [
     (filetime(datetime(2026, 1, 20, tzinfo=timezone.utc)), "2026-01-20"),
-    (bytes.fromhex("00405ab89f89dc01"), "2026-01-20"),              # NVIDIA's DriverDateData on this laptop
-    (bytes.fromhex("000080adbc0dd901"), "2022-12-12"),              # Intel's
+    (bytes.fromhex("00c0a0bab471da01"), "2024-03-09"),              # a DriverDateData as the registry holds it
+    (bytes.fromhex("00c0eb531c9fd901"), "2023-06-15"),
     (filetime(datetime(1989, 12, 31, tzinfo=timezone.utc)), None),
     (filetime(datetime(2101, 1, 1, tzinfo=timezone.utc)), None), (b"\xff" * 8, None),
     (b"\x00" * 8, None), (filetime(datetime(2026, 1, 20, tzinfo=timezone.utc))[:7], None),
@@ -454,8 +454,8 @@ def test_the_registry_query_asks_the_adapters_own_key_and_hands_back_exactly_the
     fake = FakeKmt(data=utf16("32.0.15.9186"))
     monkeypatch.setattr(dxgi, "_gdi32", fake)
     assert dxgi._kmt_registry(7, "DriverVersion", dxgi.REG_SZ) == utf16("32.0.15.9186")
-    assert fake.asked == [(7, dxgi.KMTQAITYPE_QUERYREGISTRY, 552 + dxgi.REGISTRY_VALUE_BYTES,
-                           dxgi.QUERYREGISTRY_ADAPTERKEY, "DriverVersion", dxgi.REG_SZ, 0)]
+    # The query (48), the adapter's own key (1), the struct and the room for the value, REG_SZ: the SDK's numbers.
+    assert fake.asked == [(7, 48, 552 + 512, 1, "DriverVersion", winreg.REG_SZ, 0)]
 
 
 @pytest.mark.parametrize("answer", [dict(rc=-1073741811), dict(status=1), dict(status=2), dict(size=0),
@@ -467,8 +467,10 @@ def test_a_failed_or_oversized_registry_answer_reads_as_none(monkeypatch, answer
 
 def test_a_value_that_fills_the_room_exactly_is_kept(monkeypatch):
     data = bytes(range(256)) * (dxgi.REGISTRY_VALUE_BYTES // 256)
-    monkeypatch.setattr(dxgi, "_gdi32", FakeKmt(data=data))
+    fake = FakeKmt(data=data)
+    monkeypatch.setattr(dxgi, "_gdi32", fake)
     assert dxgi._kmt_registry(7, "X", dxgi.REG_BINARY) == data
+    assert fake.asked[0][5] == winreg.REG_BINARY
 
 
 def sdk_shared() -> Path:
@@ -498,7 +500,7 @@ def test_the_registry_query_is_the_sdk_headers_own():
         ("WCHAR", "ValueName", "[MAX_PATH]"), ("ULONG", "ValueType", ""), ("ULONG", "PhysicalAdapterIndex", ""),
         ("ULONG", "OutputValueSize", ""), ("D3DDDI_QUERYREGISTRY_STATUS", "Status", "")]
     assert [n for n, _ in dxgi.D3DDDI_QUERYREGISTRY_INFO._fields_][:7] == [n for _, n, _ in fields[:7]]
-    assert "UINT64  OutputQword" in body.group(1)          # the union holds a UINT64: it starts 8-byte aligned
+    assert re.search(r"\bUINT64\s+OutputQword\b", body.group(1))   # the union holds a UINT64: 8-byte aligned
 
 
 # ======================================================================== live, read-only
@@ -565,7 +567,10 @@ def display_class_drivers() -> dict[str, list[tuple[str, str]]]:
                                                                                    "DriverDate"))
             except OSError:
                 continue
-            month, day, year = (int(x) for x in said.split("-"))       # "1-20-2026": month first, unpadded
+            try:
+                month, day, year = (int(x) for x in said.split("-"))   # "1-5-2024": month first, unpadded
+            except ValueError:                                         # a key in another form is no readout
+                continue
             out.setdefault(desc, []).append((version, f"{year:04d}-{month:02d}-{day:02d}"))
     return out
 

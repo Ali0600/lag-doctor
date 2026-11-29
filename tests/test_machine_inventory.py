@@ -103,10 +103,10 @@ def machine(monkeypatch, reg_sandbox):
         "unreal_for", []).append((exe, prints)) or dict(NOT_UNREAL))
     reg = reg_sandbox
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "ProductName", sz("Windows 10 Home"))
-    reg.set("HKLM", inventory.NT_CURRENT_VERSION, "UBR", dword(9974))
+    reg.set("HKLM", inventory.NT_CURRENT_VERSION, "UBR", dword(4321))
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "DisplayVersion", sz("25H2"))
     reg.set("HKLM", inventory.BIOS_KEY, "BIOSVersion", sz("X123.45 "))
-    reg.set("HKLM", inventory.BIOS_KEY, "BIOSReleaseDate", sz("05/03/2023"))
+    reg.set("HKLM", inventory.BIOS_KEY, "BIOSReleaseDate", sz("04/07/2021"))
     reg.set("HKLM", inventory.CPU_KEY, "ProcessorNameString", sz("12th Gen Intel(R) Core(TM) i7-12650H  "))
     reg.set("HKCU", inventory.GAME_CONFIG_STORE, "GameDVR_Enabled", dword(1))
     state["registry"] = reg
@@ -143,9 +143,9 @@ def test_collect_returns_every_design_key(machine):
         assert set(inv[key]) == fields, key
     assert inv["errors"] == {}
     assert inv["network"] is None and inv["nvidia"] is None          # the session fills these
-    assert inv["os"] == {"name": "Windows 11 Home", "build": sys.getwindowsversion().build, "ubr": 9974,
+    assert inv["os"] == {"name": "Windows 11 Home", "build": sys.getwindowsversion().build, "ubr": 4321,
                          "version": "25H2"}
-    assert inv["bios"] == {"version": "X123.45", "date": "2023-05-03"}
+    assert inv["bios"] == {"version": "X123.45", "date": "2021-04-07"}
     assert inv["cpu"] == {"name": "12th Gen Intel(R) Core(TM) i7-12650H", "cores": 10, "threads": 16,
                           "hybrid": True, "p_threads": 12, "e_threads": 4}
     assert (inv["ram_gb"], inv["laptop"]) == (31.6, True)
@@ -180,19 +180,21 @@ def test_without_a_target_the_game_is_unknown_and_oem_not_checked(machine):
 
 
 @pytest.mark.parametrize("key, name, value, field", [
-    ("os", "UBR", sz("9974"), "ubr"), ("os", "UBR", dword(0xFFFFFFFF), "ubr"),
+    ("os", "UBR", sz("4321"), "ubr"), ("os", "UBR", dword(0xFFFFFFFF), "ubr"),
     ("os", "DisplayVersion", dword(25), "version"), ("os", "DisplayVersion", sz("25H2; rm -rf"), "version"),
-    ("bios", "BIOSVersion", dword(317), "version"), ("bios", "BIOSVersion", sz("x" * 65), "version"),
+    ("bios", "BIOSVersion", dword(123), "version"), ("bios", "BIOSVersion", sz("x" * 65), "version"),
     ("bios", "BIOSVersion", sz(" \t "), "version"), ("bios", "BIOSReleaseDate", sz("13/03/2023"), "date"),
-    ("bios", "BIOSReleaseDate", sz("2023-05-03"), "date"), ("bios", "BIOSReleaseDate", dword(20230503), "date")])
+    ("bios", "BIOSReleaseDate", sz("2021-04-07"), "date"), ("bios", "BIOSReleaseDate", dword(20210407), "date")])
 def test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest(machine, key, name, value, field):
     path = inventory.NT_CURRENT_VERSION if key == "os" else inventory.BIOS_KEY
     machine["registry"].set("HKLM", path, name, value)
     inv = collect(machine)
-    assert inv[key][field] is None
+    # The odd value reads as unknown; its section's other values, and the other section, as planted.
+    want = {"os": {"name": "Windows 11 Home", "build": sys.getwindowsversion().build, "ubr": 4321, "version": "25H2"},
+            "bios": {"version": "X123.45", "date": "2021-04-07"}}
+    want[key][field] = None
+    assert (inv["os"], inv["bios"]) == (want["os"], want["bios"])
     assert inv["errors"] == {}
-    assert inv["os"]["name"] == "Windows 11 Home"                    # one odd value never loses its section's others
-    assert inv["bios"] == {"version": "X123.45", "date": "2023-05-03"} if key == "os" else inv["os"]["ubr"] == 9974
 
 
 def test_a_pc_without_the_update_or_firmware_values_reads_them_as_unknown(machine):
@@ -204,9 +206,9 @@ def test_a_pc_without_the_update_or_firmware_values_reads_them_as_unknown(machin
     assert inv["errors"] == {}
 
 
-@pytest.mark.parametrize("text, day", [("05/03/2023", "2023-05-03"), ("5/3/2023", "2023-05-03"),
-                                       (" 12/31/1999 ", "1999-12-31"), ("02/30/2023", None), ("05/03/23", None),
-                                       ("2023/05/03", None), ("", None), (None, None), (20230503, None)])
+@pytest.mark.parametrize("text, day", [("04/07/2021", "2021-04-07"), ("4/7/2021", "2021-04-07"),
+                                       (" 12/31/1999 ", "1999-12-31"), ("02/30/2023", None), ("04/07/21", None),
+                                       ("2021/04/07", None), ("", None), (None, None), (20230503, None)])
 def test_a_bios_date_is_read_month_first(text, day):
     assert inventory.bios_date(text) == day
 

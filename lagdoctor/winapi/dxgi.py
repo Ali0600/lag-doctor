@@ -44,7 +44,7 @@ QUERYREGISTRY_STATUS_SUCCESS = 0                # D3DDDI_QUERYREGISTRY_STATUS; 1
 REG_SZ, REG_BINARY = 1, 3
 MAX_PATH = 260
 REGISTRY_VALUE_BYTES = 512                      # room for a value: a driver version or a date is far smaller
-# Every vendor's driver version is four dotted numbers (31.0.101.3962, 32.0.15.9186).
+# Every vendor's driver version is four dotted numbers (31.0.101.5555, 32.0.15.9186).
 _DRIVER_VERSION = re.compile(r"\d{1,5}(\.\d{1,5}){3}")
 _FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
 DRIVER_YEARS = (1990, 2100)                     # a driver date outside these is no date
@@ -190,7 +190,7 @@ def driver_version(raw: bytes | None) -> str | None:
 def driver_date(raw: bytes | None) -> str | None:
     """A REG_BINARY DriverDateData (a FILETIME: 100 ns steps since 1601, UTC) as "2026-01-20", else None.
 
-    The date, not DriverDate's text, which vendors write as "1-20-2026" or "12-12-2022"."""
+    The date, not DriverDate's text, which vendors write as "1-5-2024" or "11-23-2023"."""
     if raw is None or len(raw) != 8:
         return None
     try:

@@ -44,7 +44,7 @@ def test_results_name_what_changed_since_the_games_recording_before(tmp_path):
     second = recorded(home, [], when=datetime(2026, 11, 4, 19, 45))
     # Neither was analysed by the app, so neither has a summary: the older one predates the PC's facts.
     text = ask(app, "results", session=second)["since"]["text"]
-    assert text.startswith("Since the last recording of this game (3 Nov 2026, 19:45)") and views.SINCE_OLDER in text
+    assert text.startswith("Since the game's previous recording (3 Nov 2026, 19:45)") and views.SINCE_OLDER in text
     assert ask(app, "results", session=first)["since"] is None
 
 

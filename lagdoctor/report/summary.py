@@ -47,13 +47,14 @@ HEADROOM_NUMBERS = ("steady_fps", "bound_gpu_ms", "bound_frame_ms", "busiest_thr
 FAN_NUMBERS = ("fan_cpu_rpm", "fan_gpu_rpm")    # each fan's median speed (attribute.fan_stats), ASUS laptops only
 CHOICES = {"bound": tuple(labels.BOUND), "next_limit": ("cpu", "gpu", "display", "cpu_or_display")}
 HEADROOM_KEY = "headroom"             # the sentence (rules.headroom_text), when a finding carried it
-# What the PC ran (DESIGN, "What changed since it ran well"): Windows with its update, the BIOS, each GPU's driver and
-# four Windows settings, from the capture's inventory; added after the headroom keys, so None in a summary before it.
+# What the PC ran (docs/ROADMAP.md, "What changed since it ran well"): Windows with its update, the BIOS, each GPU's
+# driver and four Windows settings, from the capture's inventory; added after the headroom keys, so None in a summary
+# before it.
 PC_KEY = "pc"
 PC_FLAGS = ("hags", "memory_integrity", "game_mode", "vrr")
 MAX_GPUS = 8
 MAX_FIRMWARE_TEXT = 64
-_BUILD = re.compile(r"\d{4,6}\.\d{1,10}")                 # 26200.9974: the build and its update revision
+_BUILD = re.compile(r"\d{4,6}\.\d{1,10}")                 # 26200.4321: the build and its update revision
 _WINDOWS_VERSION = re.compile(r"[0-9A-Za-z]{2,8}")        # 25H2
 _DRIVER = re.compile(r"\d{1,5}(\.\d{1,5}){3}")            # Windows' form of a driver version: 32.0.15.9186
 _NV_DRIVER = re.compile(r"\d{2,4}\.\d{1,4}")              # NVIDIA's own: 591.86
@@ -210,6 +211,10 @@ def pc_facts(inv: dict) -> dict[str, Any]:
     build, ubr = _whole(os_.get("build")), _whole(os_.get("ubr"))
     adapters = inv.get("adapters")
     gpus = None
+    # Windows' GPU scheduling setting, which each GPU able to run it follows: on when any GPU runs it, off when every GPU
+    # listed says it does not. settings.hags is the game's GPU's alone, which moves with the game's GPU.
+    each = [a.get("hags") for a in adapters if isinstance(a, dict)] if isinstance(adapters, list) else []
+    hags = True if any(h is True for h in each) else False if each and all(h is False for h in each) else None
     if isinstance(adapters, list):
         # NVML names the one NVIDIA driver a PC runs, for every NVIDIA GPU in it.
         gpus = [{"name": a.get("name"), "driver": a.get("driver_version"), "date": a.get("driver_date"),
@@ -218,7 +223,7 @@ def pc_facts(inv: dict) -> dict[str, Any]:
     return _read_pc({"windows": os_.get("name"), "windows_version": os_.get("version"),
                      "build": f"{build}.{ubr}" if build is not None and ubr is not None else None,
                      "bios": bios.get("version"), "bios_date": bios.get("date"), "gpus": gpus,
-                     **{key: settings.get(key) for key in PC_FLAGS}})
+                     **{key: settings.get(key) for key in PC_FLAGS}, "hags": hags})
 
 
 def _read_part(data: dict) -> dict[str, Any]:

@@ -574,7 +574,7 @@ def _pc(cap: Capture) -> str:
     os_ = _dict(inv.get("os"))
     if os_:
         build, ubr = os_.get("build", "?"), os_.get("ubr")
-        # The update revision names the cumulative update Windows Update last installed: 26200.9974.
+        # The update revision names the cumulative update Windows Update last installed: 26200.4321.
         full = f"{build}.{ubr}" if isinstance(ubr, int) and not isinstance(ubr, bool) else build
         name = " ".join(str(x) for x in (os_.get("name", ""), os_.get("version")) if isinstance(x, str) and x)
         rows.append(("Windows", f"{name} (build {full})"))

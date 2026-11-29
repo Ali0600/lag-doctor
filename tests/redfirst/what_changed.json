@@ -209,8 +209,7 @@
   "old": "_BIOS_DATE = re.compile(r\"(\\d{1,2})/(\\d{1,2})/(\\d{4})\")",
   "new": "_BIOS_DATE = re.compile(r\"(\\d{1,4})[/-](\\d{1,2})[/-](\\d{2,4})\")",
   "tests": [
-   "tests/test_machine_inventory.py::test_a_bios_date_is_read_month_first",
-   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+   "tests/test_machine_inventory.py::test_a_bios_date_is_read_month_first"
   ]
  },
  {
@@ -268,6 +267,15 @@
   "tests": [
    "tests/test_nvidia.py::test_result_columns_device_live_and_close",
    "tests/test_nvidia.py::test_the_default_power_limit_reaches_the_captures_inventory"
+  ]
+ },
+ {
+  "name": "NVML's driver number is kept in any shape",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "            self._driver = nvidia_driver(driver)\n",
+  "new": "            self._driver = driver\n",
+  "tests": [
+   "tests/test_nvidia.py::test_a_driver_number_nvml_gives_out_of_shape_is_kept_as_unknown"
   ]
  },
  {
@@ -410,6 +418,80 @@
   ]
  },
  {
+  "name": "GPU scheduling is on only when every GPU runs it",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    hags = True if any(h is True for h in each) else False if each and all(h is False for h in each) else None\n",
+  "new": "    hags = True if each and all(h is True for h in each) else False if each and all(h is False for h in each) else None\n",
+  "tests": [
+   "tests/test_app_views.py::test_gpu_scheduling_is_on_when_any_gpu_runs_it",
+   "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
+  ]
+ },
+ {
+  "name": "GPU scheduling is off when it was not read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    hags = True if any(h is True for h in each) else False if each and all(h is False for h in each) else None\n",
+  "new": "    hags = True if any(h is True for h in each) else False\n",
+  "tests": [
+   "tests/test_app_views.py::test_gpu_scheduling_is_on_when_any_gpu_runs_it"
+  ]
+ },
+ {
+  "name": "GPU scheduling is the game's GPU's",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                     **{key: settings.get(key) for key in PC_FLAGS}, \"hags\": hags})\n",
+  "new": "                     **{key: settings.get(key) for key in PC_FLAGS}})\n",
+  "tests": [
+   "tests/test_app_views.py::test_gpu_scheduling_is_on_when_any_gpu_runs_it",
+   "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
+  ]
+ },
+ {
+  "name": "a damaged inventory section is read as one",
+  "file": "lagdoctor/report/summary.py",
+  "old": "        return inv.get(key) if isinstance(inv.get(key), dict) else {}\n",
+  "new": "        return inv.get(key) or {}\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_damaged_inventory_gives_what_it_can_and_never_raises"
+  ]
+ },
+ {
+  "name": "adapters that are no list are listed",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    if isinstance(adapters, list):\n",
+  "new": "    if adapters is not None:\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_damaged_inventory_gives_what_it_can_and_never_raises"
+  ]
+ },
+ {
+  "name": "an adapter that is no dict is read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                for a in adapters if isinstance(a, dict) and _text(a.get(\"name\"))][:MAX_GPUS]\n",
+  "new": "                for a in adapters if _text(a.get(\"name\"))][:MAX_GPUS]\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_damaged_inventory_gives_what_it_can_and_never_raises"
+  ]
+ },
+ {
+  "name": "every GPU is kept, however many",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                for a in adapters if isinstance(a, dict) and _text(a.get(\"name\"))][:MAX_GPUS]\n",
+  "new": "                for a in adapters if isinstance(a, dict) and _text(a.get(\"name\"))]\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_damaged_inventory_gives_what_it_can_and_never_raises"
+  ]
+ },
+ {
+  "name": "an adapter that is no dict is asked for its scheduling",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    each = [a.get(\"hags\") for a in adapters if isinstance(a, dict)] if isinstance(adapters, list) else []\n",
+  "new": "    each = [a.get(\"hags\") for a in adapters] if isinstance(adapters, list) else []\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_damaged_inventory_gives_what_it_can_and_never_raises"
+  ]
+ },
+ {
   "name": "the pc facts are not read back",
   "file": "lagdoctor/report/summary.py",
   "old": "    out[PC_KEY] = _read_pc(data.get(PC_KEY))\n",
@@ -459,7 +541,7 @@
  {
   "name": "NVIDIA's own number is left out",
   "file": "lagdoctor/report/labels.py",
-  "old": "    head = f\"{nvidia} ({version})\" if isinstance(nvidia, str) and nvidia else version\n",
+  "old": "    head = f\"{nv} ({version})\" if nv else version\n",
   "new": "    head = version\n",
   "tests": [
    "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
@@ -486,28 +568,55 @@
   ]
  },
  {
-  "name": "a BIOS is told apart by its version alone",
+  "name": "a BIOS or driver one side did not read differs",
   "file": "lagdoctor/app/views.py",
-  "old": "        return (p[\"bios\"], p.get(\"bios_date\")) if p.get(\"bios\") else None\n",
-  "new": "        return p[\"bios\"] if p.get(\"bios\") else None\n",
+  "old": "    if ma is None or mb is None:\n        return False\n",
+  "new": "",
   "tests": [
    "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
   ]
  },
  {
-  "name": "a driver is told apart by its version alone",
+  "name": "a date one side did not read differs",
   "file": "lagdoctor/app/views.py",
-  "old": "        return (g[\"driver\"], g[\"date\"]) if g[\"driver\"] else None\n",
-  "new": "        return g[\"driver\"] if g[\"driver\"] else None\n",
+  "old": "    return ma != mb or (da is not None and db is not None and da != db)\n",
+  "new": "    return ma != mb or da != db\n",
   "tests": [
    "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
   ]
  },
  {
-  "name": "NVIDIA's number tells two drivers apart",
+  "name": "a BIOS or driver is told apart by its version alone",
   "file": "lagdoctor/app/views.py",
-  "old": "        return (g[\"driver\"], g[\"date\"]) if g[\"driver\"] else None\n",
-  "new": "        return (g[\"driver\"], g[\"date\"], g[\"nvidia\"]) if g[\"driver\"] else None\n",
+  "old": "    return ma != mb or (da is not None and db is not None and da != db)\n",
+  "new": "    return ma != mb\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "NVIDIA's number tells two drivers apart that Windows read",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if x is not None and y is not None and x[\"driver\"] and y[\"driver\"]:\n",
+  "new": "        if x is not None and y is not None and False:\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "NVIDIA's number never tells two drivers apart",
+  "file": "lagdoctor/app/views.py",
+  "old": "            differs = _moved((x[\"nvidia\"], None), (y[\"nvidia\"], None))\n",
+  "new": "            differs = False\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "NVIDIA's number alone is not shown",
+  "file": "lagdoctor/report/labels.py",
+  "old": "        return nv\n",
+  "new": "        return None\n",
   "tests": [
    "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
   ]
@@ -617,10 +726,56 @@
  {
   "name": "an older recording is not said to be older",
   "file": "lagdoctor/app/views.py",
-  "old": "    known = previous.summary is not None and previous.summary.get(PC_KEY) is not None\n",
-  "new": "    known = True\n",
+  "old": "    if not kept(previous):\n",
+  "new": "    if False:\n",
   "tests": [
    "tests/test_app_views.py::test_since_a_recording_older_than_the_pc_facts_says_so"
+  ]
+ },
+ {
+  "name": "a recording whose summary has no pc facts keeps them",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return e.summary is not None and e.summary.get(PC_KEY) is not None\n",
+  "new": "        return e.summary is not None\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_a_recording_older_than_the_pc_facts_says_so",
+   "tests/test_app_views.py::test_since_never_says_nothing_changed_when_this_recordings_pc_was_not_read"
+  ]
+ },
+ {
+  "name": "an unread recording is said to be unchanged",
+  "file": "lagdoctor/app/views.py",
+  "old": "    elif not kept(entry):\n",
+  "new": "    elif False:\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_never_says_nothing_changed_when_this_recordings_pc_was_not_read"
+  ]
+ },
+ {
+  "name": "how frames were timed is named as a change",
+  "file": "lagdoctor/app/views.py",
+  "old": "NOT_CHANGES = (\"Your note\", \"Frames timed\", \"Measured length\")",
+  "new": "NOT_CHANGES = (\"Your note\", \"Measured length\")",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
+  ]
+ },
+ {
+  "name": "the measured length is named as a change",
+  "file": "lagdoctor/app/views.py",
+  "old": "NOT_CHANGES = (\"Your note\", \"Frames timed\", \"Measured length\")",
+  "new": "NOT_CHANGES = (\"Your note\", \"Frames timed\")",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
+  ]
+ },
+ {
+  "name": "a number a recording lacks is said",
+  "file": "lagdoctor/app/views.py",
+  "old": "             if number(na.get(key)) is not None and number(nb.get(key)) is not None]\n",
+  "new": "             ]\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_leaves_out_the_numbers_a_recording_lacks"
   ]
  },
  {

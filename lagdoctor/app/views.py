@@ -853,31 +853,38 @@ def exe_row(va: Any, vb: Any) -> dict[str, Any]:
 PC_FLAG_ROWS = (("GPU scheduling", "hags"), ("Memory integrity", "memory_integrity"), ("Game Mode", "game_mode"),
                 ("Variable refresh rate (Windows setting)", "vrr"))
 OLDER_PC_NOTE = "A recording made before lag-doctor kept the PC's drivers, Windows build and BIOS shows them as -."
-NOT_IN_PC = "not in this PC"
+NOT_IN_PC = "not listed by Windows"        # a GPU switched off (a laptop's Eco mode) is not listed
 
 
 def _on_off(v: Any) -> str | None:
     return None if v is None else ("on" if v else "off")
 
 
+def _moved(a: tuple, b: tuple) -> bool:
+    """Two reads of one thing, each (what it is, its date): a change when both sides read what it is and that differs,
+    or both read the date and it does. A part one side did not read is no change."""
+    (ma, da), (mb, db) = a, b
+    if ma is None or mb is None:
+        return False
+    return ma != mb or (da is not None and db is not None and da != db)
+
+
 def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
     """Compare's rows of what the PC ran (summary's pc): Windows with its update, the BIOS, each GPU's driver, then
     four Windows settings. A row differs only when both sides read it; a GPU one side lists and the other's list
-    lacks differs too."""
+    lacks differs too. Two GPUs of one name share a row."""
     a, b = pa or {}, pb or {}
 
     def row(name, ta, tb, ka, kb):
         return {"name": name, "a": ta or "-", "b": tb or "-", "better": None,
                 "differs": ka is not None and kb is not None and ka != kb}
 
-    def bios_key(p):
-        return (p["bios"], p.get("bios_date")) if p.get("bios") else None
-
     rows = [row("Windows", labels.windows_text(a.get("windows"), a.get("windows_version"), a.get("build")),
                 labels.windows_text(b.get("windows"), b.get("windows_version"), b.get("build")),
                 a.get("build"), b.get("build")),
-            row("BIOS", labels.bios_text(a.get("bios"), a.get("bios_date")),
-                labels.bios_text(b.get("bios"), b.get("bios_date")), bios_key(a), bios_key(b))]
+            {"name": "BIOS", "a": labels.bios_text(a.get("bios"), a.get("bios_date")) or "-",
+             "b": labels.bios_text(b.get("bios"), b.get("bios_date")) or "-", "better": None,
+             "differs": _moved((a.get("bios"), a.get("bios_date")), (b.get("bios"), b.get("bios_date")))}]
     ga, gb = a.get("gpus"), b.get("gpus")
     by_a = {g["name"].casefold(): g for g in ga or []}
     by_b = {g["name"].casefold(): g for g in gb or []}
@@ -890,13 +897,12 @@ def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
             return NOT_IN_PC if listed is not None else None
         return labels.driver_text(g["driver"], g["date"], g["nvidia"]) or "not read"
 
-    def key_of(g):
-        return (g["driver"], g["date"]) if g["driver"] else None
-
     for key, name in order.items():
         x, y = by_a.get(key), by_b.get(key)
-        if x is not None and y is not None:
-            differs = key_of(x) is not None and key_of(y) is not None and key_of(x) != key_of(y)
+        if x is not None and y is not None and x["driver"] and y["driver"]:
+            differs = _moved((x["driver"], x["date"]), (y["driver"], y["date"]))
+        elif x is not None and y is not None:     # Windows' form not read on a side: NVIDIA's own number, when both have it
+            differs = _moved((x["nvidia"], None), (y["nvidia"], None))
         else:                                   # a GPU only one side lists: a change, when both sides listed theirs
             differs = ga is not None and gb is not None
         rows.append({"name": f"{name} driver", "a": text(x, ga) or "-", "b": text(y, gb) or "-", "better": None,
@@ -998,8 +1004,9 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
 # Rows of Compare's conditions that are no change made to the PC or the game: what the player wrote, and how long and
 # how the recording itself measured.
 NOT_CHANGES = ("Your note", "Frames timed", "Measured length")
-SINCE_NOTHING = "Nothing lag-doctor compares changed."
-SINCE_OLDER = "That recording was made before lag-doctor kept the PC's drivers, Windows build and BIOS."
+SINCE_NOTHING = "Nothing changed in what both recordings read."
+SINCE_OLDER = "That recording holds no record of the PC's drivers, Windows build and BIOS."
+SINCE_UNREAD = "This recording's own record of the PC could not be read."
 
 
 def previous_recording(entries: list[Entry], entry: Entry) -> Entry | None:
@@ -1012,8 +1019,9 @@ def previous_recording(entries: list[Entry], entry: Entry) -> Entry | None:
 
 
 def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
-    """Results' "since the last recording of this game": what Compare would mark as changed between the two, beside
-    how the numbers moved. It names the changes and blames none of them."""
+    """Results' "since the game's previous recording": what Compare would mark as changed between the two, beside how
+    the numbers moved. It names the changes and blames none of them, and says nothing changed only when both
+    recordings hold their record of the PC."""
     view = compare_view(previous, entry)
     changes = [f"{c['name']}: {c['a']} → {c['b']}" for c in view["conditions"]
                if c.get("differs") and c["name"] not in NOT_CHANGES]
@@ -1021,11 +1029,15 @@ def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
     moved = [f"{name} {fmt(na.get(key))} → {fmt(nb.get(key))}" for name, key in (("1% low FPS", "low1_fps"),
                                                                                   ("average FPS", "avg_fps"))
              if number(na.get(key)) is not None and number(nb.get(key)) is not None]
-    known = previous.summary is not None and previous.summary.get(PC_KEY) is not None
-    head = f"Since the last recording of this game ({when_text(previous.started)})"
+    def kept(e: Entry) -> bool:
+        return e.summary is not None and e.summary.get(PC_KEY) is not None
+
+    head = f"Since the game's previous recording ({when_text(previous.started)})"
     text = [head + (": " + ", ".join(moved) + "." if moved else ".")]
-    if not known:
+    if not kept(previous):
         text.append(SINCE_OLDER)
+    elif not kept(entry):
+        text.append(SINCE_UNREAD)
     elif not changes:
         text.append(SINCE_NOTHING)
     if changes:

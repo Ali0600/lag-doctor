@@ -42,7 +42,8 @@ DX_GLOBAL_SETTINGS = "DirectXUserGlobalSettings"                         # "Swap
 CPU_KEY = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
 NT_CURRENT_VERSION = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"   # ProductName, UBR, DisplayVersion
 # The firmware's own BIOS fields (SMBIOS type 0), which Windows copies here; read unelevated (2026-11-29). Only the
-# version and the date: the key's other values name the PC's model, and no serial number is read.
+# version and the date, never the key's names of the system and the board or its SKU; the version can carry the
+# board's model code (an ASUS one does), as the CPU's and the GPUs' names name their parts. No serial number is read.
 BIOS_KEY = r"HARDWARE\DESCRIPTION\System\BIOS"                          # BIOSVersion, BIOSReleaseDate
 MAX_FIRMWARE_TEXT = 64
 _DISPLAY_VERSION = re.compile(r"[0-9A-Za-z]{2,8}")                       # "25H2", "21H1"
@@ -102,7 +103,7 @@ def os_name(product: str | None, build: int | None) -> str | None:
 
 
 def bios_date(text: Any) -> str | None:
-    """BIOSReleaseDate's "05/03/2023" (month first, as SMBIOS writes it) as "2023-05-03"; else None."""
+    """BIOSReleaseDate's "04/07/2021" (month first, as SMBIOS writes it) as "2021-04-07"; else None."""
     m = _BIOS_DATE.fullmatch(text.strip()) if isinstance(text, str) else None
     if m is None:
         return None
@@ -259,7 +260,8 @@ def _reg_value(reg: RegistryBackend, hive: str, path: str, name: str, kind: int)
 
 
 def _reg_or_none(reg: RegistryBackend, hive: str, path: str, name: str, kind: int) -> Any:
-    """_reg_value, with a value of another type read as None: one odd value never loses its section's others."""
+    """_reg_value, with a value of another type read as None: a value its section can do without never loses the
+    section's others to an odd type."""
     try:
         return _reg_value(reg, hive, path, name, kind)
     except ValueError as exc:
@@ -270,7 +272,7 @@ def _reg_or_none(reg: RegistryBackend, hive: str, path: str, name: str, kind: in
 def _os(reg: RegistryBackend) -> dict:
     build = sys.getwindowsversion().build
     product = _reg_value(reg, "HKLM", NT_CURRENT_VERSION, "ProductName", winreg.REG_SZ)
-    # The update revision: build 26200 at UBR 9974 is the cumulative update Windows Update last installed.
+    # The update revision: build 26200 at UBR 4321 is the cumulative update Windows Update last installed.
     ubr = _reg_or_none(reg, "HKLM", NT_CURRENT_VERSION, "UBR", winreg.REG_DWORD)
     version = _reg_or_none(reg, "HKLM", NT_CURRENT_VERSION, "DisplayVersion", winreg.REG_SZ)
     return {"name": os_name(product, build), "build": build,

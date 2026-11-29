@@ -815,7 +815,7 @@ The session copies these into the `Capture`. Keys not listed here go nowhere, so
 |---|---|
 | `frames`, capture/presentmon.py, `PresentMonSource(pid, exe=None, etl_file=None, *, is_alive=None, forward=None)` (relayed: relay/client.py `RelayedFrames`) | `columns` (F, every swap chain of the target) → `frames`; `swap_chains` `{"0x…": {"frames", "displayed", "runtime"}}` (an unfiltered replay keys them `"<pid>:0x…"`), `main_chain` (most displayed frames), `presentmon` `{version, exe, args, exit_code, stop_path, rows, malformed, rejoined, headers, stderr_tail}` → `target["presentmon"]`; `live()` = `{frames, fps, malformed}` |
 | `system`, capture/sysmon.py, `SystemSampler(target)` | `columns` (S) → `system`; `others` → `others`; `game_adapter_luid` (adapter whose 3D engine the game used most) → `target["adapter_luid"]`; `game_pids` (game + children seen) → `target["pids"]`; `cost` `{ticks, median_ms, max_ms, mean_ms}` (also in the status detail); `windows_folder` (whether the others table's `system_folder` check covered the Windows folder itself, since 2026-11-16) → `target["windows_folder"]`, set only when True |
-| `gpu`, capture/gpumon.py, `NvidiaSampler(adapter)` | `columns` (G) → `gpu`; `device` `{name, clock_max_mhz, mem_total_mb, temp_target_c, power_default_w}` or None → `inventory["nvidia"]`; `live()` adds `source` ("nvml"/"nvidia-smi") |
+| `gpu`, capture/gpumon.py, `NvidiaSampler(adapter)` | `columns` (G) → `gpu`; `device` `{name, clock_max_mhz, mem_total_mb, temp_target_c, power_default_w}` or None → `inventory["nvidia"]`; `driver` NVIDIA's own number for the driver ("591.86", NVML's; None through nvidia-smi) → `inventory["nvidia"]["driver"]`; `live()` adds `source` ("nvml"/"nvidia-smi") |
 | `fans`, capture/fanmon.py, `FanSampler(reader_factory=None, period_s=1.0)` | `columns` (C) → `fans`; `device` `{fans: ["cpu", "gpu", "mid" the firmware has]}` or None → `inventory["fans"]`; `cost` `{median_ms, max_ms}` per round of reads (also in the status detail) |
 | `network`, capture/netmon.py, `NetworkSampler(server_ip=None, *, steam_log=None)` | `columns` (N) → `network`; `targets` `{gateway, internet, server}` (IPs or None), `probes` `{target: {"sent", "lost", "from_t"}}`, `lost` `{target: [t, …]}`, `wifi_scans` `[t, …]`, `route` `{if_index, description, vpn: bool \| None, toward}` → `net_flows[…]` under the same keys; `interface` `{name, kind: "wifi"/"ethernet"/"other", band, channel}` → `inventory["network"]`; `downloads` `[{t, source, mbps}]` from the Steam log, or None when no download log was read, with `download_sources` (the logs read) → `net_flows[…]` |
 | `net_flows`, capture/netflows.py, `FlowTracker(game_pids or a callable, *, relay=None)` | `server` `{ip, port, proto, pid, rx_packets, tx_packets, rx_bytes, tx_bytes, tick_ms, first_rx_t, last_rx_t}` or None; `talkers` `[{pid, name, rx_bytes, tx_bytes}]` top 8, with `talkers_scope` "all" (its own ETW session) or "session" (through the relay: the programs in this Windows session only); `game_wire_bytes` `[rx, tx]` the game's bytes that crossed the network (one end this PC's), never its loopback traffic; `gaps` `[[t, ms, kind], …]` (t = the last packet before the silence; kind: "delay" burst after the gap / "loss" no burst / "local" our own tx paused too / "open" the server went silent for good while we kept sending / "unknown" a late delivery hides which); `server_rx` `[[t, pps], …]` (t = end of each 1 s bin); talkers, game_wire_bytes, gaps and server_rx are None when the session never ran; `layout` "verified"/"unverified"; `health` → `net_flows[…]` |
@@ -1014,14 +1014,15 @@ session's snapshot (for `oem.tools`; None without them). `registry` lets tests p
 
 ```
 os        {name, build, ubr, version}                    e.g. {"name": "Windows 11 Home", "build": 26200,
-          "ubr": 9974, "version": "25H2"}: ubr (the update revision, CurrentVersion's UBR) names the cumulative
+          "ubr": 4321, "version": "25H2"}: ubr (the update revision, CurrentVersion's UBR) names the cumulative
           update Windows Update last installed, version is DisplayVersion; each None when absent or of another type
 cpu       {name, cores, threads, hybrid, p_threads, e_threads}   GetSystemCpuSetInformation EfficiencyClass
 ram_gb    float                                          GiB to 0.1, GlobalMemoryStatusEx (winapi/memory.py)
 laptop    bool                                           a battery is present
 bios      {version, date}                                HKLM\HARDWARE\DESCRIPTION\System\BIOS's BIOSVersion and
-          BIOSReleaseDate (month first) as "2023-05-03"; the firmware's own fields (SMBIOS type 0), read unelevated.
-          Nothing else from that key: its other values name the PC's model, and no serial number is read
+          BIOSReleaseDate (month first) as "2021-04-07"; the firmware's own fields (SMBIOS type 0), read unelevated.
+          Nothing else from that key (the system's and the board's names, the SKU); the version itself can carry the
+          board's model code (an ASUS one does), as the CPU's and the GPUs' names name their parts. No serial number
 adapters  [ … winapi.dxgi.list_adapters() … ]            software adapters dropped
 displays  [ … winapi.display.list_displays() … ]
 power     {scheme_guid, scheme_name, schemes: [[guid, name], …], slider, personality, effective_mode, on_battery,
@@ -2456,9 +2457,11 @@ spike, which passed the owner's run.
   `cpu_ceiling_high_fps`, `speedup_low`, `speedup_high`, `gpu_clock_mhz`, `gpu_clock_max_mhz`, `gpu_power_w`,
   `gpu_power_limit_w` and `headroom`, the sentence (Headroom); and `fan_cpu_rpm` and `fan_gpu_rpm` (`FAN_NUMBERS`,
   an ASUS laptop's fans); and `pc`, what the PC ran (`summary.pc_facts`, from the inventory): `windows`,
-  `windows_version`, `build` ("26200.9974", the build with its update revision, None without one), `bios`,
+  `windows_version`, `build` ("26200.4321", the build with its update revision, None without one), `bios`,
   `bios_date`, `gpus` `[{name, driver, date, nvidia}, ...]` (at most 8; NVIDIA's own number on NVIDIA GPUs alone),
-  and the settings `hags`, `memory_integrity`, `game_mode` and `vrr`, each part None when the capture did not record
+  and the settings `hags` (Windows' GPU scheduling setting: on when any GPU runs it, off when every GPU listed says
+  it does not; `settings.hags` is the game's GPU's alone), `memory_integrity`, `game_mode` and `vrr`, each part None
+  when the capture did not record
   it (a capture from before these reads keeps its Windows name, its GPUs without drivers and its settings), built
   through the same checks that read it back. These keys came after the schema's first build and are
   optional in it: a summary without them, or a capture from before the folder check or the note, reads back with
@@ -2483,16 +2486,19 @@ spike, which passed the owner's run.
   the exe by size and date, the drop-in files and the Unreal settings files by name, a name both sides hold in
   another copy (another SHA-256, else another size or date) marked "(different copy)"; a row differs only when both
   sides were read, and a summary from before the folder check shows "-"; last, what the PC ran (`pc_rows`):
-  Windows with its update, the BIOS, each GPU's driver (one row a GPU, by name, NVIDIA's own number first when NVML
-  gave it), then GPU scheduling, memory integrity, Game Mode and Windows' variable refresh rate setting. A row
-  differs only when both sides read it: a driver by its Windows version and date, so one recording read with NVML
-  and one without differ in nothing; a GPU one side lists and the other's list lacks reads "not in this PC" and
-  differs; a summary from before them shows "-" with `OLDER_PC_NOTE`), `settings_view`, `readiness_view`.
-  Results says what changed since the game's recording before it (`previous_recording`: the next one in the
-  library's newest-first list with its game key, as Compare accepts; `since_view`): the 1% low and average FPS of
-  both, then every condition Compare marks as differing but the note, the measured length and how frames were timed,
-  "old → new"; "Nothing lag-doctor compares changed." when none does, and `SINCE_OLDER` when that recording is older
-  than the PC's facts. It names the changes beside the numbers and blames none of them.
+  Windows with its update, the BIOS, each GPU's driver (one row a GPU name, so two GPUs of one name share one;
+  NVIDIA's own number first when NVML gave it), then GPU scheduling, memory integrity, Game Mode and Windows'
+  variable refresh rate setting. A row differs only when both sides read it, and a date only when both read it: a
+  driver by its Windows version and date (by NVIDIA's own number where a side lacks Windows' form), so one recording
+  read with NVML and one without differ in nothing; a GPU one side lists and the other's list lacks reads "not listed
+  by Windows" (a GPU switched off is not listed either) and differs; a summary from before them shows "-" with
+  `OLDER_PC_NOTE`), `settings_view`, `readiness_view`.
+  Results says what changed since the game's previous recording (`previous_recording`: the next recording, a
+  capture on disk, in the library's newest-first list with its game key, as Compare accepts; `since_view`): the 1%
+  low and average FPS of both, then every condition Compare marks as differing but the note, the measured length and
+  how frames were timed, "old → new"; `SINCE_NOTHING` when none does and both recordings hold their record of the PC,
+  `SINCE_OLDER` when the previous one holds none (older, or its summary lost) and `SINCE_UNREAD` when this one's
+  cannot be read. It names the changes beside the numbers and blames none of them.
   The note also shows on a game's recordings (`game_view`'s sessions, from the summary) and on Results (from the
   capture), each through `el()` as text.
   Chart series are named through `labels.COLUMNS`.

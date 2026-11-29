@@ -745,6 +745,15 @@ def test_nvidias_driver_number_is_kept_only_in_its_shape(said, kept):
     assert gpumon.nvidia_driver(said) == kept
 
 
+def test_a_driver_number_nvml_gives_out_of_shape_is_kept_as_unknown(monkeypatch):
+    monkeypatch.setattr(gpumon, "PERIOD_S", 0.5)
+    monkeypatch.setattr(gpumon, "REFRESH_WAIT_S", 0.3)
+    fake = GridNvml(period=0.22, share=0.5)
+    fake.driver_version = lambda: "591.86 <b>"
+    s = run_sampler(monkeypatch, fake, 1.3)
+    assert s.result()["device"] is not None and s.result()["driver"] is None
+
+
 def test_the_game_gpu_is_picked_by_pci_location_not_position(monkeypatch):
     monkeypatch.setattr(gpumon, "PERIOD_S", 0.5)
     monkeypatch.setattr(gpumon, "REFRESH_WAIT_S", 0.3)

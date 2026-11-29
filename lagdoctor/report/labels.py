@@ -614,23 +614,25 @@ def day_text(iso: Any) -> str | None:
 
 
 def windows_text(name: Any, version: Any, build: Any) -> str | None:
-    """"Windows 11 Home 25H2, build 26200.9974": the build with the update revision Windows Update last installed."""
+    """"Windows 11 Home 25H2, build 26200.4321": the build with the update revision Windows Update last installed."""
     head = " ".join(x for x in (name, version) if isinstance(x, str) and x)
     tail = f"build {build}" if isinstance(build, str) and build else None
     return ", ".join(x for x in (head, tail) if x) or None
 
 
 def driver_text(version: Any, day: Any, nvidia: Any = None) -> str | None:
-    """"591.86 (32.0.15.9186), dated 20 Jan 2026": NVIDIA's own number first when NVML gave it, then Windows'."""
+    """"591.86 (32.0.15.9186), dated 20 Jan 2026": NVIDIA's own number first when NVML gave it, then Windows'; NVIDIA's
+    alone when Windows' was not read."""
+    nv = nvidia if isinstance(nvidia, str) and nvidia else None
     if not isinstance(version, str) or not version:
-        return None
-    head = f"{nvidia} ({version})" if isinstance(nvidia, str) and nvidia else version
+        return nv
+    head = f"{nv} ({version})" if nv else version
     dated = day_text(day)
     return f"{head}, dated {dated}" if dated else head
 
 
 def bios_text(version: Any, day: Any) -> str | None:
-    """"FX517ZR.317, dated 3 May 2023"."""
+    """"X123.45, dated 7 Apr 2021"."""
     if not isinstance(version, str) or not version:
         return None
     dated = day_text(day)

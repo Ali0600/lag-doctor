@@ -274,7 +274,7 @@ def test_a_note_shows_as_text_on_the_games_recordings_on_results_and_in_compare(
     assert run["racer_results"]["note"] == "Your note: " + app_demo.MARKUP_NOTE
     # What changed since the game's recording before: the fix installed beside it, as text.
     since = run["racer_results"]["since"]
-    assert since[0].startswith("Since the last recording of this game (1 Nov 2026, 20:15): "), since
+    assert since[0].startswith("Since the game's previous recording (1 Nov 2026, 20:15): "), since
     assert since[0].endswith("What changed:") and [x.split(":")[0] for x in since[1:]] == [
         "Drop-in files", "Unreal settings files"], since
     assert {r[0]: r[1:] for r in run["compare"]}["Your note"] == [app_demo.MARKUP_NOTE, "-"]

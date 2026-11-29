@@ -605,21 +605,21 @@ def test_the_pc_details_name_a_power_mode_only_where_the_plan_has_one(power, tex
 
 def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():
     cap = make_capture()
-    cap.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": 9974, "version": "25H2"}
-    cap.inventory["bios"] = {"version": "X123.45", "date": "2023-05-03"}
+    cap.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"}
+    cap.inventory["bios"] = {"version": "X123.45", "date": "2021-04-07"}
     cap.inventory["adapters"] = [
         {"luid": "0x00000000_0x0000AAAA", "name": "RTX", "vendor": "nvidia", "vram_mb": 8192, "integrated": False,
          "driver_version": "32.0.15.9186", "driver_date": "2026-01-20"},
         {"luid": "0x00000000_0x0000BBBB", "name": "UHD", "vendor": "intel", "vram_mb": 128, "integrated": True,
-         "driver_version": "31.0.101.3962", "driver_date": None}]
+         "driver_version": "31.0.101.5555", "driver_date": None}]
     cap.inventory["nvidia"] = {"name": "RTX", "driver": "591.86"}
     pc = section(html_report.render(make_diagnosis(), cap), "This PC")
-    assert "<tr><th>Windows</th><td>Windows 11 Home 25H2 (build 26200.9974)</td></tr>" in pc
-    assert "<tr><th>BIOS</th><td>X123.45, dated 3 May 2023</td></tr>" in pc
+    assert "<tr><th>Windows</th><td>Windows 11 Home 25H2 (build 26200.4321)</td></tr>" in pc
+    assert "<tr><th>BIOS</th><td>X123.45, dated 7 Apr 2021</td></tr>" in pc
     assert ("<tr><th>GPU</th><td>RTX, dedicated, 8192 MB (the game used this one); driver 591.86 (32.0.15.9186), "
             "dated 20 Jan 2026</td></tr>") in pc
     # NVIDIA's own number is the NVIDIA GPU's alone; a driver whose date was not read is named without one.
-    assert "<tr><th>GPU</th><td>UHD, integrated, 128 MB; driver 31.0.101.3962</td></tr>" in pc
+    assert "<tr><th>GPU</th><td>UHD, integrated, 128 MB; driver 31.0.101.5555</td></tr>" in pc
 
 
 def test_an_older_captures_pc_details_read_as_they_did():
