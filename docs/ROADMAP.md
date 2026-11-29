@@ -19,7 +19,8 @@ Items are ranked by how often players ask and what the work costs. How to use th
 
 - [x] **What changed since it ran well**: each GPU's driver, the Windows update, the BIOS, four settings and
   lag-doctor's own build in every recording, lined up in Compare and in Results (PRs #84 and #85).
-  Proving the offline check (PR #80) on a real recording still needs a new release installed.
+  Proving the offline check (PR #80) on a real recording still needs a game played offline, recorded from an
+  install that has it (the owner's has since 2026-11-29).
 - [x] **Explain "the game waited on itself" stalls** from the game's own page faults and memory growth (PR #81).
 - [x] **Findings claim the moments they name**: the throttle, VRAM and RAM findings list their moments (PR #82).
 - [x] **A moment says what the whole-recording check of its cause found**, when no finding claims it (PR #83).
@@ -37,6 +38,16 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - *Effort:* M, all on data already recorded.
   - *Watch out:* the sampler keeps only the 8 busiest programs by CPU (plus 4 by I/O) per tick, so a quiet poller
     drops out. Keep each listed tool's CPU every tick from the same snapshot.
+  - *Re-checked 2026-11-29:*
+    - The effort is L, not M. Keeping a tool every tick is a recorder change, which helps only new recordings,
+      and 4 Hz ticks cannot tie a program to a period under 0.5 s.
+    - A blind period search named a harmonic (P/2 to P/5) more often than the period, on LagLab's
+      hitch-every-3 s captures and on trains planted in real recordings. Test the stutters at each listed
+      program's own cadence instead; those cadences are sharp in the data.
+    - DPC time belongs to no program, so tying it to a driver is the driver item's work.
+    - On the owner's recordings no stutter rhythm was significant, and nothing locked to one, lag-doctor's own
+      processes included.
+    - G-Helper is not on the OEM tool list, which "PCs unlike the owner's" also widens.
 
 - [ ] **PCs unlike the owner's.**
   - *Step 1 (M):*
@@ -54,6 +65,12 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - *Why:* about 14% of Steam GPUs are AMD and 6% Intel, and most gaming PCs are desktops. Today those PCs see empty
     charts, advice that does not apply and a heat check that never runs, so the tool looks broken.
   - *Needs the owner:* the low-FPS cap is a feel number.
+  - *Re-checked 2026-11-29:*
+    - "Not an ASUS laptop" is said already: the fan reader's reason names the missing device.
+    - The rest of Step 1 is open, and each part is S.
+    - The quiet-mode check needs a quiet-named power plan and an Armoury Crate process together. Adding names
+      alone cannot make it fire for G-Helper, which leaves the plan Balanced.
+    - Step 2 is untried on AMD and Arc cards, so wait for a volunteer who has one.
 
 - [ ] **Name the driver behind DPC/ISR stutters.** A private kernel trace session (DPC, ISR and image-load events),
   totalled in memory and never written as an .etl, lines each stutter up with the drivers that ran long. `driver_dpc`
@@ -64,6 +81,14 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - *Needs the owner:* the LocalService capture service cannot start such a session. It works only on the UAC relay
     path, or after the service's rights change, which is the owner's call. Measure it on GitHub's runner first
     (`scripts/stage2`), and measure its own cost with `scripts/overhead/bench.py`.
+  - *Re-checked 2026-11-29:*
+    - A private session sees only its own process's events and cannot be real-time. This needs a real-time
+      system logger session (`EVENT_TRACE_SYSTEM_LOGGER_MODE`), and Windows has only 8 system-logger slots.
+    - Which accounts may start one is known from Microsoft's docs only: no experiment has measured it.
+    - With the MSI installed, `watch` records through the capture service first, so a version that only the
+      relay runs would never run on a service recording.
+    - On the owner's recordings, `driver_dpc` is a finding on 10 of 15, each time only "worth checking" or
+      "possible".
 
 - [ ] **A short verdict, and a summary to paste in a forum post.**
   - Split the headline into a verdict of about 15 words and a details sentence.
@@ -74,6 +99,13 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - *Why:* help forums want specs and numbers as text, and many helpers will not open a downloaded file. The rivals
     ship paste-ready output.
   - *Effort:* M.
+  - *Re-checked 2026-11-29:*
+    - The card must take the first fix of the finding the headline leads with (`diagnose._lead`), not of
+      `findings[0]`: on about half the owner's recordings those differ.
+    - Today's headlines run 27 to 66 words, and `summary.json` cuts one at 300 characters.
+    - Keep `headline` and add the verdict beside it: tests and red-first specs quote the headline about 170
+      times.
+    - The CLI prints ASCII only, so a `share` command needs output of its own.
 
 - [ ] **Small fixes, one batch.**
   - **Readiness strip:** under the capture service it says "each recording asks Windows once". Give it the service's
@@ -86,6 +118,13 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - **Settings text:** Settings says Steam and Epic "come with Play", which has shipped.
   - **Windows 10 wording:** the repo's About text says Windows 10/11, while the release notes say Windows 10 is
     untried.
+  - *Re-checked 2026-11-29:*
+    - All five are still open. README's status line says Windows 10/11 too, and `.github/SECURITY.md`
+      still says "once one is published".
+    - The Game Bar line reads "check it" on every one of the owner's recordings.
+    - The Intel GPU lists no VideoEncode engine, so a zero there proves nothing about Game Bar.
+    - The 120 Hz offer also needs `refresh_rate` taught not to offer the maximum back.
+    - Ship the wording fixes (1, 4, 5) apart from 2 and 3, which wait on `rules.py`'s long red-first gate.
 
 - [ ] **A first answer in minutes.**
   - A first-run card in the Library with "Check this PC now" (`lagdoctor check`'s path, no game, no admin).
@@ -95,6 +134,11 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - *Why:* a stranger gets nothing from the app until a 10-minute recording ends, 12 to 15 minutes after install.
   - *Effort:* M.
   - *Needs the owner:* the default length is a feel number.
+  - *Re-checked 2026-11-29:*
+    - `watch --window` already takes 11 to 3600 s: only the app's fixed 600 s is left to change.
+    - Most of the owner's recent recordings had no start-key press and were analysed whole. So a length
+      choice helps only if it also ends a recording that has no press.
+    - A check-up alone finds a few settings, so the card must never read as "this PC is fine".
 
 - [ ] **The front door for a stranger.**
   - The README opens with a one-line pitch and a direct download link, a 4-step quick start, a picture of Results
@@ -106,6 +150,11 @@ Items are ranked by how often players ask and what the work costs. How to use th
   - *Why:* reports from PCs unlike the owner's are the only free way to test other hardware.
   - *Effort:* S for the text, M with the forms, the bundle and winget.
   - *Watch out:* README.md goes through a pull request, since the build reads it.
+  - *Re-checked 2026-11-29:*
+    - v0.1.0 is a pre-release, so `/releases/latest` answers 404 and a link must name a version.
+    - v0.1.0 also predates PR #78 onward, so the text pays off only after a new release.
+    - `scripts/release.py` links `README.md#install` in every release's notes, so keep that heading.
+    - report.html can be attached to an issue as it is.
 
 ## Weaker, or later
 
