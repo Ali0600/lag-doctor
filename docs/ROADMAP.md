@@ -38,6 +38,9 @@ Items are ranked by how often players ask and what the work costs. How to use th
     sits only in NVML's status string. Every build so far says version 0.1.0.
   - *Effort:* S to M. All reads are read-only (HKLM, SetupAPI, SMBIOS type 0, never type 1 serials).
   - *Needs the owner:* proving the offline check on a real recording needs a new release installed.
+  - *Progress:* PR #84 records each GPU's driver, the Windows build with its update, the BIOS and the four settings.
+    It shows them in Compare, in Results ("since the last recording of this game") and in the report's This PC table.
+    lag-doctor's own build id is still to do.
 
 - [ ] **Stutter on a schedule.** Check each recording's stutter times for a rhythm ("every 1.00 s, give or take
   0.02"), then test which program's CPU or DPC bursts lock to that rhythm.

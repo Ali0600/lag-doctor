@@ -421,7 +421,9 @@ const SCREENS = {
       el('p', {class: 'muted'}, [r.exe_name !== r.game ? r.exe_name : null, r.when, `${r.length} recorded`,
         r.analysed, r.frames_text].filter(Boolean).join(' · ')),
       r.note ? el('p', {class: 'note', id: 'note'}, el('strong', null, 'Your note: '), r.note) : null,
-      r.part ? el('p', {class: 'note', id: 'part'}, r.part) : null);
+      r.part ? el('p', {class: 'note', id: 'part'}, r.part) : null,
+      r.since ? el('div', {class: 'note', id: 'since'}, el('p', null, r.since.text),
+        r.since.changes.length ? el('ul', null, ...r.since.changes.map((x) => el('li', null, x))) : null) : null);
     const verdict = el('div', {class: 'card'}, el('div', {class: 'verdict'},
       el('span', {class: 'badge ' + r.verdict.key}, r.verdict.title), el('p', {class: 'headline'}, ...prose(r.verdict.headline))));
     const tiles = el('div', {class: 'tiles'}, ...r.tiles.map(tileOf));

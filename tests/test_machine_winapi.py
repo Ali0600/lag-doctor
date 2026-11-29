@@ -16,6 +16,7 @@ import string
 import subprocess
 import uuid
 import winreg
+from datetime import datetime, timezone
 from pathlib import Path
 
 import psutil
@@ -398,6 +399,106 @@ def test_a_success_that_reports_no_memory_is_refused(monkeypatch):
     assert err.value.winerror == 13
 
 
+# ======================================================================== dxgi: the driver's own key
+
+def utf16(text: str) -> bytes:
+    return (text + "\x00").encode("utf-16-le")
+
+
+def filetime(day: datetime) -> bytes:
+    return (int((day - datetime(1601, 1, 1, tzinfo=timezone.utc)).total_seconds()) * 10_000_000).to_bytes(8, "little")
+
+
+@pytest.mark.parametrize("raw, version", [
+    (utf16("32.0.15.9186"), "32.0.15.9186"), (utf16("31.0.101.3962"), "31.0.101.3962"),
+    ("32.0.15.9186".encode("utf-16-le"), "32.0.15.9186"),          # a value stored without its NUL
+    (utf16("32.0.15"), None), (utf16("32.0.15.9186.1"), None), (utf16("v32.0.15.9186"), None),
+    (utf16("32.0.15.918600"), None), (utf16(""), None), (utf16("32.0.15.9186")[:-1], None), (None, None)])
+def test_a_driver_version_is_four_dotted_numbers_or_none(raw, version):
+    assert dxgi.driver_version(raw) == version
+
+
+@pytest.mark.parametrize("raw, day", [
+    (filetime(datetime(2026, 1, 20, tzinfo=timezone.utc)), "2026-01-20"),
+    (bytes.fromhex("00405ab89f89dc01"), "2026-01-20"),              # NVIDIA's DriverDateData on this laptop
+    (bytes.fromhex("000080adbc0dd901"), "2022-12-12"),              # Intel's
+    (filetime(datetime(1989, 12, 31, tzinfo=timezone.utc)), None),
+    (filetime(datetime(2101, 1, 1, tzinfo=timezone.utc)), None), (b"\xff" * 8, None), (b"\x00" * 8, None), (b"\x00" * 7, None), (b"\x00" * 9, None), (None, None)])
+def test_a_driver_date_is_a_filetime_read_as_a_day_or_none(raw, day):
+    assert dxgi.driver_date(raw) == day
+
+
+class FakeKmt:
+    """D3DKMTQueryAdapterInfo for the registry query: records what was asked and answers as told."""
+
+    def __init__(self, rc=0, status=0, data=b"", size=None):
+        self.rc, self.status, self.data, self.size = rc, status, data, size
+        self.asked = []
+
+    def D3DKMTQueryAdapterInfo(self, ref):
+        q = ref._obj
+        info = dxgi.D3DDDI_QUERYREGISTRY_INFO.from_address(q.pPrivateDriverData)
+        self.asked.append((q.hAdapter, q.Type, q.PrivateDriverDataSize, info.QueryType, info.ValueName,
+                           info.ValueType, info.PhysicalAdapterIndex))
+        info.Status = self.status
+        info.OutputValueSize = len(self.data) if self.size is None else self.size
+        room = q.PrivateDriverDataSize - dxgi.D3DDDI_QUERYREGISTRY_INFO.OutputValue.offset
+        ctypes.memmove(q.pPrivateDriverData + dxgi.D3DDDI_QUERYREGISTRY_INFO.OutputValue.offset, self.data,
+                       min(len(self.data), room))
+        return self.rc
+
+
+def test_the_registry_query_asks_the_adapters_own_key_and_hands_back_exactly_the_value(monkeypatch):
+    fake = FakeKmt(data=utf16("32.0.15.9186"))
+    monkeypatch.setattr(dxgi, "_gdi32", fake)
+    assert dxgi._kmt_registry(7, "DriverVersion", dxgi.REG_SZ) == utf16("32.0.15.9186")
+    assert fake.asked == [(7, dxgi.KMTQAITYPE_QUERYREGISTRY, 552 + dxgi.REGISTRY_VALUE_BYTES,
+                           dxgi.QUERYREGISTRY_ADAPTERKEY, "DriverVersion", dxgi.REG_SZ, 0)]
+
+
+@pytest.mark.parametrize("answer", [dict(rc=-1073741811), dict(status=1), dict(status=2), dict(size=0),
+                                    dict(size=dxgi.REGISTRY_VALUE_BYTES + 1)])
+def test_a_failed_or_oversized_registry_answer_reads_as_none(monkeypatch, answer):
+    monkeypatch.setattr(dxgi, "_gdi32", FakeKmt(data=utf16("32.0.15.9186"), **answer))
+    assert dxgi._kmt_registry(7, "DriverVersion", dxgi.REG_SZ) is None
+
+
+def test_a_value_that_fills_the_room_exactly_is_kept(monkeypatch):
+    data = bytes(range(256)) * (dxgi.REGISTRY_VALUE_BYTES // 256)
+    monkeypatch.setattr(dxgi, "_gdi32", FakeKmt(data=data))
+    assert dxgi._kmt_registry(7, "X", dxgi.REG_BINARY) == data
+
+
+def sdk_shared() -> Path:
+    """The newest Windows SDK's shared folder whose headers define the registry query."""
+    kits = Path(os.environ.get("ProgramFiles(x86)") or "C:\\Program Files (x86)") / "Windows Kits" / "10" / "Include"
+    found = sorted((p / "shared" for p in kits.glob("10.*") if (p / "shared" / "d3dukmdt.h").is_file()),
+                   key=lambda p: tuple(int(x) for x in p.parent.name.split(".") if x.isdigit()))
+    if not found:
+        pytest.fail(f"no Windows SDK headers under {kits}: install the SDK, or declare windows_sdk absent")
+    return found[-1]
+
+
+@pytest.mark.needs("windows_sdk")
+def test_the_registry_query_is_the_sdk_headers_own():
+    kmthk = (sdk_shared() / "d3dkmthk.h").read_text(encoding="latin-1")
+    ukmdt = (sdk_shared() / "d3dukmdt.h").read_text(encoding="latin-1")
+    for name, value, text in [("KMTQAITYPE_QUERYREGISTRY", dxgi.KMTQAITYPE_QUERYREGISTRY, kmthk),
+                              ("D3DDDI_QUERYREGISTRY_ADAPTERKEY", dxgi.QUERYREGISTRY_ADAPTERKEY, ukmdt),
+                              ("D3DDDI_QUERYREGISTRY_STATUS_SUCCESS", dxgi.QUERYREGISTRY_STATUS_SUCCESS, ukmdt)]:
+        m = re.search(r"\b" + name + r"\s*=\s*(\d+)", text)
+        assert m and int(m.group(1)) == value, name
+    body = re.search(r"typedef struct _D3DDDI_QUERYREGISTRY_INFO\s*\{(.*?)\}\s*D3DDDI_QUERYREGISTRY_INFO;", ukmdt, re.S)
+    assert body, "D3DDDI_QUERYREGISTRY_INFO is not in d3dukmdt.h"
+    fields = re.findall(r"^\s*(?:D3DKMT_ALIGN64\s+)?(\w+)\s+(\w+)(\[\w+\])?\s*;", body.group(1), re.M)
+    assert [(t, n, size) for t, n, size in fields[:7]] == [
+        ("D3DDDI_QUERYREGISTRY_TYPE", "QueryType", ""), ("D3DDDI_QUERYREGISTRY_FLAGS", "QueryFlags", ""),
+        ("WCHAR", "ValueName", "[MAX_PATH]"), ("ULONG", "ValueType", ""), ("ULONG", "PhysicalAdapterIndex", ""),
+        ("ULONG", "OutputValueSize", ""), ("D3DDDI_QUERYREGISTRY_STATUS", "Status", "")]
+    assert [n for n, _ in dxgi.D3DDDI_QUERYREGISTRY_INFO._fields_][:7] == [n for _, n, _ in fields[:7]]
+    assert "UINT64  OutputQword" in body.group(1)          # the union holds a UINT64: it starts 8-byte aligned
+
+
 # ======================================================================== live, read-only
 
 def test_live_total_physical_memory_matches_psutil():
@@ -410,7 +511,8 @@ def adapters():
 
 
 def test_live_adapters_have_the_contract_keys(adapters):
-    keys = {"luid", "name", "vendor", "vendor_id", "vram_mb", "integrated", "software", "hags", "hybrid", "pci"}
+    keys = {"luid", "name", "vendor", "vendor_id", "vram_mb", "integrated", "software", "hags", "hybrid", "pci",
+            "driver_version", "driver_date"}
     assert adapters and all(set(a) == keys for a in adapters)
     assert any(not a["software"] for a in adapters)
     assert len({a["luid"] for a in adapters}) == len(adapters)
@@ -439,6 +541,42 @@ def test_live_every_pdh_gpu_engine_luid_is_a_listed_adapter(adapters):
     ours = {a["luid"] for a in adapters}
     assert pdh <= ours, f"PDH LUIDs not listed: {pdh - ours}"
     assert {a["luid"] for a in adapters if not a["software"]} & pdh
+
+
+DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+
+
+def display_class_drivers() -> dict[str, list[tuple[str, str]]]:
+    """Each display driver key's description -> [(DriverVersion, DriverDate as a day)], read from the registry."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, DISPLAY_CLASS) as cls:
+        for i in range(1000):
+            try:
+                sub = winreg.EnumKey(cls, i)
+            except OSError:
+                break
+            if not re.fullmatch(r"\d{4}", sub):
+                continue
+            try:
+                with winreg.OpenKey(cls, sub) as k:
+                    desc, version, said = (winreg.QueryValueEx(k, v)[0] for v in ("DriverDesc", "DriverVersion",
+                                                                                   "DriverDate"))
+            except OSError:
+                continue
+            month, day, year = (int(x) for x in said.split("-"))       # "1-20-2026": month first, unpadded
+            out.setdefault(desc, []).append((version, f"{year:04d}-{month:02d}-{day:02d}"))
+    return out
+
+
+@pytest.mark.needs("gpu")
+def test_live_each_gpus_driver_is_its_own_display_driver_key(adapters):
+    hardware = [a for a in adapters if not a["software"]]
+    keys = display_class_drivers()
+    assert hardware and keys, (hardware, keys)
+    for a in hardware:
+        assert a["driver_version"] and a["driver_date"], a
+        # The query read the adapter's own key by its LUID; here it is found again by its description.
+        assert (a["driver_version"], a["driver_date"]) in keys.get(a["name"], []), (a["name"], keys)
 
 
 def test_live_hags_agrees_with_the_hwschmode_registry_value(adapters):

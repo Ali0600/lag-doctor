@@ -497,7 +497,11 @@ def list_adapters() -> list[dict]
 # {luid: "0xHHHHHHHH_0xLLLLLLLL" (lower-case, PDH's order: HighPart then LowPart), name, vendor:
 #  "nvidia"|"amd"|"intel"|"microsoft"|"other", vendor_id, vram_mb, integrated: bool|None (DXCore),
 #  software: bool, hags: bool|None (D3DKMT HwSchEnabled), hybrid: "discrete"|"integrated"|None,
-#  pci: "BB:DD.F" upper-case hex or None (D3DKMT gives no domain; match NVML by its bus id's tail)}
+#  pci: "BB:DD.F" upper-case hex or None (D3DKMT gives no domain; match NVML by its bus id's tail),
+#  driver_version: "32.0.15.9186" (Windows' four numbers, every vendor) or None, driver_date: "2026-01-20" or None}
+# The driver's version and date are its own driver key's DriverVersion and DriverDateData (a FILETIME), read by LUID
+# through D3DKMTQueryAdapterInfo(KMTQAITYPE_QUERYREGISTRY, the adapter key; WDDM 2.4 and later), so no adapter is
+# matched to a registry key by name; tests/test_machine_winapi.py reads the layout back from the SDK's headers.
 # PDH spells LUIDs in upper case: compare through inventory.norm_luid.
 
 # winapi/display.py (WT 6; LC 9) -------------------------------------------------------------------------
@@ -1009,10 +1013,15 @@ session's snapshot (for `oem.tools`; None without them). `registry` lets tests p
 `background_recording` is None when HistoricalCaptureEnabled is absent.
 
 ```
-os        {name, build}                                  e.g. {"name": "Windows 11 Home", "build": 26200}
+os        {name, build, ubr, version}                    e.g. {"name": "Windows 11 Home", "build": 26200,
+          "ubr": 9974, "version": "25H2"}: ubr (the update revision, CurrentVersion's UBR) names the cumulative
+          update Windows Update last installed, version is DisplayVersion; each None when absent or of another type
 cpu       {name, cores, threads, hybrid, p_threads, e_threads}   GetSystemCpuSetInformation EfficiencyClass
 ram_gb    float                                          GiB to 0.1, GlobalMemoryStatusEx (winapi/memory.py)
 laptop    bool                                           a battery is present
+bios      {version, date}                                HKLM\HARDWARE\DESCRIPTION\System\BIOS's BIOSVersion and
+          BIOSReleaseDate (month first) as "2023-05-03"; the firmware's own fields (SMBIOS type 0), read unelevated.
+          Nothing else from that key: its other values name the PC's model, and no serial number is read
 adapters  [ … winapi.dxgi.list_adapters() … ]            software adapters dropped
 displays  [ … winapi.display.list_displays() … ]
 power     {scheme_guid, scheme_name, schemes: [[guid, name], …], slider, personality, effective_mode, on_battery,
@@ -1050,8 +1059,10 @@ game      {exe, drive, media, free_gb, gpu_preference, monitor_device, launcher,
 oem       {tools: [names of running OEM utilities, e.g. "ArmouryCrate.Service.exe"]}
 network   {name, kind, band, channel}                    filled by the session from the network collector
 fans      {fans: ["cpu", "gpu", "mid" the firmware has]}       filled by the session from the fans collector
-nvidia    {name, clock_max_mhz, mem_total_mb, temp_target_c, power_default_w}   from the gpu collector
-          power_default_w: the GPU's default power limit (NVML), so a mode that lowered the enforced limit shows
+nvidia    {name, clock_max_mhz, mem_total_mb, temp_target_c, power_default_w, driver}   from the gpu collector
+          power_default_w: the GPU's default power limit (NVML), so a mode that lowered the enforced limit shows;
+          driver: NVIDIA's own number for the driver ("591.86", nvmlSystemGetDriverVersion; None through nvidia-smi),
+          the one NVIDIA driver the PC runs, which Windows calls 32.0.15.9186
 ```
 
 ## Target selection (capture/target.py)
@@ -2444,7 +2455,12 @@ spike, which passed the owner's run.
   `bound_gpu_ms`, `bound_frame_ms`, `busiest_thread_pct`, `gpu_ceiling_fps`, `cpu_ceiling_low_fps`,
   `cpu_ceiling_high_fps`, `speedup_low`, `speedup_high`, `gpu_clock_mhz`, `gpu_clock_max_mhz`, `gpu_power_w`,
   `gpu_power_limit_w` and `headroom`, the sentence (Headroom); and `fan_cpu_rpm` and `fan_gpu_rpm` (`FAN_NUMBERS`,
-  an ASUS laptop's fans). These keys came after the schema's first build and are
+  an ASUS laptop's fans); and `pc`, what the PC ran (`summary.pc_facts`, from the inventory): `windows`,
+  `windows_version`, `build` ("26200.9974", the build with its update revision, None without one), `bios`,
+  `bios_date`, `gpus` `[{name, driver, date, nvidia}, ...]` (at most 8; NVIDIA's own number on NVIDIA GPUs alone),
+  and the settings `hags`, `memory_integrity`, `game_mode` and `vrr`, each part None when the capture did not record
+  it (a capture from before these reads keeps its Windows name, its GPUs without drivers and its settings), built
+  through the same checks that read it back. These keys came after the schema's first build and are
   optional in it: a summary without them, or a capture from before the folder check or the note, reads back with
   each None. Read back field by field: one of the wrong type reads as None, and the note through `clean_note` again.
   A failed write is said and the analysis goes on.
@@ -2466,7 +2482,17 @@ spike, which passed the owner's run.
   power plan and mode, refresh rate, how frames were timed, measured length, and what changed in the game itself:
   the exe by size and date, the drop-in files and the Unreal settings files by name, a name both sides hold in
   another copy (another SHA-256, else another size or date) marked "(different copy)"; a row differs only when both
-  sides were read, and a summary from before the folder check shows "-"), `settings_view`, `readiness_view`.
+  sides were read, and a summary from before the folder check shows "-"; last, what the PC ran (`pc_rows`):
+  Windows with its update, the BIOS, each GPU's driver (one row a GPU, by name, NVIDIA's own number first when NVML
+  gave it), then GPU scheduling, memory integrity, Game Mode and Windows' variable refresh rate setting. A row
+  differs only when both sides read it: a driver by its Windows version and date, so one recording read with NVML
+  and one without differ in nothing; a GPU one side lists and the other's list lacks reads "not in this PC" and
+  differs; a summary from before them shows "-" with `OLDER_PC_NOTE`), `settings_view`, `readiness_view`.
+  Results says what changed since the game's recording before it (`previous_recording`: the next one in the
+  library's newest-first list with its game key, as Compare accepts; `since_view`): the 1% low and average FPS of
+  both, then every condition Compare marks as differing but the note, the measured length and how frames were timed,
+  "old → new"; "Nothing lag-doctor compares changed." when none does, and `SINCE_OLDER` when that recording is older
+  than the PC's facts. It names the changes beside the numbers and blames none of them.
   The note also shows on a game's recordings (`game_view`'s sessions, from the summary) and on Results (from the
   capture), each through `el()` as text.
   Chart series are named through `labels.COLUMNS`.

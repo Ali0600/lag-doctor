@@ -114,8 +114,8 @@
  {
   "name": "Results: whether the recording is the last one, never asked",
   "file": "lagdoctor/app/main.py",
-  "old": "                                  is_last=library.last_session(self.home, self.sessions) == session)",
-  "new": "                                  is_last=False)",
+  "old": "                                  is_last=library.last_session(self.home, self.sessions) == session,",
+  "new": "                                  is_last=False,",
   "tests": [
    "tests/test_app_fixes.py::test_an_offer_that_names_the_pc_as_it_was_then_is_applied_from_the_last_recording_only"
   ]

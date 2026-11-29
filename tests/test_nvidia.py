@@ -735,7 +735,14 @@ def test_a_game_on_another_gpu_leaves_the_source_off_without_opening_nvml(monkey
     st = s.status()
     assert st.state == "off" and "Intel(R) UHD Graphics" in st.detail and "not an NVIDIA GPU" in st.detail
     assert opened == []
-    assert s.result() == {"columns": {}, "device": None}
+    assert s.result() == {"columns": {}, "device": None, "driver": None}
+
+
+@pytest.mark.parametrize("said, kept", [("591.86", "591.86"), ("581.94", "581.94"), ("1000.1", "1000.1"),
+                                        ("591", None), ("591.86.1", None), ("591.86 ", None), ("v591.86", None),
+                                        ("", None), (None, None), (591.86, None)])
+def test_nvidias_driver_number_is_kept_only_in_its_shape(said, kept):
+    assert gpumon.nvidia_driver(said) == kept
 
 
 def test_the_game_gpu_is_picked_by_pci_location_not_position(monkeypatch):
@@ -773,6 +780,7 @@ def test_result_columns_device_live_and_close(monkeypatch):
     assert cols[G.REASONS][0] == "sw_thermal_slowdown" and cols[G.CLOCK_MAX_MHZ][0] == 2100
     assert cols[G.THROTTLE_PCT][0] is None                 # no interval before the first row
     assert set(r["device"]) == set(gpumon.DEVICE_KEYS)
+    assert r["driver"] == "999.99"                         # NVIDIA's own number for the driver, from NVML
     live = s.live()
     assert live["source"] == "nvml" and live[G.T] == cols[G.T][-1]
     assert fake.closed == 1
@@ -796,8 +804,9 @@ def test_the_default_power_limit_reaches_the_captures_inventory(monkeypatch):
                       printer=lambda line: None)
     cap = session.run()
     assert cap.sources["gpu"].state == "ok", cap.sources["gpu"]
+    # NVIDIA's own number for the driver (the fake library's), beside the device it was read with.
     assert cap.inventory["nvidia"] == {"name": "Fake GPU 0", "clock_max_mhz": 2100, "mem_total_mb": 8192.0,
-                                       "temp_target_c": 75, "power_default_w": 80.0}
+                                       "temp_target_c": 75, "power_default_w": 80.0, "driver": "591.86"}
     assert cap.gpu[G.POWER_LIMIT_W][0] == 88.0                     # the enforced limit, beside its yardstick
     assert "nvmlDeviceGetPowerManagementDefaultLimit" in lib.calls
 
@@ -893,6 +902,7 @@ def test_fallback_streams_rows_and_says_which_source_ran(monkeypatch, no_nvml):
     # power.default_limit: the yardstick of LC 4.2's power-limit variant (rules read inventory["nvidia"])
     assert s.result()["device"] == {"name": "NVIDIA GeForce RTX 3070 Laptop GPU", "clock_max_mhz": 2100,
                                     "mem_total_mb": 8192.0, "temp_target_c": None, "power_default_w": 80.0}
+    assert s.result()["driver"] is None                    # nvidia-smi's columns name no driver
 
 
 def test_a_child_that_cannot_join_the_job_still_streams_and_says_so(monkeypatch, no_nvml):

@@ -80,6 +80,11 @@ SMI_PICK_AFTER_S = 2.5        # list the GPUs from the stream's first loop, at m
 
 # ------------------------------------------------------------ pure parts ---
 
+def nvidia_driver(text: Any) -> str | None:
+    """NVML's driver version as kept: "591.86", else None."""
+    return text if isinstance(text, str) and _NV_DRIVER.fullmatch(text) else None
+
+
 def adapter_vendor(adapter: Any) -> str | None:
     """'nvidia', another vendor's name, or None when the adapter or its vendor is unknown."""
     if not isinstance(adapter, dict):
@@ -214,6 +219,8 @@ _UNIT_SUFFIX = re.compile(r"\s*\[[^\]]*\]\s*$")
 _INT = re.compile(r"\d{1,19}")
 _PSTATE = re.compile(r"P(\d{1,2})")
 _MASK = re.compile(r"0x[0-9a-fA-F]{1,16}")
+# NVIDIA's own name for its driver ("591.86"), as NVML gives it; Windows calls the same one 32.0.15.9186.
+_NV_DRIVER = re.compile(r"\d{2,4}\.\d{1,4}")
 
 
 def parse_smi_header(line: str) -> list[str] | None:
@@ -449,6 +456,7 @@ class NvidiaSampler(Collector):
         self.row_aligned: list[bool | None] = []
         self._lock = threading.Lock()                 # guards series, row_aligned and _device for result()
         self._device: dict | None = None
+        self._driver: str | None = None
         self._child: subprocess.Popen | None = None
         self._child_lock = threading.Lock()
         self._job: KillOnCloseJob | None = None
@@ -481,7 +489,8 @@ class NvidiaSampler(Collector):
         with self._lock:
             columns = self.series.build() if len(self.series) else {}
             device = dict(self._device) if self._device else None
-        return {"columns": columns, "device": device}
+            driver = self._driver
+        return {"columns": columns, "device": device, "driver": driver}
 
     # ---- NVML -----------------------------------------------------------
     def _run_nvml(self, nv: Nvml) -> None:
@@ -496,6 +505,8 @@ class NvidiaSampler(Collector):
             return
         self._set_device(dev)
         driver = nv.driver_version()
+        with self._lock:
+            self._driver = nvidia_driver(driver)
         detail = (f"NVML{f' (driver {driver})' if driver else ''}: {dev.get('name') or 'NVIDIA GPU'} at PCI "
                   f"{dev.get('pci_bus_id') or '?'}; {how}")
         prev: tuple[float, dict, bool] | None = None

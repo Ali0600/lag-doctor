@@ -451,9 +451,12 @@ class App:
 
     def do_results(self, session: str) -> tuple:
         entry, cap, d, main = self.load(session)
+        with self.lock:
+            entries = list(self.entries)
         view = views.results_view(entry, d, cap, main, (entry.folder / library.REPORT_NAME).is_file(),
                                   apply_ids=self.fixes.known() if self.fixes is not None else frozenset(),
-                                  is_last=library.last_session(self.home, self.sessions) == session)
+                                  is_last=library.last_session(self.home, self.sessions) == session,
+                                  previous=views.previous_recording(entries, entry))
         payload, count = views.frame_bytes(main)
         return view, ((payload, {"kind": "frames", "session": session, "count": count}) if count else None)
 

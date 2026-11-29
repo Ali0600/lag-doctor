@@ -566,7 +566,9 @@ def test_compare_puts_the_conditions_beside_the_numbers_and_says_which_is_better
     assert rows["Stutters / min"]["better"] == "a"              # the smooth recording, newer, stuttered less
     names = [r["name"] for r in v["conditions"]]
     assert names == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
-                     "Game's exe file", "Drop-in files", "Unreal settings files"]
+                     "Game's exe file", "Drop-in files", "Unreal settings files", "Windows", "BIOS",
+                     "NVIDIA GeForce RTX 3070 Laptop GPU driver", "Intel(R) UHD Graphics driver", "GPU scheduling",
+                     "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)"]
     assert v["note"] == ""
 
 
@@ -1054,3 +1056,212 @@ def test_undo_all_names_each_change_with_an_undo_newest_first_up_to_its_cap():
     assert views.changes_view(many, about)["all"] == [e.id for e in many[:bridge.MAX_UNDO_ALL]]
     assert views.changes_view([entry(1), entry(2, "game_setting"), entry(3)], about)["all"] == [entry(1).id, entry(3).id]
     assert views.changes_view([], None, "paused")["all"] == []
+
+
+# --------------------------------------------------------------------------- what changed since it ran well --
+
+NV_GPU = "NVIDIA GeForce RTX 3070 Laptop GPU"
+PC_INV = {"os": {"name": "Windows 11 Home", "build": 26200, "ubr": 9974, "version": "25H2"},
+          "bios": {"version": "X123.45", "date": "2023-05-03"},
+          "adapters": [{"name": NV_GPU, "vendor": "nvidia", "driver_version": "32.0.15.9186",
+                        "driver_date": "2026-01-20"},
+                       {"name": "Intel(R) UHD Graphics", "vendor": "intel", "driver_version": "31.0.101.3962",
+                        "driver_date": "2022-12-12"}],
+          "settings": {"hags": True, "memory_integrity": False, "game_mode": True, "vrr": None, "game_dvr": True},
+          "nvidia": {"name": NV_GPU, "driver": "591.86"}}
+PC = {"windows": "Windows 11 Home", "windows_version": "25H2", "build": "26200.9974", "bios": "X123.45",
+      "bios_date": "2023-05-03",
+      "gpus": [{"name": NV_GPU, "driver": "32.0.15.9186", "date": "2026-01-20", "nvidia": "591.86"},
+               {"name": "Intel(R) UHD Graphics", "driver": "31.0.101.3962", "date": "2022-12-12", "nvidia": None}],
+      "hags": True, "memory_integrity": False, "game_mode": True, "vrr": None}
+
+
+def test_a_summary_keeps_what_the_pc_ran():
+    assert summary.pc_facts(PC_INV) == PC
+    s = synth.laglab("smooth", duration_s=4.0)
+    s.cap.inventory = dict(s.cap.inventory, **PC_INV)
+    assert summary.build(diagnose(s.cap), s.cap, "watch")[summary.PC_KEY] == PC
+
+
+def test_an_older_capture_keeps_what_it_recorded_and_the_rest_reads_unknown():
+    # synth's inventory is a capture's from before the driver, update and firmware reads
+    pc = summary.pc_facts(synth.laglab("smooth", duration_s=4.0).cap.inventory)
+    assert (pc["windows"], pc["windows_version"], pc["build"], pc["bios"], pc["bios_date"]) == (
+        "Windows 11 Home", None, None, None, None)
+    assert [(g["name"], g["driver"], g["date"], g["nvidia"]) for g in pc["gpus"]] == [
+        (NV_GPU, None, None, None), ("Intel(R) UHD Graphics", None, None, None)]
+    k = synth.Knobs()
+    assert (pc["hags"], pc["memory_integrity"], pc["game_mode"], pc["vrr"]) == (k.hags, True, True, None)
+    assert summary.pc_facts({}) == dict.fromkeys(PC)                  # no inventory: nothing known, not "none"
+
+
+def test_nvidias_number_goes_only_to_an_nvidia_gpu():
+    assert [g["nvidia"] for g in summary.pc_facts(PC_INV)["gpus"]] == ["591.86", None]
+    assert [g["nvidia"] for g in summary.pc_facts(dict(PC_INV, nvidia=None))["gpus"]] == [None, None]
+    assert [g["nvidia"] for g in summary.pc_facts(dict(PC_INV, nvidia={"driver": "591.86; x"}))["gpus"]] == [
+        None, None]
+
+
+@pytest.mark.parametrize("change, part, read", [
+    ({"build": "26200"}, "build", None), ({"build": 26200.9974}, "build", None),
+    ({"windows_version": "25H2;"}, "windows_version", None), ({"bios": "x" * 65}, "bios", None),
+    ({"bios_date": "2023-02-30"}, "bios_date", None), ({"bios_date": "3 May 2023"}, "bios_date", None),
+    ({"hags": "yes"}, "hags", None), ({"vrr": 1}, "vrr", None),
+    ({"gpus": [{"name": 5}]}, "gpus", None), ({"gpus": "NVIDIA"}, "gpus", None),
+    ({"gpus": [{"name": "G"}] * (summary.MAX_GPUS + 1)}, "gpus", None),
+    ({"gpus": [{"name": "G", "driver": "32.0.15", "date": "2026-1-20", "nvidia": "591"}]}, "gpus",
+     [{"name": "G", "driver": None, "date": None, "nvidia": None}])])
+def test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing(tmp_path, change, part, read):
+    base = {"schema": summary.SCHEMA, "kind": "watch"}
+    (tmp_path / summary.SUMMARY_NAME).write_text(json.dumps({**base, summary.PC_KEY: PC}), encoding="utf-8")
+    assert summary.read(tmp_path)[summary.PC_KEY] == PC
+    (tmp_path / summary.SUMMARY_NAME).write_text(json.dumps({**base, summary.PC_KEY: {**PC, **change}}),
+                                                 encoding="utf-8")
+    back = summary.read(tmp_path)[summary.PC_KEY]
+    assert back[part] == read
+    assert {k: v for k, v in back.items() if k != part} == {k: v for k, v in PC.items() if k != part}
+
+
+@pytest.mark.parametrize("pc", ["Windows", 5, None, []])
+def test_a_summary_without_pc_facts_reads_them_as_none(tmp_path, pc):
+    base = {"schema": summary.SCHEMA, "kind": "watch"}
+    (tmp_path / summary.SUMMARY_NAME).write_text(json.dumps({**base, summary.PC_KEY: pc}), encoding="utf-8")
+    assert summary.read(tmp_path)[summary.PC_KEY] is None
+    (tmp_path / summary.SUMMARY_NAME).write_text(json.dumps(base), encoding="utf-8")       # from before the pc facts
+    assert summary.read(tmp_path)[summary.PC_KEY] is None
+
+
+def gpu(driver="32.0.15.9186", date="2026-01-20", nvidia="591.86", name=NV_GPU) -> dict:
+    return {"name": name, "driver": driver, "date": date, "nvidia": nvidia}
+
+
+def rows_of(pa, pb) -> dict:
+    return {r["name"]: (r["a"], r["b"], r["differs"]) for r in views.pc_rows(pa, pb)}
+
+
+def row_of(pa, pb, name: str) -> tuple:
+    """One pc row, its GPU named in either spelling."""
+    return next((r["a"], r["b"], r["differs"]) for r in views.pc_rows(pa, pb) if r["name"].casefold() == name.casefold())
+
+
+def test_the_pc_rows_say_what_each_recording_ran():
+    rows = rows_of(PC, PC)
+    assert list(rows) == ["Windows", "BIOS", f"{NV_GPU} driver", "Intel(R) UHD Graphics driver", "GPU scheduling",
+                          "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)"]
+    assert rows["Windows"] == ("Windows 11 Home 25H2, build 26200.9974",) * 2 + (False,)
+    assert rows["BIOS"] == ("X123.45, dated 3 May 2023",) * 2 + (False,)
+    assert rows[f"{NV_GPU} driver"] == ("591.86 (32.0.15.9186), dated 20 Jan 2026",) * 2 + (False,)
+    assert rows["Intel(R) UHD Graphics driver"] == ("31.0.101.3962, dated 12 Dec 2022",) * 2 + (False,)
+    assert rows["GPU scheduling"] == ("on", "on", False) and rows["Memory integrity"] == ("off", "off", False)
+    assert rows["Variable refresh rate (Windows setting)"] == ("-", "-", False)          # never read: no change
+
+
+NV_ROW = f"{NV_GPU} driver"
+NV_NOW = "591.86 (32.0.15.9186), dated 20 Jan 2026"
+
+
+@pytest.mark.parametrize("b, row, want", [
+    ({"build": "26200.10011"}, "Windows", ("Windows 11 Home 25H2, build 26200.9974",
+                                           "Windows 11 Home 25H2, build 26200.10011", True)),
+    ({"build": None, "windows_version": None}, "Windows", ("Windows 11 Home 25H2, build 26200.9974",
+                                                           "Windows 11 Home", False)),
+    ({"bios": "X123.50"}, "BIOS", ("X123.45, dated 3 May 2023", "X123.50, dated 3 May 2023", True)),
+    ({"bios_date": "2024-01-02"}, "BIOS", ("X123.45, dated 3 May 2023", "X123.45, dated 2 Jan 2024", True)),
+    ({"bios": None, "bios_date": None}, "BIOS", ("X123.45, dated 3 May 2023", "-", False)),
+    ({"gpus": [gpu("32.0.15.8194", "2025-11-19", "581.94"), PC["gpus"][1]]}, NV_ROW,
+     (NV_NOW, "581.94 (32.0.15.8194), dated 19 Nov 2025", True)),
+    # the same driver, read once with NVML and once without: no change
+    ({"gpus": [gpu(nvidia=None), PC["gpus"][1]]}, NV_ROW, (NV_NOW, "32.0.15.9186, dated 20 Jan 2026", False)),
+    ({"gpus": [gpu(date="2026-01-21"), PC["gpus"][1]]}, NV_ROW,
+     (NV_NOW, "591.86 (32.0.15.9186), dated 21 Jan 2026", True)),
+    ({"gpus": [gpu(driver=None, date=None, nvidia=None), PC["gpus"][1]]}, NV_ROW, (NV_NOW, "not read", False)),
+    ({"gpus": [PC["gpus"][1]]}, NV_ROW, (NV_NOW, views.NOT_IN_PC, True)),
+    ({"gpus": None}, NV_ROW, (NV_NOW, "-", False)),
+    ({"gpus": [dict(gpu(), name=NV_GPU.upper()), PC["gpus"][1]]}, NV_ROW, (NV_NOW, NV_NOW, False)),
+    ({"hags": False}, "GPU scheduling", ("on", "off", True)), ({"hags": None}, "GPU scheduling", ("on", "-", False)),
+    ({"memory_integrity": True}, "Memory integrity", ("off", "on", True)),
+    ({"game_mode": False}, "Game Mode", ("on", "off", True)),
+    ({"vrr": True}, "Variable refresh rate (Windows setting)", ("-", "on", False))])
+def test_a_pc_row_differs_only_when_both_recordings_read_it(b, row, want):
+    assert rows_of(PC, {**PC, **b})[row] == want
+    assert row_of({**PC, **b}, PC, row) == (want[1], want[0], want[2])           # either way round
+
+
+def test_a_gpu_only_the_newer_recording_lists_is_a_row_of_its_own():
+    rows = rows_of(PC, {**PC, "gpus": PC["gpus"] + [gpu(name="Radeon RX 7600", driver="32.0.21001.9024",
+                                                         date="2025-10-01", nvidia=None)]})
+    assert rows["Radeon RX 7600 driver"] == (views.NOT_IN_PC, "32.0.21001.9024, dated 1 Oct 2025", True)
+    assert list(rows).index("Radeon RX 7600 driver") == 4             # after the GPUs both list
+    assert rows_of(None, None)["Windows"] == ("-", "-", False) and len(views.pc_rows(None, None)) == 6
+
+
+def test_compare_lists_what_the_pc_ran_after_the_games_files(demo):
+    home, _ = demo
+    a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
+    names = [r["name"] for r in views.compare_view(a, b)["conditions"]]
+    assert names[-8:] == [r["name"] for r in views.pc_rows(a.summary["pc"], b.summary["pc"])]
+    assert names[:-8] == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
+                          "Game's exe file", "Drop-in files", "Unreal settings files"]
+    older = dataclasses.replace(b, summary=dict(b.summary, pc=None))
+    v = views.compare_view(a, older)
+    assert views.OLDER_PC_NOTE in v["note"]
+    assert not any(r["differs"] for r in v["conditions"][-8:])
+    assert views.OLDER_PC_NOTE not in views.compare_view(a, b)["note"]
+
+
+def test_the_previous_recording_is_the_games_one_before(demo):
+    home, _ = demo
+    entries = entries_of(home)
+    newer, older = (e for e in entries if e.game == "Demo Racer")
+    assert newer.started > older.started
+    assert views.previous_recording(entries, newer) == older
+    assert views.previous_recording(entries, older) is None
+    for other in (e for e in entries if e.game_key != newer.game_key):
+        prev = views.previous_recording(entries, other)
+        assert prev is None or prev.game_key == other.game_key
+    # A re-analysis or a check-up is no recording of the game, and another game's recording is never its.
+    assert views.previous_recording([dataclasses.replace(e, kind="analyze") if e.id == older.id else e
+                                     for e in entries], newer) is None
+    assert views.previous_recording([dataclasses.replace(e, game_key="other") if e.id == older.id else e
+                                     for e in entries], newer) is None
+    assert views.previous_recording([e for e in entries if e.id != newer.id], newer) is None
+
+
+def test_since_names_what_changed_beside_how_the_numbers_moved(demo):
+    home, _ = demo
+    newer, older = (e for e in entries_of(home) if e.game == "Demo Racer")
+    files = {k: older.summary[k] for k in summary.GAME_FILE_KEYS}
+    before = dataclasses.replace(older, summary=dict(older.summary, pc=PC, note="before"))
+    # Another note and another length: no change made to the PC or the game, so neither is named.
+    after = dataclasses.replace(newer, summary=dict(newer.summary, **files, pc=PC, note="after"))
+    lo, hi = views.numbers(before), views.numbers(after)
+    head = (f"Since the last recording of this game ({views.when_text(older.started)}): "
+            f"1% low FPS {views.fmt(lo['low1_fps'])} → {views.fmt(hi['low1_fps'])}, "
+            f"average FPS {views.fmt(lo['avg_fps'])} → {views.fmt(hi['avg_fps'])}.")
+    assert views.since_view(before, after) == {"text": f"{head} {views.SINCE_NOTHING}", "changes": []}
+    updated = dataclasses.replace(after, summary=dict(after.summary, pc={
+        **PC, "build": "26200.10011", "gpus": [gpu("32.0.15.8194", "2025-11-19", "581.94"), PC["gpus"][1]]}))
+    assert views.since_view(before, updated) == {"text": f"{head} What changed:", "changes": [
+        "Windows: Windows 11 Home 25H2, build 26200.9974 → Windows 11 Home 25H2, build 26200.10011",
+        f"{NV_ROW}: {NV_NOW} → 581.94 (32.0.15.8194), dated 19 Nov 2025"]}
+    # The demo's own pair: a fix was installed beside the game in between.
+    assert [c.split(":")[0] for c in views.since_view(older, newer)["changes"]] == ["Drop-in files",
+                                                                                    "Unreal settings files"]
+
+
+def test_since_a_recording_older_than_the_pc_facts_says_so(demo):
+    home, _ = demo
+    newer, older = (e for e in entries_of(home) if e.game == "Demo Racer")
+    for prev in (dataclasses.replace(older, summary=dict(older.summary, pc=None)),
+                 dataclasses.replace(older, summary=None)):
+        text = views.since_view(prev, newer)["text"]
+        assert views.SINCE_OLDER in text and views.SINCE_NOTHING not in text, text
+
+
+def test_results_say_what_changed_since_the_games_last_recording(demo):
+    home, _ = demo
+    newer, older = (e for e in entries_of(home) if e.game == "Demo Racer")
+    cap, d, main = _load(newer)
+    v = views.results_view(newer, d, cap, main, has_report=True, previous=older)
+    assert v["since"] == views.since_view(older, newer)
+    assert views.results_view(newer, d, cap, main, has_report=True)["since"] is None
