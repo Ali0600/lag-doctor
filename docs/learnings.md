@@ -1554,3 +1554,26 @@ tries once 25 s stalls had their chance taken at the longest length the short qu
 for the quiet time to judge are now left out, never judged shorter.
 **Takeaway**: compare an event's hit rate with quiet windows of the event's own length, and when quiet time cannot
 supply that length, say "can't tell" instead of borrowing a shorter one.
+
+### Ask a device for its own record instead of matching records to it
+A GPU's driver version and date sit in its display class key (`\Control\Class\{4d36e968-...}\0000`), but nothing
+there names the adapter as DXGI lists it, so picking the subkey by description or vendor id guesses: twin GPUs
+share both, and a removed card's key stays behind.
+`D3DKMTQueryAdapterInfo` with `KMTQAITYPE_QUERYREGISTRY` (48) and the adapter key reads that adapter's own key by its
+LUID, unelevated, with nothing to match.
+**Why it came up**: recording each GPU's driver for "what changed since it ran well" (PR #84). Both GPUs of this
+hybrid laptop answered through their LUIDs, and the test reads the layout of `D3DDDI_QUERYREGISTRY_INFO` back from
+the SDK's headers.
+**Takeaway**: when an API will hand you the record for the object you already hold, take it; matching records to
+the object by a name it shows is a guess.
+
+### A checkout's commit can be read without running git
+HEAD holds `ref: refs/heads/<branch>` or a bare commit. A ref is a loose file under `.git`, else a line of
+`packed-refs`; a worktree's `.git` is a file (`gitdir: <path>`) whose folder holds its own HEAD and a `commondir`
+pointing at the shared one. A loose ref that exists decides, as git reads it: one holding no commit names none, never
+the packed copy it replaced.
+**Why it came up**: naming lag-doctor's own build when it runs from a checkout (PR #85), from code that may start no
+process. A review found an empty loose ref falling through to a stale packed one, and a NUL in a `gitdir:` line
+crashing every command, since `open()` raises ValueError, not OSError, on such a path.
+**Takeaway**: read the files in git's own order, bound each read, refuse a ref holding `..`, and treat anything of
+another shape as "no commit".
