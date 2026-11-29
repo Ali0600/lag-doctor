@@ -2514,7 +2514,11 @@ spike, which passed the owner's run.
   driver by its Windows version and date (by NVIDIA's own number where a side lacks Windows' form), so one recording
   read with NVML and one without differ in nothing; a GPU one side lists and the other's list lacks reads "not listed
   by Windows" (a GPU switched off is not listed either) and differs; a summary from before them shows "-" with
-  `OLDER_PC_NOTE`), `settings_view`, `readiness_view`.
+  `OLDER_PC_NOTE`), `settings_view`, `readiness_view`. The readiness strip says recordings go through the capture
+  service with no prompt when `App(service=)` finds it ready (`relay.client.service_ready`: installed, startable by
+  this account and not disabled, asked of the SCM without starting it, which only `run()` passes; False while
+  `LAGDOCTOR_NO_SERVICE` is set), else that each recording asks Windows once, and when Windows would not say, that it
+  could not tell.
   Results says what changed since the game's previous recording (`previous_recording`: the next recording, a
   capture on disk, in the library's newest-first list with its game key, as Compare accepts; `since_view`): the 1%
   low and average FPS of both, then every condition Compare marks as differing but the note, the measured length and

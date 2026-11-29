@@ -403,7 +403,10 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   real. `App(fixes=)`, Apply and Undo's fixes and journal (`fixes/flow.Fixes`), defaults to none too: the real ones
   change this PC's own settings, so an App a test builds takes `tests/fake_fixes.py`'s stand-ins, whose values live
   in a dict, and `tests/conftest.py`'s `_no_real_fixes` fails a test that reaches `Fixes.fix` (its own test stubs
-  `flow.catalog.get` under the guard's seam). A test whose sabotage could let a refusal slip must not let that reach
+  `flow.catalog.get` under the guard's seam). `App(service=)`, whether recordings can go through the capture service
+  (`relay.client.service_ready`, which asks the SCM about it), defaults to none too, so the readiness strip of an App a
+  test builds never asks this PC's own service; `_no_real_capture_service` also guards `winapi/service.startable`.
+  A test whose sabotage could let a refusal slip must not let that reach
   anything real either: `test_app_fixes.py`'s one-change-at-a-time test asks to record while a fix runs, so it gives
   the App a stand-in recorder first. A program icon is read for any game with a program and no cover (an Epic launcher's, a recording's
   `summary.json` `exe`): a test that needs an icon makes its program under its own `tmp_path` (`tests/pe_build.py`).

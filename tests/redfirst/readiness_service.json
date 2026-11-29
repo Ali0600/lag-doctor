@@ -1,0 +1,165 @@
+[
+ {
+  "name": "a ready service is never said",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if service is True:\n        return {\"ok\": True, \"text\": SERVICE_READY, \"detail\": SERVICE_FALLBACK}\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt",
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "a service Windows would not name reads as ready",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if service is True:\n",
+  "new": "    if service is not False:\n",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "the strip keeps quiet when Windows would not say",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"detail\": SERVICE_UNKNOWN if service is None else \"\"}",
+  "new": "\"detail\": \"\"}",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "a service that is not there reads as unknown",
+  "file": "lagdoctor/app/views.py",
+  "old": "SERVICE_UNKNOWN if service is None else",
+  "new": "SERVICE_UNKNOWN if not service else",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "the service's fallback goes unsaid",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return {\"ok\": True, \"text\": SERVICE_READY, \"detail\": SERVICE_FALLBACK}\n",
+  "new": "        return {\"ok\": True, \"text\": SERVICE_READY, \"detail\": \"\"}\n",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "a ready service hides a missing PresentMon",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if not presentmon_ok:\n        return {\"ok\": False, \"text\": \"Frame timing is not set up",
+  "new": "    if not presentmon_ok and service is not True:\n        return {\"ok\": False, \"text\": \"Frame timing is not set up",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "the app never asks its service seam",
+  "file": "lagdoctor/app/main.py",
+  "old": "        service = self.service() if self.service is not None else False\n",
+  "new": "        service = False\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "run gives the app no service question",
+  "file": "lagdoctor/app/main.py",
+  "old": "                  service=client.service_ready)\n",
+  "new": "                  )\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "the app asks a service by default",
+  "file": "lagdoctor/app/main.py",
+  "old": "fixes: Any | None = None, service: Callable[[], bool | None] | None = None) -> None:",
+  "new": "fixes: Any | None = None, service: Callable[[], bool | None] | None = lambda: True) -> None:",
+  "tests": [
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "the question ignores the service being turned off",
+  "file": "lagdoctor/relay/client.py",
+  "old": "    if os.environ.get(SERVICE_OFF_ENV, \"\"):\n        return False\n",
+  "new": "",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_is_no_while_the_service_is_turned_off"
+  ]
+ },
+ {
+  "name": "a service that is not installed reads as unknown",
+  "file": "lagdoctor/relay/client.py",
+  "old": "        return False if code == 1060 else None",
+  "new": "        return None",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_about_the_service_only_reads_it"
+  ]
+ },
+ {
+  "name": "any refusal reads as ready",
+  "file": "lagdoctor/relay/client.py",
+  "old": "        return False if code == 1060 else None",
+  "new": "        return False if code == 1060 else True",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_about_the_service_only_reads_it"
+  ]
+ },
+ {
+  "name": "the app's question starts the service",
+  "file": "lagdoctor/relay/client.py",
+  "old": "        return bool(scm.startable(protocol.SERVICE_NAME))\n",
+  "new": "        scm.start(protocol.SERVICE_NAME)\n        return bool(scm.startable(protocol.SERVICE_NAME))\n",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_about_the_service_only_reads_it"
+  ]
+ },
+ {
+  "name": "a disabled service reads as ready",
+  "file": "lagdoctor/relay/client.py",
+  "old": "        return bool(scm.startable(protocol.SERVICE_NAME))\n",
+  "new": "        scm.startable(protocol.SERVICE_NAME)\n        return True\n",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_about_the_service_only_reads_it"
+  ]
+ },
+ {
+  "name": "startable never reads the start type",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "        return QUERY_SERVICE_CONFIGW.from_buffer(buf).dwStartType != SERVICE_DISABLED\n",
+  "new": "        return True\n",
+  "tests": [
+   "tests/test_service.py::test_startable_opens_with_starts_rights_and_reads_whether_windows_disabled_it"
+  ]
+ },
+ {
+  "name": "startable opens without start's right",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "    manager, handle = _open(name, SERVICE_START | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)\n",
+  "new": "    manager, handle = _open(name, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)\n",
+  "tests": [
+   "tests/test_service.py::test_startable_opens_with_starts_rights_and_reads_whether_windows_disabled_it"
+  ]
+ },
+ {
+  "name": "startable reads a configuration of any size",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "        if size > MAX_CONFIG_BYTES:\n",
+  "new": "        if False:\n",
+  "tests": [
+   "tests/test_service.py::test_startable_refuses_a_configuration_past_its_bound"
+  ]
+ },
+ {
+  "name": "the guard lets startable reach the real service",
+  "file": "tests/conftest.py",
+  "old": "    monkeypatch.setattr(service, \"startable\", guarded(\"startable\"))\n",
+  "new": "",
+  "tests": [
+   "tests/test_service_client.py::test_the_guard_keeps_tests_from_starting_this_pcs_capture_service"
+  ]
+ }
+]

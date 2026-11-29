@@ -112,7 +112,8 @@ def build_parser() -> argparse.ArgumentParser:
     pick.add_argument("--auto", action="store_true", help="pick the busiest game with a window (default)")
     pick.add_argument("--wait-folder", metavar="FOLDER", type=_wait_folder,
                       help="wait for the game to start from its install folder, then record it: start it from its "
-                           "store once watch says it is waiting (frame timing's UAC prompt comes first)")
+                           "store once watch says it is waiting (frame timing's UAC prompt, where one is needed, "
+                           "comes first)")
     w.add_argument("--wait-s", type=_wait_s, metavar="S",
                    help=f"with --wait-folder: how long to wait for the game (default {WAIT_DEFAULT_S:.0f}, at most "
                         f"{WAIT_MAX_S:.0f})")

@@ -8,10 +8,12 @@ Its own code never injects into, hooks or opens the game process. The one except
 runs for frame timing: PresentMon holds a query-only handle to the game, the kind Task Manager uses. No tool
 can promise what a given anti-cheat accepts.
 
-Status: a working command-line tool for Windows 10/11 with a desktop window for its results, built on one hybrid-GPU laptop; CI runs its tests on
-GitHub's Windows runners for every change, and builds, installs and uninstalls its MSI there. The parts that need
-admin rights (live frame timing and the game-server tracker) are tested against recorded traces and private trace
-sessions; their live check is `scripts/e2e.py` (see Testing).
+Status: a working command-line tool for Windows 11 (Windows 10 is not tried yet) with a desktop window for its
+results, built on one hybrid-GPU laptop; CI runs its tests on GitHub's Windows runners for every change, and builds,
+installs and uninstalls its MSI there. The parts that need admin rights (live frame timing and the game-server
+tracker) are tested here against recorded traces and private trace sessions, and run for real on GitHub's runner,
+where the relay and the installed capture service run PresentMon and the network trace (the runner has no GPU, so no
+frame is timed there); their live check on a game is `scripts/e2e.py` (see Testing).
 
 ![lag-doctor's HTML report: verdict, ranked causes and frame-time chart](docs/images/report.png)
 
@@ -46,9 +48,9 @@ ones.*
 
 A per-machine installer, `lag-doctor-0.1.0-x64.msi`, is built and tested by CI on every change and kept as the
 `lag-doctor-msi` artifact of each [CI run](https://github.com/Ali0600/lag-doctor/actions/workflows/ci.yml) (GitHub
-asks you to sign in to download one). Previews go on [Releases](https://github.com/Ali0600/lag-doctor/releases) once
-the maintainer publishes one, each the very MSI one of main's CI runs built and checked, with its SHA-256 and how to
-check your download against it. The MSI is not signed
+asks you to sign in to download one). Previews are on [Releases](https://github.com/Ali0600/lag-doctor/releases),
+each the very MSI one of main's CI runs built and checked, with its SHA-256 and how to check your download against
+it. The MSI is not signed
 (signing is deferred: `docs/DECISIONS.md`, 2026-11-26), so SmartScreen may warn before it runs, and a PC with Smart App Control on is
 expected to refuse it.
 
@@ -100,8 +102,9 @@ uv run lagdoctor sweep --game mygame.exe --settings "<its GameUserSettings.ini>"
 uv run lagdoctor sweep --resume                         # go on with a sweep you stopped; a finished one's results
 ```
 
-- **`--wait-folder`** records a game that starts from its install folder after watch begins: frame timing's UAC
-  prompt comes first, then you start the game from its store. A launcher in the folder that draws and then leaves is
+- **`--wait-folder`** records a game that starts from its install folder after watch begins: frame timing's rights
+  come first (one UAC prompt, or none where the MSI's capture service is installed), then you start the game from its
+  store. A launcher in the folder that draws and then leaves is
   passed over, since lag-doctor watches the program it picks for 30 s before recording it. A store that first
   downloads an update may need longer than the default 5 minutes (`--wait-s`).
 - **A settings sweep** tries settings kept in an ini file (an Unreal game's `GameUserSettings.ini`, say), one `--try`
@@ -114,7 +117,7 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   each place; the first round only warms up, then 3 rounds count (`--runs`). A run with the game behind another
   window, the key pressed before the game had been in front 2 minutes, another program on the GPU or a changed power
   mode does not count and is offered again; a value of the file the sweep does not try that changes between runs is said, and you decide. Each
-  run asks for one UAC prompt. It changes only values the file already has; if the game puts its own value back when
+  run asks for one UAC prompt, unless the MSI's capture service is installed. It changes only values the file already has; if the game puts its own value back when
   it closes, the sweep ends there and says so, because then the game does not take that setting from the file, and
   asks before it writes your original back over the game's. Ctrl+C stops it at any point, the file goes back as it was
   once the game has closed, and `--resume` goes on later; a setting a closed window or a crash left in the file is
@@ -128,7 +131,8 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   CPU/GPU, NVIDIA, fan and ping charts, the lag moments with what the PC did around each, checked and fine, not
   measured), plus Compare for two recordings of a game, with the conditions each ran under and what changed in the
   game itself between them. **Play with lag-doctor**, on an installed game's page, has the game's store start it
-  once Windows' prompt is answered (lag-doctor never starts or touches the game itself) and records it from its
+  once frame timing is ready, after Windows' prompt or, where the MSI's capture service is installed, at once
+  (lag-doctor never starts or touches the game itself) and records it from its
   folder, as `watch --wait-folder` does, with its window out of the way. **Add a game** adds any other game by
   its program (picked in Windows' Open dialog; its name and icon come from the file, and you can rename it), and its
   page's **Record when it starts** waits for you to start the game yourself and records it from its start, the same

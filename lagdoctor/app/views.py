@@ -306,7 +306,7 @@ PLAY_NOTE = ("lag-doctor could not match this game to one Steam or the Epic Game
 ADDED_BROAD_NOTE = ("lag-doctor cannot wait for this game by its folder, {folder}: that folder holds another game's "
                     "folder too, or many programs, so the wait could not tell them apart. Remove it from the Library "
                     "and add the game's own program, in a folder of its own.")
-WAIT_TEXT = ("Press it and answer Windows' prompt, then start the game yourself, the way you usually do: lag-doctor "
+WAIT_TEXT = ("Press it, then start the game yourself once lag-doctor says to, the way you usually do: lag-doctor "
              "waits for a program from its folder to start and draw, for up to {wait}, and records it from its start "
              "without touching it.")
 
@@ -1056,26 +1056,38 @@ def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
 def settings_view(readiness: dict[str, Any], sessions_dir: str, runtime_version: str | None, app_version: str,
                   lag_key: str, start_key: str | None = None) -> dict[str, Any]:
     """Screen 7: readiness, the keys, a sound test (one of the recording's own sounds) and where sessions are kept. A
-    choice of keys and length comes later; the library's stores come with Play."""
+    choice of keys and length comes later."""
     start = [["Start measuring: press once in the game, at the spot to measure", start_key.title()]] if start_key \
         else []
     return {"readiness": readiness,
             "keys": start + [["Mark a lag while recording", lag_key.title()]],
             "sessions_folder": sessions_dir,
-            "library_sources": "Games you have recorded. Steam and Epic libraries come with Play.",
+            "library_sources": "Games you have recorded, the games Steam and the Epic Games launcher have "
+                               "installed, and any game you add by its program.",
             "about": [["lag-doctor", app_version], ["WebView2 Runtime", runtime_version or "-"]]}
 
 
-def readiness_view(presentmon_ok: bool, presentmon_why: str, rights: str) -> dict[str, Any]:
-    """The one-line readiness strip: whether frame timing can be recorded, and that each recording from the app
-    asks Windows for permission once: it records with --elevate, so an account that may already trace (trace_rights
-    "now": in Performance Log Users, since the app never runs elevated) is asked for the game-server check alone."""
+SERVICE_READY = "Frame timing ready · recordings go through lag-doctor's capture service, with no prompt"
+SERVICE_FALLBACK = "If the service cannot record for this window, a recording asks Windows once instead."
+SERVICE_UNKNOWN = "lag-doctor could not tell whether its capture service can record here."
+
+
+def readiness_view(presentmon_ok: bool, presentmon_why: str, rights: str,
+                   service: bool | None = False) -> dict[str, Any]:
+    """The one-line readiness strip: whether frame timing can be recorded, and whether Windows will ask. With the
+    capture service ready (`service` True: relay.client.service_ready) a recording goes through it with no prompt,
+    and asks only when the service cannot record. Without it, each recording from the app asks Windows for
+    permission once: it records with --elevate, so an account that may already trace (trace_rights "now": in
+    Performance Log Users, since the app never runs elevated) is asked for the game-server check alone. `service`
+    None: Windows would not say, so the strip says what happens without it and why."""
     if not presentmon_ok:
         return {"ok": False, "text": "Frame timing is not set up: run `lagdoctor setup` in a terminal",
                 "detail": presentmon_why}
+    if service is True:
+        return {"ok": True, "text": SERVICE_READY, "detail": SERVICE_FALLBACK}
     asks = ("each recording asks Windows once, for the game-server check" if rights == "now" else
             "each recording asks Windows once")
-    return {"ok": True, "text": f"Frame timing ready · {asks}", "detail": ""}
+    return {"ok": True, "text": f"Frame timing ready · {asks}", "detail": SERVICE_UNKNOWN if service is None else ""}
 
 
 # ---------------------------------------------------------------------------------------------- recording --
@@ -1131,7 +1143,8 @@ PLAY_ENDS = {
 }
 PLAY_WAIT_S = 300.0                   # recording.WAIT_S, which a test holds equal (views never imports recording)
 # Record when it starts (screen 6): the folder wait for a game the player starts themselves. "launch" says the moment:
-# Windows' prompt is answered and the checks have passed, so a game started now is one the wait can take.
+# Windows' prompt is answered (or the capture service took the recording) and the checks have passed, so a game
+# started now is one the wait can take.
 SELF_TITLES = {"launching": "Start the game now", "waiting": "Start the game now"}
 SELF_WAITING = ("Start {title} yourself, the way you usually do. lag-doctor is waiting for a program from its "
                 "folder to start and draw, for up to {wait}, and records it from its start without touching it.")
@@ -1144,12 +1157,12 @@ SELF_DETAILS = {
 }
 SELF_ENDS = {
     "no_game": ("The game did not start", "No program from the game's folder started and drew within {wait}, so "
-                                          "nothing was recorded. Press Record when it starts again, answer Windows' "
-                                          "prompt, then start the game."),
+                                          "nothing was recorded. Press Record when it starts again, then start the "
+                                          "game once lag-doctor says to."),
     "game_running": ("Not recorded", "A program from the game's folder was already running, so lag-doctor could not "
                                      "record the game from its start. Close the game, press Record when it starts "
-                                     "again and start the game once Windows' prompt is answered; or record it as it "
-                                     "runs, with Record the game that's running in the Library."),
+                                     "again and start the game once lag-doctor says to; or record it as it runs, "
+                                     "with Record the game that's running in the Library."),
 }
 LAUNCH_FAILED = ("Windows could not open {store} ({why}). Start the game yourself, from {store} or its own program: "
                  "lag-doctor is waiting for it.")

@@ -179,6 +179,37 @@ def test_the_service_is_never_asked_while_it_is_turned_off(game, monkeypatch):  
     assert os.environ.get(client.SERVICE_OFF_ENV) == "1"
 
 
+class AskOnly:
+    """The SCM's side for service_ready: whether the service may be started here, or the error Windows gave. It must
+    never start anything."""
+
+    def __init__(self, startable: bool = True, error: int | None = None) -> None:
+        self.answer, self.error, self.calls = startable, error, []
+
+    def startable(self, name: str) -> bool:
+        self.calls.append(name)
+        if self.error is not None:
+            raise OSError(None, "a stand-in answer", None, self.error)
+        return self.answer
+
+    def start(self, name: str) -> bool:
+        raise AssertionError("service_ready started the service")
+
+
+def test_the_apps_question_about_the_service_only_reads_it(service_on):
+    scm = AskOnly()
+    assert client.service_ready(scm) is True and scm.calls == [protocol.SERVICE_NAME]
+    assert client.service_ready(AskOnly(startable=False)) is False   # Disabled: every recording would ask
+    assert client.service_ready(AskOnly(error=1060)) is False        # ERROR_SERVICE_DOES_NOT_EXIST: no MSI install
+    assert client.service_ready(AskOnly(error=5)) is None            # ERROR_ACCESS_DENIED: Windows would not say
+
+
+def test_the_apps_question_is_no_while_the_service_is_turned_off(monkeypatch):
+    monkeypatch.setenv(client.SERVICE_OFF_ENV, "1")
+    scm = AskOnly()
+    assert client.service_ready(scm) is False and scm.calls == []
+
+
 def test_every_test_and_its_children_keep_away_from_the_real_service():
     assert os.environ.get(client.SERVICE_OFF_ENV) == "1"   # set by tests/conftest.py for this run and its children
 
@@ -372,7 +403,9 @@ def test_the_guard_keeps_tests_from_starting_this_pcs_capture_service(monkeypatc
         winsvc.start(protocol.SERVICE_NAME)
     with pytest.raises(OSError):
         winsvc.query(protocol.SERVICE_NAME)
-    assert len(caught) == 2 and opened == []
+    with pytest.raises(OSError):
+        winsvc.startable(protocol.SERVICE_NAME)
+    assert len(caught) == 3 and opened == []
     with pytest.raises(OSError):
         winsvc.query("lagdoctor-test-other")             # another name passes through (to the stand-in here)
     assert opened == ["lagdoctor-test-other"]

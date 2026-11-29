@@ -309,6 +309,59 @@ def test_an_ask_built_by_the_protocol_reads_back_as_it_was_built():
 
 # ------------------------------------------------------------------------------- the SCM, read-only ---
 
+class ConfigOnly:
+    """advapi32's side of startable: QueryServiceConfigW answers its size, then a configuration of the start type the
+    test says, as Windows lays it out. Nothing else of advapi32 is reached but CloseServiceHandle."""
+
+    def __init__(self, start_type: int, needed: int | None = None) -> None:
+        self.start_type, self.needed, self.calls, self.closed = start_type, needed, [], 0
+
+    def QueryServiceConfigW(self, handle, buf, size, needed) -> int:
+        import ctypes
+        self.calls.append(size)
+        full = ctypes.sizeof(scm.QUERY_SERVICE_CONFIGW)
+        if size < full or (self.needed is not None and size < self.needed):
+            needed._obj.value = self.needed or full
+            ctypes.set_last_error(scm.ERROR_INSUFFICIENT_BUFFER)
+            return 0
+        config = scm.QUERY_SERVICE_CONFIGW(dwServiceType=scm.SERVICE_WIN32_OWN_PROCESS, dwStartType=self.start_type)
+        ctypes.memmove(buf, ctypes.byref(config), full)
+        return 1
+
+    def CloseServiceHandle(self, handle) -> int:
+        self.closed += 1
+        return 1
+
+
+@pytest.mark.parametrize("start_type, startable", [(3, True), (2, True), (4, False)])   # demand, auto, disabled
+def test_startable_opens_with_starts_rights_and_reads_whether_windows_disabled_it(monkeypatch, start_type, startable):
+    opened, adv = [], ConfigOnly(start_type)
+    monkeypatch.setattr(scm, "_open", lambda name, access: opened.append((name, access)) or ("manager", "handle"))
+    monkeypatch.setattr(scm, "_adv", adv)
+    assert scm.startable("lagdoctor-test-other") is startable
+    assert opened == [("lagdoctor-test-other", 0x0010 | 0x0004 | 0x0001)]    # SERVICE_START, QUERY_STATUS, QUERY_CONFIG
+    assert adv.calls == [0, 64] and adv.closed == 2
+
+
+def test_startable_refuses_a_configuration_past_its_bound(monkeypatch):
+    adv = ConfigOnly(3, needed=1_000_000)
+    monkeypatch.setattr(scm, "_open", lambda name, access: ("manager", "handle"))
+    monkeypatch.setattr(scm, "_adv", adv)
+    with pytest.raises(OSError) as exc:
+        scm.startable("lagdoctor-test-other")
+    assert getattr(exc.value, "winerror", None) is None and adv.calls == [0] and adv.closed == 2
+
+
+def test_startable_reads_winsvc_hs_layout_and_says_a_missing_service_is_not_installed():
+    import ctypes
+    c = scm.QUERY_SERVICE_CONFIGW
+    assert ctypes.sizeof(c) == 64 and c.dwStartType.offset == 4 and c.lpBinaryPathName.offset == 16
+    assert c.dwTagId.offset == 32 and c.lpDisplayName.offset == 56
+    with pytest.raises(OSError) as exc:
+        scm.startable("lagdoctor-test-" + secrets.token_hex(4))
+    assert exc.value.winerror == scm.ERROR_SERVICE_DOES_NOT_EXIST
+
+
 def test_the_service_sid_is_the_one_windows_derives():
     for name in (protocol.SERVICE_NAME, "EventLog"):
         out = subprocess.run(["sc.exe", "showsid", name], capture_output=True, text=True, check=True).stdout
