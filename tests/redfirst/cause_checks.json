@@ -1,0 +1,174 @@
+[
+ {
+  "name": "diagnose never says what the whole check found",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    cause_checks(env.judged, findings, cleared, unchecked)\n",
+  "new": "",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_diagnose_says_on_each_moment_what_the_whole_check_of_its_cause_found"
+  ]
+ },
+ {
+  "name": "a claimed moment is said too",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        if not ev.causes or ev.id in claimed:\n",
+  "new": "        if not ev.causes:\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "a cause is looked up under its own name",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        rule = rules.cause_rule(ev.causes[0])\n",
+  "new": "        rule = ev.causes[0]\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "a cleared cause is never said ruled out",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        if rule in cleared:\n",
+  "new": "        if False:\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "an unchecked cause is never said unchecked",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        elif rule in unchecked:\n",
+  "new": "        elif False:\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "a cause with a finding of its own reads as too weak",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        elif rule not in found:\n",
+  "new": "        elif True:\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "the ruled-out reason keeps its full stop",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "CAUSE_CHECK_LINES[\"ruled_out\"].format(cleared[rule].rstrip(\". \"))\n",
+  "new": "CAUSE_CHECK_LINES[\"ruled_out\"].format(cleared[rule])\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "the moment keeps no record of the check",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        ev.detail[\"cause_check\"] = state\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "a moment without lines gets one anyway",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        if isinstance(ev.detail.get(\"why\"), list):\n",
+  "new": "        if True:\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "no moment counts as claimed",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    claimed = {i for f in findings for i in f.event_ids}\n",
+  "new": "    claimed = set()\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "no cause counts as found",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    found = {f.cause for f in findings}\n",
+  "new": "    found = set()\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "paging is judged under its own name",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "\"background_gpu\": \"background_hogs\", \"memory_paging\": \"ram_pressure\"}\n",
+  "new": "\"background_gpu\": \"background_hogs\", \"memory_paging\": \"memory_paging\"}\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_every_cause_attribution_names_has_a_rule_that_judges_it_over_the_whole_capture",
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "every cause is judged under its own name",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return CAUSE_RULE.get(cause, cause)\n",
+  "new": "    return cause\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_every_cause_attribution_names_has_a_rule_that_judges_it_over_the_whole_capture"
+  ]
+ },
+ {
+  "name": "a state this build does not know is tagged",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    if causes and isinstance(state, str) and state in CAUSE_CHECK_TAGS:\n",
+  "new": "    if causes and isinstance(state, str):\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "the tag goes on the last cause",
+  "file": "lagdoctor/report/labels.py",
+  "old": "        causes[0] += f\" ({CAUSE_CHECK_TAGS[state]})\"\n",
+  "new": "        causes[-1] += f\" ({CAUSE_CHECK_TAGS[state]})\"\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "the too-little tag loses its words",
+  "file": "lagdoctor/report/labels.py",
+  "old": "                    \"weak\": \"too little overall to report\"}\n",
+  "new": "                    \"weak\": \"weak\"}\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "the app's list of moments names causes bare",
+  "file": "lagdoctor/app/views.py",
+  "old": "               \"causes\": \", \".join(labels.moment_causes(ev)) or \"no clear cause\"}\n",
+  "new": "               \"causes\": \", \".join(labels.cause_text(c) for c in ev.causes) or \"no clear cause\"}\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_moments_cause_says_what_the_whole_check_of_it_found_in_the_list_and_the_moment"
+  ]
+ },
+ {
+  "name": "a moment's page names causes bare",
+  "file": "lagdoctor/app/views.py",
+  "old": "            \"causes\": labels.moment_causes(ev),\n",
+  "new": "            \"causes\": [labels.cause_text(c) for c in ev.causes],\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_moments_cause_says_what_the_whole_check_of_it_found_in_the_list_and_the_moment"
+  ]
+ },
+ {
+  "name": "the report's worst moments name causes bare",
+  "file": "lagdoctor/report/html.py",
+  "old": "        f\"<td>{e(', '.join(labels.moment_causes(ev)) or 'no clear cause')}</td></tr>\"\n",
+  "new": "        f\"<td>{e(', '.join(labels.cause_text(c) for c in ev.causes) or 'no clear cause')}</td></tr>\"\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ }
+]

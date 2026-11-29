@@ -1125,3 +1125,50 @@ def test_ranking_follows_the_score():
     fs = [Finding(cause=c, title=c, category="fps", confidence="low", score=sc, summary="")
           for c, sc in (("a", 0.2), ("b", 0.9), ("c", 0.5))]
     assert [f.cause for f in dg.rank(fs)] == ["b", "c", "a"]
+
+
+# ------------------------------------------------------------------ the moments' causes and the findings ---
+
+def test_every_cause_attribution_names_has_a_rule_that_judges_it_over_the_whole_capture():
+    loose = {c: rules.cause_rule(c) for c in attribute.CAUSE_ORDER if rules.cause_rule(c) not in rules.RULE_BY_CAUSE}
+    assert loose == {} and set(rules.CAUSE_RULE) <= set(attribute.CAUSE_ORDER)
+
+
+def _moment(i, cause, why=True):
+    from lagdoctor.model import LagEvent
+    return LagEvent(i, "stutter", 2.0 * i, 2.0 * i + 0.15, 150.0, {"why": ["side line", "a line"]} if why else {},
+                    causes=[cause] if cause else [])
+
+
+def test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found():
+    # On the owner's recordings 165 moments named a cause the report cleared or never reported: "the CPU's clock fell"
+    # beside "checked and fine: CPU throttling". The moment keeps its cause, what moved then, and says so.
+    def finding(cause, ids):
+        return Finding(cause=cause, title="t", category="stutter", confidence="medium", score=0.5, summary="",
+                       event_ids=ids)
+    evs = [_moment(1, "cpu_throttle"), _moment(2, "background_cpu"), _moment(3, "driver_dpc"), _moment(4, "vram_overflow"),
+           _moment(5, "asset_streaming"), _moment(6, "game_cpu_spike"), _moment(7, None), _moment(8, "memory_paging"),
+           _moment(9, "cpu_throttle", why=False)]
+    findings = [finding("vram_overflow", [4]), finding("hdd_streaming", [5]), finding("game_cpu_spike", [99])]
+    cleared = {"cpu_throttle": "Windows reported no power or thermal limit.", "ram_pressure": "RAM stayed free."}
+    dg.cause_checks(evs, findings, cleared, {"driver_dpc": "no DPC counters"})
+    said = {e.id: e.detail.get("why", [None, None])[2:] for e in evs}
+    assert said == {1: ["overall this cause was checked and ruled out: Windows reported no power or thermal limit"],
+                    2: ["overall too little pointed at this cause to count it among the findings"],
+                    3: ["overall this cause could not be checked: no DPC counters"],
+                    4: [], 5: [], 6: [], 7: [], 8: ["overall this cause was checked and ruled out: RAM stayed free"],
+                    9: []}, said
+    assert {e.id: e.detail.get("cause_check") for e in evs} == {1: "ruled_out", 2: "weak", 3: "unchecked", 4: None,
+                                                               5: None, 6: None, 7: None, 8: "ruled_out", 9: "ruled_out"}
+
+
+def test_diagnose_says_on_each_moment_what_the_whole_check_of_its_cause_found():
+    from tests.test_analysis_frames_attribute import lag_cap
+    cap = lag_cap(during={S.CPU_PERF_PCT: 60.0})          # the CPU's clock falls at six stutters only
+    cap.sources = {"frames": SourceStatus("ok", ""), "system": SourceStatus("ok", "")}
+    d = diagnose(cap)
+    moments = [e for e in d.events if e.kind == "stutter"]
+    assert len(moments) == 6 and all(e.causes[:1] == ["cpu_throttle"] for e in moments), [e.causes for e in moments]
+    assert "cpu_throttle" not in {f.cause for f in d.findings} | set(d.cleared) | set(d.unchecked)
+    assert all(e.detail["cause_check"] == "weak" and e.detail["why"][-1] == dg.CAUSE_CHECK_LINES["weak"]
+               for e in moments), [e.detail["why"] for e in moments]

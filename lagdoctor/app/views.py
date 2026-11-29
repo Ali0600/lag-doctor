@@ -653,7 +653,7 @@ def results_view(entry: Entry, d: Diagnosis, cap: Capture, main: dict[str, list]
                "t": number(ev.t_start), "when": fmt_elapsed(ev.t_start),
                "length": fmt(((number(ev.t_end) or 0.0) - (number(ev.t_start) or 0.0)) * 1000, "{:.0f}", " ms"),
                "how_bad": labels.severity_text(ev.kind, ev.severity, ev.detail),
-               "causes": ", ".join(labels.cause_text(c) for c in ev.causes if isinstance(c, str)) or "no clear cause"}
+               "causes": ", ".join(labels.moment_causes(ev)) or "no clear cause"}
               for ev in sorted(kept, key=lambda ev: number(ev.t_start))]
     marks = labels.marks(stats, d.events)
     part = labels.measured_part(stats)          # a watch measured from its start key, or a part set (M5)
@@ -766,7 +766,7 @@ def moment_view(cap: Capture, d: Diagnosis, main: dict[str, list], event_id: int
             "span": [lo, hi], "rest": [[a, b] for a, b in labels.rest_spans(part, max(hi, number(cap.duration_s)
                                                                                         or 0.0))],
             "outside": outside,
-            "causes": [labels.cause_text(c) for c in ev.causes if isinstance(c, str)],
+            "causes": labels.moment_causes(ev),
             "why": [x for x in why if isinstance(x, str)] if isinstance(why, list) else [],
             "frames": {"t": frames_t, "series": frames_series} if frames_series else None,
             "charts": [_chart(cap, spec, w[spec[4]]) for spec in MOMENT_CHARTS],

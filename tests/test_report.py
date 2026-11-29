@@ -1145,3 +1145,19 @@ def test_a_part_the_player_set_says_nothing_of_a_start_key_that_measured_nothing
     d = diagnose(crop(cap, 5.0, 20.0, how="set"))
     shown = " ".join((html_report.render(d, cap) + console.render(d, cap)).split())
     assert "the part you chose" in shown and "startup included" not in shown
+
+
+def test_a_moments_causes_say_what_the_whole_check_of_the_first_found():
+    for state, tag in labels.CAUSE_CHECK_TAGS.items():
+        ev = LagEvent(1, "stutter", 1.0, 1.15, 150.0, {"cause_check": state}, causes=["cpu_throttle", "background_cpu"])
+        assert labels.moment_causes(ev) == [f"{labels.cause_text('cpu_throttle')} ({tag})",
+                                            labels.cause_text("background_cpu")]
+    for junk in ("x", None, 3, ["ruled_out"]):          # a damaged or newer diagnosis.json adds nothing
+        ev = LagEvent(1, "stutter", 1.0, 1.15, 150.0, {"cause_check": junk}, causes=["cpu_throttle"])
+        assert labels.moment_causes(ev) == [labels.cause_text("cpu_throttle")]
+    assert labels.moment_causes(LagEvent(1, "stutter", 1.0, 1.15, 150.0, {"cause_check": "weak"}, causes=[])) == []
+    d = make_diagnosis()
+    d.events.append(LagEvent(id=5, kind="stutter", t_start=3.0, t_end=3.2, severity=900.0,
+                             detail={"cause_check": "weak"}, causes=["cpu_throttle"]))
+    worst = section(html_report.render(d, make_capture()), "Worst moments")
+    assert f"{labels.cause_text('cpu_throttle')} (too little overall to report)" in worst, worst

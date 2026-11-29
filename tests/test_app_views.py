@@ -532,6 +532,18 @@ def test_the_frame_times_go_over_as_doubles_times_first_with_gaps_as_nan():
     assert values[4] == 10.0 and math.isnan(values[5]) and math.isnan(values[6]) and values[7] == 12.5
 
 
+def test_a_moments_cause_says_what_the_whole_check_of_it_found_in_the_list_and_the_moment(demo):
+    home, _ = demo
+    entry = next(e for e in entries_of(home) if e.game == "Demo Racer" and e.summary["lag_type"] == "stutter")
+    cap, d, main = _load(entry)
+    ev = max((e for e in d.events if e.kind == "stutter"), key=lambda e: e.severity)
+    ev.causes, ev.detail["cause_check"] = ["cpu_throttle"], "ruled_out"
+    said = f"{labels.cause_text('cpu_throttle')} ({labels.CAUSE_CHECK_TAGS['ruled_out']})"
+    listed = next(x for x in views.results_view(entry, d, cap, main, has_report=True)["events"] if x["id"] == ev.id)
+    assert listed["causes"] == said, listed
+    assert views.moment_view(cap, d, main, ev.id)["causes"] == [said]
+
+
 def test_a_moment_shows_the_samples_around_it_and_why_its_cause_was_named(demo):
     home, _ = demo
     entry = next(e for e in entries_of(home) if e.game == "Demo Racer" and e.summary["lag_type"] == "stutter")

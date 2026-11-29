@@ -412,6 +412,23 @@ def cause_text(cause: str) -> str:
     return CAUSES.get(cause, cause.replace("_", " "))
 
 
+# what the check of a moment's best cause over the whole analysis found, where no finding claims the moment
+# (diagnose.cause_checks): said beside that cause wherever a moment's causes are listed
+CAUSE_CHECK_TAGS = {"ruled_out": "ruled out overall", "unchecked": "not checked overall",
+                    "weak": "too little overall to report"}
+
+
+def moment_causes(ev: Any) -> list[str]:
+    """A moment's causes in words, best first, the first with what the whole check of it found when no finding
+    claims the moment; a state this build does not know (a damaged or newer diagnosis.json) adds nothing."""
+    causes = [cause_text(c) for c in getattr(ev, "causes", None) or [] if isinstance(c, str)]
+    detail = getattr(ev, "detail", None)
+    state = detail.get("cause_check") if isinstance(detail, dict) else None
+    if causes and isinstance(state, str) and state in CAUSE_CHECK_TAGS:
+        causes[0] += f" ({CAUSE_CHECK_TAGS[state]})"
+    return causes
+
+
 def topic_text(cause: str) -> str:
     return TOPICS.get(cause, cause.replace("_", " "))
 
