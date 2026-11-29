@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from lagdoctor.report.charts import fmt_elapsed, number
@@ -597,6 +597,46 @@ def date_text(iso: Any) -> str | None:
     except ValueError:
         return None
     return f"{dt.day} {dt:%b %Y, %H:%M}"
+
+
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def day_text(iso: Any) -> str | None:
+    """"2026-01-20" -> "20 Jan 2026": a date with no time of day, as a driver's or a BIOS's is."""
+    if not isinstance(iso, str) or not _DAY.fullmatch(iso):
+        return None
+    try:
+        day = date.fromisoformat(iso)
+    except ValueError:
+        return None
+    return f"{day.day} {day:%b %Y}"
+
+
+def windows_text(name: Any, version: Any, build: Any) -> str | None:
+    """"Windows 11 Home 25H2, build 26200.4321": the build with the update revision Windows Update last installed."""
+    head = " ".join(x for x in (name, version) if isinstance(x, str) and x)
+    tail = f"build {build}" if isinstance(build, str) and build else None
+    return ", ".join(x for x in (head, tail) if x) or None
+
+
+def driver_text(version: Any, day: Any, nvidia: Any = None) -> str | None:
+    """"591.86 (32.0.15.9186), dated 20 Jan 2026": NVIDIA's own number first when NVML gave it, then Windows'; NVIDIA's
+    alone when Windows' was not read."""
+    nv = nvidia if isinstance(nvidia, str) and nvidia else None
+    if not isinstance(version, str) or not version:
+        return nv
+    head = f"{nv} ({version})" if nv else version
+    dated = day_text(day)
+    return f"{head}, dated {dated}" if dated else head
+
+
+def bios_text(version: Any, day: Any) -> str | None:
+    """"X123.45, dated 7 Apr 2021"."""
+    if not isinstance(version, str) or not version:
+        return None
+    dated = day_text(day)
+    return f"{version}, dated {dated}" if dated else version
 
 
 def file_text(name: Any, size: Any, iso: Any) -> str:

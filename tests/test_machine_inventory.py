@@ -23,6 +23,7 @@ import psutil
 import pytest
 
 from lagdoctor.capture import gamefiles, inventory
+from lagdoctor.fixes.base import ABSENT
 from lagdoctor.fixes.registry import dword, sz
 from lagdoctor.winapi import display, dxgi, power, storage
 
@@ -102,6 +103,10 @@ def machine(monkeypatch, reg_sandbox):
         "unreal_for", []).append((exe, prints)) or dict(NOT_UNREAL))
     reg = reg_sandbox
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "ProductName", sz("Windows 10 Home"))
+    reg.set("HKLM", inventory.NT_CURRENT_VERSION, "UBR", dword(4321))
+    reg.set("HKLM", inventory.NT_CURRENT_VERSION, "DisplayVersion", sz("25H2"))
+    reg.set("HKLM", inventory.BIOS_KEY, "BIOSVersion", sz("X123.45 "))
+    reg.set("HKLM", inventory.BIOS_KEY, "BIOSReleaseDate", sz("04/07/2021"))
     reg.set("HKLM", inventory.CPU_KEY, "ProcessorNameString", sz("12th Gen Intel(R) Core(TM) i7-12650H  "))
     reg.set("HKCU", inventory.GAME_CONFIG_STORE, "GameDVR_Enabled", dword(1))
     state["registry"] = reg
@@ -115,7 +120,8 @@ def collect(machine, target=None, process_names=None):
 # ======================================================================== shape
 
 DESIGN_KEYS = {
-    "os": {"name", "build"},
+    "os": {"name", "build", "ubr", "version"},
+    "bios": {"version", "date"},
     "cpu": {"name", "cores", "threads", "hybrid", "p_threads", "e_threads"},
     "power": {"scheme_guid", "scheme_name", "schemes", "slider", "personality", "effective_mode", "on_battery",
               "battery_pct", "saver", "plan"},
@@ -130,14 +136,16 @@ DESIGN_KEYS = {
 def test_collect_returns_every_design_key(machine):
     inv = collect(machine, {"exe": EXE, "monitor_device": PANEL["device"], "adapter_luid": NVIDIA["luid"]},
                   ["explorer.exe"])
-    assert set(inv) == {"os", "cpu", "ram_gb", "laptop", "adapters", "displays", "power", "settings", "game", "oem",
-                        "network", "nvidia", "fans", "errors"}
+    assert set(inv) == {"os", "cpu", "ram_gb", "laptop", "bios", "adapters", "displays", "power", "settings", "game",
+                        "oem", "network", "nvidia", "fans", "errors"}
     assert inv["fans"] is None                       # the session fills it from the fans collector
     for key, fields in DESIGN_KEYS.items():
         assert set(inv[key]) == fields, key
     assert inv["errors"] == {}
     assert inv["network"] is None and inv["nvidia"] is None          # the session fills these
-    assert inv["os"] == {"name": "Windows 11 Home", "build": sys.getwindowsversion().build}
+    assert inv["os"] == {"name": "Windows 11 Home", "build": sys.getwindowsversion().build, "ubr": 4321,
+                         "version": "25H2"}
+    assert inv["bios"] == {"version": "X123.45", "date": "2021-04-07"}
     assert inv["cpu"] == {"name": "12th Gen Intel(R) Core(TM) i7-12650H", "cores": 10, "threads": 16,
                           "hybrid": True, "p_threads": 12, "e_threads": 4}
     assert (inv["ram_gb"], inv["laptop"]) == (31.6, True)
@@ -169,6 +177,40 @@ def test_without_a_target_the_game_is_unknown_and_oem_not_checked(machine):
     assert inv["game"] == dict.fromkeys(DESIGN_KEYS["game"])
     assert inv["oem"] == {"tools": None}                             # not checked, which is not "none found"
     assert inv["settings"]["hags"] is True                           # no game adapter: the discrete one's
+
+
+@pytest.mark.parametrize("key, name, value, field", [
+    ("os", "UBR", sz("4321"), "ubr"), ("os", "UBR", dword(0xFFFFFFFF), "ubr"),
+    ("os", "DisplayVersion", dword(25), "version"), ("os", "DisplayVersion", sz("25H2; rm -rf"), "version"),
+    ("bios", "BIOSVersion", dword(123), "version"), ("bios", "BIOSVersion", sz("x" * 65), "version"),
+    ("bios", "BIOSVersion", sz(" \t "), "version"), ("bios", "BIOSReleaseDate", sz("13/03/2023"), "date"),
+    ("bios", "BIOSReleaseDate", sz("2021-04-07"), "date"), ("bios", "BIOSReleaseDate", dword(20210407), "date")])
+def test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest(machine, key, name, value, field):
+    path = inventory.NT_CURRENT_VERSION if key == "os" else inventory.BIOS_KEY
+    machine["registry"].set("HKLM", path, name, value)
+    inv = collect(machine)
+    # The odd value reads as unknown; its section's other values, and the other section, as planted.
+    want = {"os": {"name": "Windows 11 Home", "build": sys.getwindowsversion().build, "ubr": 4321, "version": "25H2"},
+            "bios": {"version": "X123.45", "date": "2021-04-07"}}
+    want[key][field] = None
+    assert (inv["os"], inv["bios"]) == (want["os"], want["bios"])
+    assert inv["errors"] == {}
+
+
+def test_a_pc_without_the_update_or_firmware_values_reads_them_as_unknown(machine):
+    for path, name in [(inventory.NT_CURRENT_VERSION, "UBR"), (inventory.NT_CURRENT_VERSION, "DisplayVersion"),
+                       (inventory.BIOS_KEY, "BIOSVersion"), (inventory.BIOS_KEY, "BIOSReleaseDate")]:
+        machine["registry"].set("HKLM", path, name, dict(ABSENT))           # writing ABSENT deletes the value
+    inv = collect(machine)
+    assert (inv["os"]["ubr"], inv["os"]["version"], inv["bios"]) == (None, None, {"version": None, "date": None})
+    assert inv["errors"] == {}
+
+
+@pytest.mark.parametrize("text, day", [("04/07/2021", "2021-04-07"), ("4/7/2021", "2021-04-07"),
+                                       (" 12/31/1999 ", "1999-12-31"), ("02/30/2023", None), ("04/07/21", None),
+                                       ("2021/04/07", None), ("", None), (None, None), (20230503, None)])
+def test_a_bios_date_is_read_month_first(text, day):
+    assert inventory.bios_date(text) == day
 
 
 def test_a_relative_exe_path_is_reported_not_used(machine):
@@ -450,10 +492,15 @@ def test_live_collect_agrees_with_independent_readouts():
     assert inv["errors"] == {}
     cim = json.loads(subprocess.run(
         [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-NoLogo", "-Command",
+         "$b = Get-CimInstance Win32_BIOS; $v = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'; "
          "ConvertTo-Json -Compress -InputObject @{caption = (Get-CimInstance Win32_OperatingSystem).Caption; "
-         "ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory}"],
+         "ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory; ubr = $v.UBR; version = $v.DisplayVersion; "
+         "bios = $b.SMBIOSBIOSVersion; bios_date = $b.ReleaseDate.ToUniversalTime().ToString('yyyy-MM-dd')}"],
         capture_output=True, timeout=60, check=True).stdout)
     assert inv["os"]["name"] == cim["caption"].removeprefix("Microsoft ").strip()
+    assert (inv["os"]["ubr"], inv["os"]["version"]) == (cim["ubr"], cim["version"])
+    # WMI reads the firmware's own table (SMBIOS type 0); the inventory, Windows' copy of it in the registry.
+    assert inv["bios"] == {"version": cim["bios"].strip(), "date": cim["bios_date"]}
     assert abs(inv["ram_gb"] - cim["ram"] / 2**30) < 0.15
     cpu = inv["cpu"]
     assert (cpu["threads"], cpu["cores"]) == (os.cpu_count(), psutil.cpu_count(logical=False))

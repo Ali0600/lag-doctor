@@ -573,7 +573,15 @@ def _pc(cap: Capture) -> str:
     rows: list[tuple[str, str]] = []
     os_ = _dict(inv.get("os"))
     if os_:
-        rows.append(("Windows", f"{os_.get('name', '')} (build {os_.get('build', '?')})"))
+        build, ubr = os_.get("build", "?"), os_.get("ubr")
+        # The update revision names the cumulative update Windows Update last installed: 26200.4321.
+        full = f"{build}.{ubr}" if isinstance(ubr, int) and not isinstance(ubr, bool) else build
+        name = " ".join(str(x) for x in (os_.get("name", ""), os_.get("version")) if isinstance(x, str) and x)
+        rows.append(("Windows", f"{name} (build {full})"))
+    bios = _dict(inv.get("bios"))
+    firmware = labels.bios_text(bios.get("version"), bios.get("date"))
+    if firmware:
+        rows.append(("BIOS", firmware))
     cpu = _dict(inv.get("cpu"))
     if cpu:
         rows.append(("CPU", f"{cpu.get('name', '?')}, {cpu.get('cores', '?')} cores / "
@@ -584,7 +592,11 @@ def _pc(cap: Capture) -> str:
     for a in (x for x in _list(inv.get("adapters")) if isinstance(x, dict)):
         kind = "integrated" if a.get("integrated") else "dedicated"
         used = " (the game used this one)" if a.get("luid") and a.get("luid") == game_luid else ""
-        rows.append(("GPU", f"{a.get('name', '?')}, {kind}, {_fmt(a.get('vram_mb'), suffix=' MB')}{used}"))
+        # NVML names the one NVIDIA driver the PC runs, for each NVIDIA GPU in it.
+        nv = _dict(inv.get("nvidia")).get("driver") if a.get("vendor") == "nvidia" else None
+        driver = labels.driver_text(a.get("driver_version"), a.get("driver_date"), nv)
+        rows.append(("GPU", f"{a.get('name', '?')}, {kind}, {_fmt(a.get('vram_mb'), suffix=' MB')}{used}"
+                            + (f"; driver {driver}" if driver else "")))
     for dsp in (x for x in _list(inv.get("displays")) if isinstance(x, dict)):
         rows.append(("Display", f"{dsp.get('name') or dsp.get('device', '?')}: {dsp.get('width', '?')}x"
                                 f"{dsp.get('height', '?')} at {_fmt(dsp.get('hz'))} Hz "

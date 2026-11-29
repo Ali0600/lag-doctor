@@ -23,6 +23,7 @@ import threading
 import time
 import winreg
 from ctypes import wintypes
+from datetime import date
 from typing import Any, Callable, Iterable
 
 from lagdoctor.capture import gamefiles
@@ -39,7 +40,15 @@ GAMEDVR_POLICY = r"SOFTWARE\Policies\Microsoft\Windows\GameDVR"          # Allow
 USER_GPU_PREFERENCES = r"Software\Microsoft\DirectX\UserGpuPreferences"  # <exe path> = "GpuPreference=N;"
 DX_GLOBAL_SETTINGS = "DirectXUserGlobalSettings"                         # "SwapEffectUpgradeEnable=1;VRR…"
 CPU_KEY = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
-NT_CURRENT_VERSION = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+NT_CURRENT_VERSION = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"   # ProductName, UBR, DisplayVersion
+# The firmware's own BIOS fields (SMBIOS type 0), which Windows copies here; read unelevated (2026-11-29). Only the
+# version and the date, never the key's names of the system and the board or its SKU; the version can carry the
+# board's model code (an ASUS one does), as the CPU's and the GPUs' names name their parts. No serial number is read.
+BIOS_KEY = r"HARDWARE\DESCRIPTION\System\BIOS"                          # BIOSVersion, BIOSReleaseDate
+MAX_FIRMWARE_TEXT = 64
+_DISPLAY_VERSION = re.compile(r"[0-9A-Za-z]{2,8}")                       # "25H2", "21H1"
+_BIOS_DATE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})")                  # SMBIOS's mm/dd/yyyy
+MAX_UBR = 1 << 31
 
 # OEM / RGB utilities (WT 10). lghub*.exe is Logitech G HUB's family of processes.
 OEM_TOOLS = ("ArmouryCrate.Service.exe", "ArmouryCrate.UserSessionHelper.exe", "LightingService.exe",
@@ -91,6 +100,26 @@ def os_name(product: str | None, build: int | None) -> str | None:
     if build is not None and build >= 22000 and product.startswith("Windows 10"):
         return "Windows 11" + product[len("Windows 10"):]
     return product
+
+
+def bios_date(text: Any) -> str | None:
+    """BIOSReleaseDate's "04/07/2021" (month first, as SMBIOS writes it) as "2021-04-07"; else None."""
+    m = _BIOS_DATE.fullmatch(text.strip()) if isinstance(text, str) else None
+    if m is None:
+        return None
+    month, day, year = (int(x) for x in m.groups())
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+def firmware_text(text: Any) -> str | None:
+    """A firmware string as kept: printable, trimmed and short, else None."""
+    if not isinstance(text, str):
+        return None
+    text = "".join(ch for ch in text if ch.isprintable()).strip()
+    return text if 0 < len(text) <= MAX_FIRMWARE_TEXT else None
 
 
 def cpu_summary(sets: list[tuple[int, int, int]]) -> dict:
@@ -230,10 +259,30 @@ def _reg_value(reg: RegistryBackend, hive: str, path: str, name: str, kind: int)
     return value["data"]
 
 
+def _reg_or_none(reg: RegistryBackend, hive: str, path: str, name: str, kind: int) -> Any:
+    """_reg_value, with a value of another type read as None: a value its section can do without never loses the
+    section's others to an odd type."""
+    try:
+        return _reg_value(reg, hive, path, name, kind)
+    except ValueError as exc:
+        log.warning("inventory: %s", exc)
+        return None
+
+
 def _os(reg: RegistryBackend) -> dict:
     build = sys.getwindowsversion().build
     product = _reg_value(reg, "HKLM", NT_CURRENT_VERSION, "ProductName", winreg.REG_SZ)
-    return {"name": os_name(product, build), "build": build}
+    # The update revision: build 26200 at UBR 4321 is the cumulative update Windows Update last installed.
+    ubr = _reg_or_none(reg, "HKLM", NT_CURRENT_VERSION, "UBR", winreg.REG_DWORD)
+    version = _reg_or_none(reg, "HKLM", NT_CURRENT_VERSION, "DisplayVersion", winreg.REG_SZ)
+    return {"name": os_name(product, build), "build": build,
+            "ubr": ubr if isinstance(ubr, int) and 0 <= ubr < MAX_UBR else None,
+            "version": version if isinstance(version, str) and _DISPLAY_VERSION.fullmatch(version) else None}
+
+
+def _bios(reg: RegistryBackend) -> dict:
+    return {"version": firmware_text(_reg_or_none(reg, "HKLM", BIOS_KEY, "BIOSVersion", winreg.REG_SZ)),
+            "date": bios_date(_reg_or_none(reg, "HKLM", BIOS_KEY, "BIOSReleaseDate", winreg.REG_SZ))}
 
 
 def _cpu_sets() -> list[tuple[int, int, int]]:
@@ -463,6 +512,7 @@ def collect(target: dict | None = None, process_names: Iterable[str] | None = No
             "cpu": _section(errors, "cpu", lambda: _cpu(reg)),
             "ram_gb": _section(errors, "ram_gb", _ram_gb),
             "laptop": _section(errors, "laptop", power.battery_present),
+            "bios": _section(errors, "bios", lambda: _bios(reg)),
         }
         adapters = _section(errors, "adapters", dxgi.list_adapters)
         inv["adapters"] = [a for a in adapters if not a["software"]] if adapters is not None else None

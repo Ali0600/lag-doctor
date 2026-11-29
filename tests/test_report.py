@@ -546,7 +546,9 @@ def damaged_capture():
     cap.network[N.INET_RTT_MS][1], cap.network[N.T][2] = "fast", None
     cap.inventory.update(os="Windows", cpu=["i7"], ram_gb="lots", power={"slider": 5, "on_battery": [1]},
                          settings="on", game=None, network=7)
-    cap.inventory["adapters"] += ["not an adapter", {"luid": "0x00000000_0x0000AAAA", "vram_mb": "eight"}]
+    cap.inventory["adapters"] += ["not an adapter", {"luid": "0x00000000_0x0000AAAA", "vram_mb": "eight"},
+                                  {"name": "GPU", "vendor": "nvidia", "driver_version": 5, "driver_date": ["2026"]}]
+    cap.inventory.update(bios=["X123.45"], nvidia="591.86")
     cap.inventory["displays"] += [{"hz": "fast"}, None]
     cap.net_flows = {"lost": [1.0, 2.0]}
     cap.marks = ["later", float("nan"), 1e308, 5.0]
@@ -599,6 +601,35 @@ def test_the_pc_details_name_a_power_mode_only_where_the_plan_has_one(power, tex
     cap = make_capture()
     cap.inventory["power"] = power
     assert f"<tr><th>Power</th><td>{text}</td></tr>" in html_report.render(make_diagnosis(), cap)
+
+
+def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():
+    cap = make_capture()
+    cap.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"}
+    cap.inventory["bios"] = {"version": "X123.45", "date": "2021-04-07"}
+    cap.inventory["adapters"] = [
+        {"luid": "0x00000000_0x0000AAAA", "name": "RTX", "vendor": "nvidia", "vram_mb": 8192, "integrated": False,
+         "driver_version": "32.0.15.9186", "driver_date": "2026-01-20"},
+        {"luid": "0x00000000_0x0000BBBB", "name": "UHD", "vendor": "intel", "vram_mb": 128, "integrated": True,
+         "driver_version": "31.0.101.5555", "driver_date": None}]
+    cap.inventory["nvidia"] = {"name": "RTX", "driver": "591.86"}
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert "<tr><th>Windows</th><td>Windows 11 Home 25H2 (build 26200.4321)</td></tr>" in pc
+    assert "<tr><th>BIOS</th><td>X123.45, dated 7 Apr 2021</td></tr>" in pc
+    assert ("<tr><th>GPU</th><td>RTX, dedicated, 8192 MB (the game used this one); driver 591.86 (32.0.15.9186), "
+            "dated 20 Jan 2026</td></tr>") in pc
+    # NVIDIA's own number is the NVIDIA GPU's alone; a driver whose date was not read is named without one.
+    assert "<tr><th>GPU</th><td>UHD, integrated, 128 MB; driver 31.0.101.5555</td></tr>" in pc
+
+
+def test_an_older_captures_pc_details_read_as_they_did():
+    pc = section(html_report.render(make_diagnosis(), make_capture()), "This PC")
+    assert "<tr><th>Windows</th><td>Windows 11 Home (build 26200)</td></tr>" in pc
+    junk = make_capture()
+    junk.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": True, "version": 25}
+    assert "<tr><th>Windows</th><td>Windows 11 Home (build 26200)</td></tr>" in html_report.render(make_diagnosis(), junk)
+    assert "<th>BIOS</th>" not in pc and "driver" not in pc
+    assert "<tr><th>GPU</th><td>RTX, dedicated, 8192 MB (the game used this one)</td></tr>" in pc
 
 
 @pytest.mark.parametrize("power, has, mode", [

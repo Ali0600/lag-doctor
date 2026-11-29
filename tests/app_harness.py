@@ -273,6 +273,8 @@ def script(facts: dict, app: App):
     facts["racer_results"] = yield js(f"""(() => ({{
         game: document.querySelector('#view h1').textContent,
         note: document.getElementById('note') ? document.getElementById('note').textContent : null,
+        since: document.getElementById('since') ? [...document.querySelectorAll('#since p, #since li')].map(
+            (x) => x.textContent) : null,
         made: {MADE}, pwned: window.__pwned === 1}}))()""")
     # Apply from a recording that is not the last one made: its own offer (a GPU preference for Demo Racer's program),
     # made as the last one's is. With three more changes in place, two of them changed by hand since, Settings' Undo

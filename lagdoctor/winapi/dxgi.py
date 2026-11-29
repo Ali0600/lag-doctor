@@ -1,15 +1,19 @@
-"""GPU adapters by LUID: name, vendor and VRAM (DXGI), integrated or not (DXCore), HAGS state, hybrid role
-and PCI address (D3DKMT).
+"""GPU adapters by LUID: name, vendor and VRAM (DXGI), integrated or not (DXCore), HAGS state, hybrid role,
+PCI address and the installed driver's version and date (D3DKMT).
 
 Everything here is a system-wide query; no process is opened. Layouts, vtable slots and constants come from
-docs/research/windows-telemetry.md (WT) section 5 and were re-read in the Windows SDK 10.0.19041 headers.
+docs/research/windows-telemetry.md (WT) section 5 and were re-read in the Windows SDK 10.0.19041 headers; the
+driver's registry query (KMTQAITYPE_QUERYREGISTRY, D3DDDI_QUERYREGISTRY_INFO) in the 10.0.26100 headers
+(shared\\d3dkmthk.h and d3dukmdt.h), which tests/test_machine_winapi.py reads back.
 LUIDs are only valid until the next reboot or driver restart (WT 5.1), so callers rebuild the list when they
 meet a LUID they do not know.
 """
 from __future__ import annotations
 
 import ctypes
+import re
 from ctypes import wintypes
+from datetime import datetime, timedelta, timezone
 
 LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800       # load DLLs from System32 only, never the current directory
 
@@ -33,6 +37,17 @@ ADAPTERTYPE_SOFTWARE_DEVICE = 1 << 2
 ADAPTERTYPE_HYBRID_DISCRETE = 1 << 4
 ADAPTERTYPE_HYBRID_INTEGRATED = 1 << 5
 WDDM_2_7_HWSCH_ENABLED = 1 << 1                 # bit 0 is HwSchSupported; bit 1 is "currently enabled"
+# The adapter's own driver key (the display class key Windows made for it), read by LUID: WDDM 2.4 and later.
+KMTQAITYPE_QUERYREGISTRY = 48
+QUERYREGISTRY_ADAPTERKEY = 1                    # D3DDDI_QUERYREGISTRY_TYPE
+QUERYREGISTRY_STATUS_SUCCESS = 0                # D3DDDI_QUERYREGISTRY_STATUS; 1 is BUFFER_OVERFLOW, 2 FAIL
+REG_SZ, REG_BINARY = 1, 3
+MAX_PATH = 260
+REGISTRY_VALUE_BYTES = 512                      # room for a value: a driver version or a date is far smaller
+# Every vendor's driver version is four dotted numbers (31.0.101.5555, 32.0.15.9186).
+_DRIVER_VERSION = re.compile(r"\d{1,5}(\.\d{1,5}){3}")
+_FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
+DRIVER_YEARS = (1990, 2100)                     # a driver date outside these is no date
 
 # PCI vendor ids. NVIDIA, Intel and Microsoft as seen in WT 5.1; AMD's graphics id is 0x1002.
 _VENDORS = {0x10DE: "nvidia", 0x1002: "amd", 0x8086: "intel", 0x1414: "microsoft"}
@@ -71,6 +86,13 @@ class D3DKMT_ADAPTERADDRESS(ctypes.Structure):
     _fields_ = [("BusNumber", wintypes.UINT), ("DeviceNumber", wintypes.UINT), ("FunctionNumber", wintypes.UINT)]
 
 
+class D3DDDI_QUERYREGISTRY_INFO(ctypes.Structure):
+    """The value's data follows the struct at OutputValue (a union of a DWORD, a UINT64, a string and bytes)."""
+    _fields_ = [("QueryType", ctypes.c_int), ("QueryFlags", wintypes.UINT), ("ValueName", ctypes.c_wchar * MAX_PATH),
+                ("ValueType", wintypes.ULONG), ("PhysicalAdapterIndex", wintypes.ULONG),
+                ("OutputValueSize", wintypes.ULONG), ("Status", ctypes.c_int), ("OutputValue", ctypes.c_uint64)]
+
+
 # The notes give the field layouts (WT 5.1, 5.3); these are the x64 sizes those layouts produce.
 assert ctypes.sizeof(LUID) == 8
 assert ctypes.sizeof(GUID) == 16
@@ -79,6 +101,8 @@ assert ctypes.sizeof(D3DKMT_OPENADAPTERFROMLUID) == 12
 assert ctypes.sizeof(D3DKMT_QUERYADAPTERINFO) == 24
 assert ctypes.sizeof(D3DKMT_CLOSEADAPTER) == 4
 assert ctypes.sizeof(D3DKMT_ADAPTERADDRESS) == 12
+assert ctypes.sizeof(D3DDDI_QUERYREGISTRY_INFO) == 552
+assert D3DDDI_QUERYREGISTRY_INFO.OutputValue.offset == 544
 
 
 def _guid(d1: int, d2: int, d3: int, *d4: int) -> GUID:
@@ -153,6 +177,29 @@ def is_software(dxgi_flags: int, adapter_type: int | None) -> bool:
         adapter_type is not None and adapter_type & ADAPTERTYPE_SOFTWARE_DEVICE)
 
 
+def driver_version(raw: bytes | None) -> str | None:
+    """A REG_SZ DriverVersion as the query hands it over (UTF-16, ending in its NUL): "32.0.15.9186", else None.
+
+    A byte that is no character decodes as U+FFFD, which no version holds."""
+    if raw is None:
+        return None
+    text = raw.decode("utf-16-le", "replace").rstrip("\x00")
+    return text if _DRIVER_VERSION.fullmatch(text) else None
+
+
+def driver_date(raw: bytes | None) -> str | None:
+    """A REG_BINARY DriverDateData (a FILETIME: 100 ns steps since 1601, UTC) as "2026-01-20", else None.
+
+    The date, not DriverDate's text, which vendors write as "1-5-2024" or "11-23-2023"."""
+    if raw is None or len(raw) != 8:
+        return None
+    try:
+        when = _FILETIME_EPOCH + timedelta(microseconds=int.from_bytes(raw, "little") // 10)
+    except OverflowError:                       # past the year 9999
+        return None
+    return when.date().isoformat() if DRIVER_YEARS[0] <= when.year <= DRIVER_YEARS[1] else None
+
+
 # ---------------------------------------------------------------- COM plumbing --
 
 def _method(obj: ctypes.c_void_p, slot: int, proto):
@@ -214,9 +261,25 @@ def _kmt_query(handle: int, kind: int, out: ctypes.Structure | ctypes._SimpleCDa
     return _gdi32.D3DKMTQueryAdapterInfo(ctypes.byref(q)) == 0
 
 
+def _kmt_registry(handle: int, name: str, value_type: int) -> bytes | None:
+    """One value of the adapter's own driver key, or None when the query fails or the value does not fit."""
+    buf = (ctypes.c_ubyte * (ctypes.sizeof(D3DDDI_QUERYREGISTRY_INFO) + REGISTRY_VALUE_BYTES))()
+    info = D3DDDI_QUERYREGISTRY_INFO.from_buffer(buf)
+    info.QueryType, info.ValueName, info.ValueType = QUERYREGISTRY_ADAPTERKEY, name, value_type
+    q = D3DKMT_QUERYADAPTERINFO(handle, KMTQAITYPE_QUERYREGISTRY, ctypes.cast(buf, ctypes.c_void_p), len(buf))
+    answered = _gdi32.D3DKMTQueryAdapterInfo(ctypes.byref(q)) == 0
+    if not answered or info.Status != QUERYREGISTRY_STATUS_SUCCESS:
+        return None
+    size = info.OutputValueSize
+    if not 0 < size <= REGISTRY_VALUE_BYTES:
+        return None
+    start = D3DDDI_QUERYREGISTRY_INFO.OutputValue.offset
+    return bytes(buf[start:start + size])
+
+
 def _kmt_info(luid: LUID) -> dict:
-    """Adapter type, WDDM 2.7 caps and PCI address; a field that cannot be read stays None."""
-    info: dict = {"type": None, "hags": None, "pci": None}
+    """Adapter type, WDDM 2.7 caps, PCI address and driver version and date; a field that cannot be read stays None."""
+    info: dict = {"type": None, "hags": None, "pci": None, "driver_version": None, "driver_date": None}
     req = D3DKMT_OPENADAPTERFROMLUID(AdapterLuid=luid)
     if _gdi32.D3DKMTOpenAdapterFromLuid(ctypes.byref(req)) != 0:
         return info
@@ -230,6 +293,8 @@ def _kmt_info(luid: LUID) -> dict:
         addr = D3DKMT_ADAPTERADDRESS()
         if _kmt_query(req.hAdapter, KMTQAITYPE_ADAPTERADDRESS, addr):
             info["pci"] = pci_str(addr.BusNumber, addr.DeviceNumber, addr.FunctionNumber)
+        info["driver_version"] = driver_version(_kmt_registry(req.hAdapter, "DriverVersion", REG_SZ))
+        info["driver_date"] = driver_date(_kmt_registry(req.hAdapter, "DriverDateData", REG_BINARY))
     finally:
         _gdi32.D3DKMTCloseAdapter(ctypes.byref(D3DKMT_CLOSEADAPTER(req.hAdapter)))
     return info
@@ -277,6 +342,8 @@ def list_adapters() -> list[dict]:
                 "hags": kmt["hags"],
                 "hybrid": hybrid_role(kmt["type"]) if kmt["type"] is not None else None,
                 "pci": kmt["pci"],
+                "driver_version": kmt["driver_version"],
+                "driver_date": kmt["driver_date"],
             })
     finally:
         dxcore.close()

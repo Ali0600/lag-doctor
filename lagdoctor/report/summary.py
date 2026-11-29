@@ -4,7 +4,8 @@ The app's library lists every recorded game from these, so it never loads a capt
 (docs/LAUNCHER-PLAN.md, M1). It holds who and when (game, exe, start, tool version, kind) and the numbers the game page
 and Compare show (the verdict's figures and the conditions a recording ran under, the game's own files among them),
 and the player's note on the recording (watch --note), and what limited its frame rate with how close the other
-parts were to theirs (the headroom figures and sentence, DESIGN Headroom).
+parts were to theirs (the headroom figures and sentence, DESIGN Headroom), and what the PC ran: Windows with its
+update, the BIOS, each GPU's driver and four Windows settings (pc, which Compare and Results line up).
 A session saved before summaries existed has none; the library then reads its folder's name
 (lagdoctor/app/library.py). Keys added to the schema later are optional: an older summary reads back with them None.
 """
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import json
 import ntpath
+import re
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +47,17 @@ HEADROOM_NUMBERS = ("steady_fps", "bound_gpu_ms", "bound_frame_ms", "busiest_thr
 FAN_NUMBERS = ("fan_cpu_rpm", "fan_gpu_rpm")    # each fan's median speed (attribute.fan_stats), ASUS laptops only
 CHOICES = {"bound": tuple(labels.BOUND), "next_limit": ("cpu", "gpu", "display", "cpu_or_display")}
 HEADROOM_KEY = "headroom"             # the sentence (rules.headroom_text), when a finding carried it
+# What the PC ran (docs/ROADMAP.md, "What changed since it ran well"): Windows with its update, the BIOS, each GPU's
+# driver and four Windows settings, from the capture's inventory; added after the headroom keys, so None in a summary
+# before it.
+PC_KEY = "pc"
+PC_FLAGS = ("hags", "memory_integrity", "game_mode", "vrr")
+MAX_GPUS = 8
+MAX_FIRMWARE_TEXT = 64
+_BUILD = re.compile(r"\d{4,6}\.\d{1,10}")                 # 26200.4321: the build and its update revision
+_WINDOWS_VERSION = re.compile(r"[0-9A-Za-z]{2,8}")        # 25H2
+_DRIVER = re.compile(r"\d{1,5}(\.\d{1,5}){3}")            # Windows' form of a driver version: 32.0.15.9186
+_NV_DRIVER = re.compile(r"\d{2,4}\.\d{1,4}")              # NVIDIA's own: 591.86
 CHECKED, NOT_CHECKED, NOT_UNREAL = "checked", "not_checked", "not_unreal"
 MAX_LISTED = 30                       # files a list keeps; the rest are counted
 SHA_CHARS = 16                        # of a file's SHA-256: enough to tell two copies apart
@@ -153,6 +166,66 @@ def _read_exe(v: Any) -> dict[str, Any] | None:
             "modified": _text(v.get("modified"))}
 
 
+def _shaped(pattern: re.Pattern, v: Any) -> str | None:
+    return v if isinstance(v, str) and pattern.fullmatch(v) else None
+
+
+def _flag(v: Any) -> bool | None:
+    return v if isinstance(v, bool) else None
+
+
+def _read_pc(v: Any) -> dict[str, Any] | None:
+    """The pc field as kept and as read back: each part of its shape or None; the GPUs None unless each names one."""
+    if not isinstance(v, dict):
+        return None
+    gpus: list[dict] | None = None
+    if isinstance(v.get("gpus"), list) and len(v["gpus"]) <= MAX_GPUS:
+        gpus = []
+        for g in v["gpus"]:
+            name = _text(g.get("name")) if isinstance(g, dict) else None
+            if name is None:
+                gpus = None
+                break
+            gpus.append({"name": name, "driver": _shaped(_DRIVER, g.get("driver")),
+                         "date": g.get("date") if labels.day_text(g.get("date")) else None,
+                         "nvidia": _shaped(_NV_DRIVER, g.get("nvidia"))})
+    bios = _text(v.get("bios"))
+    return {"windows": _text(v.get("windows")), "windows_version": _shaped(_WINDOWS_VERSION, v.get("windows_version")),
+            "build": _shaped(_BUILD, v.get("build")),
+            "bios": bios if bios is not None and len(bios) <= MAX_FIRMWARE_TEXT else None,
+            "bios_date": v.get("bios_date") if labels.day_text(v.get("bios_date")) else None,
+            "gpus": gpus, **{key: _flag(v.get(key)) for key in PC_FLAGS}}
+
+
+def _whole(v: Any) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def pc_facts(inv: dict) -> dict[str, Any]:
+    """The summary's pc field from a capture's inventory: what an older capture did not record is None (its adapters
+    without a driver, its Windows without the update revision, no BIOS)."""
+    def part(key: str) -> dict:
+        return inv.get(key) if isinstance(inv.get(key), dict) else {}
+
+    os_, bios, settings, nvidia = part("os"), part("bios"), part("settings"), part("nvidia")
+    build, ubr = _whole(os_.get("build")), _whole(os_.get("ubr"))
+    adapters = inv.get("adapters")
+    gpus = None
+    # Windows' GPU scheduling setting, which each GPU able to run it follows: on when any GPU runs it, off when every GPU
+    # listed says it does not. settings.hags is the game's GPU's alone, which moves with the game's GPU.
+    each = [a.get("hags") for a in adapters if isinstance(a, dict)] if isinstance(adapters, list) else []
+    hags = True if any(h is True for h in each) else False if each and all(h is False for h in each) else None
+    if isinstance(adapters, list):
+        # NVML names the one NVIDIA driver a PC runs, for every NVIDIA GPU in it.
+        gpus = [{"name": a.get("name"), "driver": a.get("driver_version"), "date": a.get("driver_date"),
+                 "nvidia": nvidia.get("driver") if a.get("vendor") == "nvidia" else None}
+                for a in adapters if isinstance(a, dict) and _text(a.get("name"))][:MAX_GPUS]
+    return _read_pc({"windows": os_.get("name"), "windows_version": os_.get("version"),
+                     "build": f"{build}.{ubr}" if build is not None and ubr is not None else None,
+                     "bios": bios.get("version"), "bios_date": bios.get("date"), "gpus": gpus,
+                     **{key: settings.get(key) for key in PC_FLAGS}, "hags": hags})
+
+
 def _read_part(data: dict) -> dict[str, Any]:
     """recorded_s and the measured part as read back: the part's three keys all None unless they make a part of the
     recording (labels.measured_part's check), so a damaged file never shows a part that cannot be."""
@@ -210,6 +283,7 @@ def build(d: Diagnosis, cap: Capture, kind: str) -> dict[str, Any]:
         **game_files(inv),
         NOTE_KEY: clean_note(cap.note),
         **headroom_fields(stats),
+        PC_KEY: pc_facts(inv),
     }
     return out
 
@@ -244,4 +318,5 @@ def read(folder: Path) -> dict[str, Any] | None:
     out["unreal_config"] = _read_files(data.get("unreal_config"), (CHECKED, NOT_CHECKED, NOT_UNREAL))
     out[NOTE_KEY] = clean_note(data.get(NOTE_KEY))
     out.update(headroom_fields(data))
+    out[PC_KEY] = _read_pc(data.get(PC_KEY))
     return out

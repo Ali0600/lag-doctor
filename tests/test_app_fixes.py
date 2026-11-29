@@ -37,6 +37,17 @@ def _no_real_uac(monkeypatch):
 ADVICE = {"title": "Close the browser", "detail": "", "fix_id": None, "params": {}}
 
 
+def test_results_name_what_changed_since_the_games_recording_before(tmp_path):
+    app = make_app(tmp_path)
+    home = tmp_path / "home"
+    first = recorded(home, [], last=False, when=datetime(2026, 11, 3, 19, 45))
+    second = recorded(home, [], when=datetime(2026, 11, 4, 19, 45))
+    # Neither was analysed by the app, so neither has a summary: the older one predates the PC's facts.
+    text = ask(app, "results", session=second)["since"]["text"]
+    assert text.startswith("Since the game's previous recording (3 Nov 2026, 19:45)") and views.SINCE_OLDER in text
+    assert ask(app, "results", session=first)["since"] is None
+
+
 def offer(fix_id: str = "power_plan", params=None, title: str = "Use the Balanced power plan") -> dict:
     return {"title": title, "detail": "", "fix_id": fix_id, "params": {} if params is None else params,
             "needs_admin": False, "needs_restart": None}

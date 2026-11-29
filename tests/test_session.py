@@ -117,7 +117,8 @@ def full_set():
                                "main_chain": "0x1", "presentmon": {"version": "2.6.0", "exit_code": 0}}),
         Fake("system", result={"columns": {"t": [0.0], "cpu_total_pct": [12.0]}, "others": [[0.0, [[7, "x.exe", 50.0, 0, 0]]]],
                                "game_adapter_luid": "0x00000000_0x00010f83", "game_pids": {4242, 4243}}),
-        Fake("gpu", result={"columns": {"t": [0.0], "nv_util_pct": [90.0]}, "device": {"name": "RTX 3070"}}),
+        Fake("gpu", result={"columns": {"t": [0.0], "nv_util_pct": [90.0]}, "device": {"name": "RTX 3070"},
+                            "driver": "591.86"}),
         Fake("network", result={"columns": {"t": [0.0], "gw_rtt_ms": [2.0]}, "targets": {"gateway": "192.168.0.1"},
                                 "probes": {"gateway": {"sent": 1, "lost": 0, "from_t": 0.0}}, "lost": {"gateway": []},
                                 "wifi_scans": [12.5], "route": {"vpn": False}, "downloads": [],
@@ -146,7 +147,8 @@ def test_results_land_where_the_design_says():
     assert cap.system == {"t": [0.0], "cpu_total_pct": [12.0]}
     assert cap.others == [[0.0, [[7, "x.exe", 50.0, 0, 0]]]]
     assert cap.target["adapter_luid"] == "0x00000000_0x00010f83" and cap.target["pids"] == [4242, 4243]
-    assert cap.gpu == {"t": [0.0], "nv_util_pct": [90.0]} and cap.inventory["nvidia"] == {"name": "RTX 3070"}
+    assert cap.gpu == {"t": [0.0], "nv_util_pct": [90.0]}
+    assert cap.inventory["nvidia"] == {"name": "RTX 3070", "driver": "591.86"}      # NVIDIA's own driver number too
     assert cap.network == {"t": [0.0], "gw_rtt_ms": [2.0]} and cap.inventory["network"]["kind"] == "wifi"
     assert cap.net_flows["targets"] == {"gateway": "192.168.0.1"} and cap.net_flows["wifi_scans"] == [12.5]
     assert cap.net_flows["server"] == {"ip": "203.0.113.7"} and cap.net_flows["gaps"] == [[3.0, 300.0, "loss"]]

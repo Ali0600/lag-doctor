@@ -719,7 +719,8 @@ class Session:
             target["windows_folder"] = True
         gpur = results.get("gpu", {})
         if gpur.get("device"):
-            inventory["nvidia"] = gpur["device"]
+            # NVIDIA's own number for the driver ("591.86"), beside the device it was read with.
+            inventory["nvidia"] = dict(gpur["device"], driver=gpur.get("driver"))
         fanr = results.get("fans", {})
         if fanr.get("device"):
             inventory["fans"] = fanr["device"]
