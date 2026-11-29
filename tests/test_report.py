@@ -625,6 +625,9 @@ def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():
 def test_an_older_captures_pc_details_read_as_they_did():
     pc = section(html_report.render(make_diagnosis(), make_capture()), "This PC")
     assert "<tr><th>Windows</th><td>Windows 11 Home (build 26200)</td></tr>" in pc
+    junk = make_capture()
+    junk.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": True, "version": 25}
+    assert "<tr><th>Windows</th><td>Windows 11 Home (build 26200)</td></tr>" in html_report.render(make_diagnosis(), junk)
     assert "<th>BIOS</th>" not in pc and "driver" not in pc
     assert "<tr><th>GPU</th><td>RTX, dedicated, 8192 MB (the game used this one)</td></tr>" in pc
 

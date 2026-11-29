@@ -423,7 +423,9 @@ def test_a_driver_version_is_four_dotted_numbers_or_none(raw, version):
     (bytes.fromhex("00405ab89f89dc01"), "2026-01-20"),              # NVIDIA's DriverDateData on this laptop
     (bytes.fromhex("000080adbc0dd901"), "2022-12-12"),              # Intel's
     (filetime(datetime(1989, 12, 31, tzinfo=timezone.utc)), None),
-    (filetime(datetime(2101, 1, 1, tzinfo=timezone.utc)), None), (b"\xff" * 8, None), (b"\x00" * 8, None), (b"\x00" * 7, None), (b"\x00" * 9, None), (None, None)])
+    (filetime(datetime(2101, 1, 1, tzinfo=timezone.utc)), None), (b"\xff" * 8, None),
+    (b"\x00" * 8, None), (filetime(datetime(2026, 1, 20, tzinfo=timezone.utc))[:7], None),
+    (filetime(datetime(2026, 1, 20, tzinfo=timezone.utc)) + b"\x00", None), (None, None)])
 def test_a_driver_date_is_a_filetime_read_as_a_day_or_none(raw, day):
     assert dxgi.driver_date(raw) == day
 

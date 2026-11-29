@@ -1106,6 +1106,7 @@ def test_nvidias_number_goes_only_to_an_nvidia_gpu():
     ({"build": "26200"}, "build", None), ({"build": 26200.9974}, "build", None),
     ({"windows_version": "25H2;"}, "windows_version", None), ({"bios": "x" * 65}, "bios", None),
     ({"bios_date": "2023-02-30"}, "bios_date", None), ({"bios_date": "3 May 2023"}, "bios_date", None),
+    ({"bios_date": "20230503"}, "bios_date", None),
     ({"hags": "yes"}, "hags", None), ({"vrr": 1}, "vrr", None),
     ({"gpus": [{"name": 5}]}, "gpus", None), ({"gpus": "NVIDIA"}, "gpus", None),
     ({"gpus": [{"name": "G"}] * (summary.MAX_GPUS + 1)}, "gpus", None),

@@ -1,0 +1,716 @@
+[
+ {
+  "name": "a driver version of three numbers is taken",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "_DRIVER_VERSION = re.compile(r\"\\d{1,5}(\\.\\d{1,5}){3}\")",
+  "new": "_DRIVER_VERSION = re.compile(r\"\\d{1,5}(\\.\\d{1,5}){2,3}\")",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_driver_version_is_four_dotted_numbers_or_none"
+  ]
+ },
+ {
+  "name": "the value's NUL is kept",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": ".rstrip(\"\\x00\")",
+  "new": ".rstrip(\" \")",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_driver_version_is_four_dotted_numbers_or_none"
+  ]
+ },
+ {
+  "name": "a driver date of any length is read",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    if raw is None or len(raw) != 8:\n",
+  "new": "    if raw is None or len(raw) < 7:\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_driver_date_is_a_filetime_read_as_a_day_or_none"
+  ]
+ },
+ {
+  "name": "any year is a driver date",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "DRIVER_YEARS = (1990, 2100)",
+  "new": "DRIVER_YEARS = (1, 9999)",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_driver_date_is_a_filetime_read_as_a_day_or_none"
+  ]
+ },
+ {
+  "name": "a date past the year 9999 raises",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    except OverflowError:                       # past the year 9999\n        return None\n",
+  "new": "    except ZeroDivisionError:\n        return None\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_driver_date_is_a_filetime_read_as_a_day_or_none"
+  ]
+ },
+ {
+  "name": "the query's own failure is not looked at",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    if not answered or info.Status != QUERYREGISTRY_STATUS_SUCCESS:\n",
+  "new": "    if info.Status != QUERYREGISTRY_STATUS_SUCCESS:\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_failed_or_oversized_registry_answer_reads_as_none"
+  ]
+ },
+ {
+  "name": "a value that did not fit is taken",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    if not answered or info.Status != QUERYREGISTRY_STATUS_SUCCESS:\n",
+  "new": "    if not answered:\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_failed_or_oversized_registry_answer_reads_as_none"
+  ]
+ },
+ {
+  "name": "an empty value is taken",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    if not 0 < size <= REGISTRY_VALUE_BYTES:\n",
+  "new": "    if not 0 <= size <= REGISTRY_VALUE_BYTES:\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_failed_or_oversized_registry_answer_reads_as_none"
+  ]
+ },
+ {
+  "name": "a value past the room is taken",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    if not 0 < size <= REGISTRY_VALUE_BYTES:\n",
+  "new": "    if not 0 < size <= REGISTRY_VALUE_BYTES + 1:\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_failed_or_oversized_registry_answer_reads_as_none"
+  ]
+ },
+ {
+  "name": "a value that fills the room is cut",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    if not 0 < size <= REGISTRY_VALUE_BYTES:\n",
+  "new": "    if not 0 < size < REGISTRY_VALUE_BYTES:\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_a_value_that_fills_the_room_exactly_is_kept"
+  ]
+ },
+ {
+  "name": "the driver's service key is asked",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    info.QueryType, info.ValueName, info.ValueType = QUERYREGISTRY_ADAPTERKEY, name, value_type\n",
+  "new": "    info.QueryType, info.ValueName, info.ValueType = 0, name, value_type\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_the_registry_query_asks_the_adapters_own_key_and_hands_back_exactly_the_value"
+  ]
+ },
+ {
+  "name": "the query is the wrong kind",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "KMTQAITYPE_QUERYREGISTRY = 48\n",
+  "new": "KMTQAITYPE_QUERYREGISTRY = 47\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_the_registry_query_is_the_sdk_headers_own",
+   "tests/test_machine_winapi.py::test_the_registry_query_asks_the_adapters_own_key_and_hands_back_exactly_the_value"
+  ]
+ },
+ {
+  "name": "the room is too small for the value",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "    buf = (ctypes.c_ubyte * (ctypes.sizeof(D3DDDI_QUERYREGISTRY_INFO) + REGISTRY_VALUE_BYTES))()\n",
+  "new": "    buf = (ctypes.c_ubyte * (ctypes.sizeof(D3DDDI_QUERYREGISTRY_INFO) + 16))()\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_the_registry_query_asks_the_adapters_own_key_and_hands_back_exactly_the_value",
+   "tests/test_machine_winapi.py::test_a_value_that_fills_the_room_exactly_is_kept"
+  ]
+ },
+ {
+  "name": "another value is read for the version",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "        info[\"driver_version\"] = driver_version(_kmt_registry(req.hAdapter, \"DriverVersion\", REG_SZ))\n",
+  "new": "        info[\"driver_version\"] = driver_version(_kmt_registry(req.hAdapter, \"DriverDesc\", REG_SZ))\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_live_each_gpus_driver_is_its_own_display_driver_key"
+  ]
+ },
+ {
+  "name": "another value is read for the date",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "        info[\"driver_date\"] = driver_date(_kmt_registry(req.hAdapter, \"DriverDateData\", REG_BINARY))\n",
+  "new": "        info[\"driver_date\"] = driver_date(_kmt_registry(req.hAdapter, \"DriverDate\", REG_BINARY))\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_live_each_gpus_driver_is_its_own_display_driver_key"
+  ]
+ },
+ {
+  "name": "the adapter list drops the driver",
+  "file": "lagdoctor/winapi/dxgi.py",
+  "old": "                \"driver_version\": kmt[\"driver_version\"],\n",
+  "new": "                \"driver_version\": None,\n",
+  "tests": [
+   "tests/test_machine_winapi.py::test_live_each_gpus_driver_is_its_own_display_driver_key"
+  ]
+ },
+ {
+  "name": "an odd registry value loses the section",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    try:\n        return _reg_value(reg, hive, path, name, kind)\n    except ValueError as exc:\n",
+  "new": "    try:\n        return _reg_value(reg, hive, path, name, kind)\n    except KeyError as exc:\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "an update revision out of range is kept",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "            \"ubr\": ubr if isinstance(ubr, int) and 0 <= ubr < MAX_UBR else None,\n",
+  "new": "            \"ubr\": ubr if isinstance(ubr, int) else None,\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "any text is a Windows version",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "            \"version\": version if isinstance(version, str) and _DISPLAY_VERSION.fullmatch(version) else None}\n",
+  "new": "            \"version\": version if isinstance(version, str) else None}\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "the update revision is not read",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    ubr = _reg_or_none(reg, \"HKLM\", NT_CURRENT_VERSION, \"UBR\", winreg.REG_DWORD)\n",
+  "new": "    ubr = None\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key",
+   "tests/test_machine_inventory.py::test_live_collect_agrees_with_independent_readouts"
+  ]
+ },
+ {
+  "name": "a BIOS date is read day first",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    month, day, year = (int(x) for x in m.groups())\n",
+  "new": "    day, month, year = (int(x) for x in m.groups())\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_a_bios_date_is_read_month_first",
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key",
+   "tests/test_machine_inventory.py::test_live_collect_agrees_with_independent_readouts"
+  ]
+ },
+ {
+  "name": "an impossible BIOS date raises",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    try:\n        return date(year, month, day).isoformat()\n    except ValueError:\n        return None\n",
+  "new": "    return date(year, month, day).isoformat()\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_a_bios_date_is_read_month_first",
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "a BIOS date in another order is taken",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "_BIOS_DATE = re.compile(r\"(\\d{1,2})/(\\d{1,2})/(\\d{4})\")",
+  "new": "_BIOS_DATE = re.compile(r\"(\\d{1,4})[/-](\\d{1,2})[/-](\\d{2,4})\")",
+  "tests": [
+   "tests/test_machine_inventory.py::test_a_bios_date_is_read_month_first",
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "a firmware string of any length is kept",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    return text if 0 < len(text) <= MAX_FIRMWARE_TEXT else None\n",
+  "new": "    return text if 0 < len(text) else None\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "a firmware string is kept with its spaces",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    text = \"\".join(ch for ch in text if ch.isprintable()).strip()\n",
+  "new": "    text = \"\".join(ch for ch in text if ch.isprintable())\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key",
+   "tests/test_machine_inventory.py::test_an_odd_update_or_firmware_value_reads_as_unknown_and_keeps_the_rest"
+  ]
+ },
+ {
+  "name": "the BIOS is not read",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "            \"bios\": _section(errors, \"bios\", lambda: _bios(reg)),\n",
+  "new": "",
+  "tests": [
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key"
+  ]
+ },
+ {
+  "name": "another value is read for the BIOS date",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "\"BIOSReleaseDate\", winreg.REG_SZ))}",
+  "new": "\"BIOSDate\", winreg.REG_SZ))}",
+  "tests": [
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key",
+   "tests/test_machine_inventory.py::test_live_collect_agrees_with_independent_readouts"
+  ]
+ },
+ {
+  "name": "any text is NVIDIA's driver number",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "_NV_DRIVER = re.compile(r\"\\d{2,4}\\.\\d{1,4}\")",
+  "new": "_NV_DRIVER = re.compile(r\".+\")",
+  "tests": [
+   "tests/test_nvidia.py::test_nvidias_driver_number_is_kept_only_in_its_shape"
+  ]
+ },
+ {
+  "name": "NVML's driver number is dropped",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "            self._driver = nvidia_driver(driver)\n",
+  "new": "            self._driver = None\n",
+  "tests": [
+   "tests/test_nvidia.py::test_result_columns_device_live_and_close",
+   "tests/test_nvidia.py::test_the_default_power_limit_reaches_the_captures_inventory"
+  ]
+ },
+ {
+  "name": "the result leaves the driver out",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "        return {\"columns\": columns, \"device\": device, \"driver\": driver}\n",
+  "new": "        return {\"columns\": columns, \"device\": device, \"driver\": None}\n",
+  "tests": [
+   "tests/test_nvidia.py::test_result_columns_device_live_and_close",
+   "tests/test_nvidia.py::test_the_default_power_limit_reaches_the_captures_inventory"
+  ]
+ },
+ {
+  "name": "the session leaves NVIDIA's number out",
+  "file": "lagdoctor/capture/session.py",
+  "old": "            inventory[\"nvidia\"] = dict(gpur[\"device\"], driver=gpur.get(\"driver\"))\n",
+  "new": "            inventory[\"nvidia\"] = dict(gpur[\"device\"])\n",
+  "tests": [
+   "tests/test_session.py::test_results_land_where_the_design_says",
+   "tests/test_nvidia.py::test_the_default_power_limit_reaches_the_captures_inventory"
+  ]
+ },
+ {
+  "name": "a build without its update revision is taken",
+  "file": "lagdoctor/report/summary.py",
+  "old": "_BUILD = re.compile(r\"\\d{4,6}\\.\\d{1,10}\")",
+  "new": "_BUILD = re.compile(r\"\\d{4,6}(\\.\\d{1,10})?\")",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any text is a Windows version in the summary",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    return {\"windows\": _text(v.get(\"windows\")), \"windows_version\": _shaped(_WINDOWS_VERSION, v.get(\"windows_version\")),\n",
+  "new": "    return {\"windows\": _text(v.get(\"windows\")), \"windows_version\": _text(v.get(\"windows_version\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "a BIOS string of any length is read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            \"bios\": bios if bios is not None and len(bios) <= MAX_FIRMWARE_TEXT else None,\n",
+  "new": "            \"bios\": bios,\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any BIOS date is read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            \"bios_date\": v.get(\"bios_date\") if labels.day_text(v.get(\"bios_date\")) else None,\n",
+  "new": "            \"bios_date\": _text(v.get(\"bios_date\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "a GPU without a name is skipped",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            if name is None:\n                gpus = None\n                break\n",
+  "new": "            if name is None:\n                continue\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any number of GPUs is read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    if isinstance(v.get(\"gpus\"), list) and len(v[\"gpus\"]) <= MAX_GPUS:\n",
+  "new": "    if isinstance(v.get(\"gpus\"), list):\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any text is a GPU's driver",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            gpus.append({\"name\": name, \"driver\": _shaped(_DRIVER, g.get(\"driver\")),\n",
+  "new": "            gpus.append({\"name\": name, \"driver\": _text(g.get(\"driver\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any text is a GPU driver's date",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                         \"date\": g.get(\"date\") if labels.day_text(g.get(\"date\")) else None,\n",
+  "new": "                         \"date\": _text(g.get(\"date\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any text is NVIDIA's number in the summary",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                         \"nvidia\": _shaped(_NV_DRIVER, g.get(\"nvidia\"))})\n",
+  "new": "                         \"nvidia\": _text(g.get(\"nvidia\"))})\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing",
+   "tests/test_app_views.py::test_nvidias_number_goes_only_to_an_nvidia_gpu"
+  ]
+ },
+ {
+  "name": "a setting of another type is read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    return v if isinstance(v, bool) else None\n",
+  "new": "    return v\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "the build loses its update revision",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                     \"build\": f\"{build}.{ubr}\" if build is not None and ubr is not None else None,\n",
+  "new": "                     \"build\": f\"{build}\" if build is not None and ubr is not None else None,\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
+  ]
+ },
+ {
+  "name": "NVIDIA's number goes to every GPU",
+  "file": "lagdoctor/report/summary.py",
+  "old": "                 \"nvidia\": nvidia.get(\"driver\") if a.get(\"vendor\") == \"nvidia\" else None}\n",
+  "new": "                 \"nvidia\": nvidia.get(\"driver\")}\n",
+  "tests": [
+   "tests/test_app_views.py::test_nvidias_number_goes_only_to_an_nvidia_gpu",
+   "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
+  ]
+ },
+ {
+  "name": "the summary leaves the pc facts out",
+  "file": "lagdoctor/report/summary.py",
+  "old": "        PC_KEY: pc_facts(inv),\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
+  ]
+ },
+ {
+  "name": "the pc facts are not read back",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    out[PC_KEY] = _read_pc(data.get(PC_KEY))\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing",
+   "tests/test_app_views.py::test_a_summary_without_pc_facts_reads_them_as_none"
+  ]
+ },
+ {
+  "name": "a pc field that is no dict is read",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    if not isinstance(v, dict):\n        return None\n    gpus",
+  "new": "    if v is None:\n        return None\n    gpus",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_without_pc_facts_reads_them_as_none"
+  ]
+ },
+ {
+  "name": "a date in another shape is a day",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    if not isinstance(iso, str) or not _DAY.fullmatch(iso):\n        return None\n    try:\n        day",
+  "new": "    if not isinstance(iso, str):\n        return None\n    try:\n        day",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "a day is written with its zero",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    return f\"{day.day} {day:%b %Y}\"\n",
+  "new": "    return f\"{day:%d %b %Y}\"\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "the build is not named a build",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    tail = f\"build {build}\" if isinstance(build, str) and build else None\n",
+  "new": "    tail = build if isinstance(build, str) and build else None\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran"
+  ]
+ },
+ {
+  "name": "NVIDIA's own number is left out",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    head = f\"{nvidia} ({version})\" if isinstance(nvidia, str) and nvidia else version\n",
+  "new": "    head = version\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "a BIOS's date is left out",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    return f\"{version}, dated {dated}\" if dated else version\n\n\ndef file_text",
+  "new": "    return version\n\n\ndef file_text",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "a value one side did not read differs",
+  "file": "lagdoctor/app/views.py",
+  "old": "                \"differs\": ka is not None and kb is not None and ka != kb}\n",
+  "new": "                \"differs\": ka != kb}\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "a BIOS is told apart by its version alone",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return (p[\"bios\"], p.get(\"bios_date\")) if p.get(\"bios\") else None\n",
+  "new": "        return p[\"bios\"] if p.get(\"bios\") else None\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "a driver is told apart by its version alone",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return (g[\"driver\"], g[\"date\"]) if g[\"driver\"] else None\n",
+  "new": "        return g[\"driver\"] if g[\"driver\"] else None\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "NVIDIA's number tells two drivers apart",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return (g[\"driver\"], g[\"date\"]) if g[\"driver\"] else None\n",
+  "new": "        return (g[\"driver\"], g[\"date\"], g[\"nvidia\"]) if g[\"driver\"] else None\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "a GPU one side never listed differs",
+  "file": "lagdoctor/app/views.py",
+  "old": "            differs = ga is not None and gb is not None\n",
+  "new": "            differs = True\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "a GPU one side lacks is not said",
+  "file": "lagdoctor/app/views.py",
+  "old": "            return NOT_IN_PC if listed is not None else None\n",
+  "new": "            return None\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it",
+   "tests/test_app_views.py::test_a_gpu_only_the_newer_recording_lists_is_a_row_of_its_own"
+  ]
+ },
+ {
+  "name": "a GPU is matched by its exact spelling",
+  "file": "lagdoctor/app/views.py",
+  "old": "    by_b = {g[\"name\"].casefold(): g for g in gb or []}\n",
+  "new": "    by_b = {g[\"name\"]: g for g in gb or []}\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it",
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran"
+  ]
+ },
+ {
+  "name": "Compare leaves the pc rows out",
+  "file": "lagdoctor/app/views.py",
+  "old": "    files += pc_rows(sa.get(PC_KEY), sb.get(PC_KEY))\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_views.py::test_compare_lists_what_the_pc_ran_after_the_games_files",
+   "tests/test_app_views.py::test_compare_puts_the_conditions_beside_the_numbers_and_says_which_is_better"
+  ]
+ },
+ {
+  "name": "an older recording's pc facts are not said",
+  "file": "lagdoctor/app/views.py",
+  "old": "    before_pc = [x.id for x in (a, b) if x.summary is not None and x.summary.get(PC_KEY) is None]\n",
+  "new": "    before_pc = []\n",
+  "tests": [
+   "tests/test_app_views.py::test_compare_lists_what_the_pc_ran_after_the_games_files"
+  ]
+ },
+ {
+  "name": "another game's recording is the previous one",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording), None)\n",
+  "new": "    return next((e for e in entries[at + 1:] if e.is_recording), None)\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_previous_recording_is_the_games_one_before"
+  ]
+ },
+ {
+  "name": "a re-analysis is the previous recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording), None)\n",
+  "new": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key), None)\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_previous_recording_is_the_games_one_before"
+  ]
+ },
+ {
+  "name": "a newer recording is the previous one",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording), None)\n",
+  "new": "    return next((e for e in entries if e.id != entry.id and e.game_key == entry.game_key and e.is_recording), None)\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_previous_recording_is_the_games_one_before"
+  ]
+ },
+ {
+  "name": "a recording not listed has a previous one",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if at is None:\n        return None\n    return next(",
+  "new": "    if at is None:\n        at = -1\n    return next(",
+  "tests": [
+   "tests/test_app_views.py::test_the_previous_recording_is_the_games_one_before"
+  ]
+ },
+ {
+  "name": "the note and the length are named as changes",
+  "file": "lagdoctor/app/views.py",
+  "old": "               if c.get(\"differs\") and c[\"name\"] not in NOT_CHANGES]\n",
+  "new": "               if c.get(\"differs\")]\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
+  ]
+ },
+ {
+  "name": "every condition is named as a change",
+  "file": "lagdoctor/app/views.py",
+  "old": "               if c.get(\"differs\") and c[\"name\"] not in NOT_CHANGES]\n",
+  "new": "               if c[\"name\"] not in NOT_CHANGES]\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
+  ]
+ },
+ {
+  "name": "an older recording is not said to be older",
+  "file": "lagdoctor/app/views.py",
+  "old": "    known = previous.summary is not None and previous.summary.get(PC_KEY) is not None\n",
+  "new": "    known = True\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_a_recording_older_than_the_pc_facts_says_so"
+  ]
+ },
+ {
+  "name": "nothing changed is not said",
+  "file": "lagdoctor/app/views.py",
+  "old": "    elif not changes:\n        text.append(SINCE_NOTHING)\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
+  ]
+ },
+ {
+  "name": "Results never say what changed",
+  "file": "lagdoctor/app/views.py",
+  "old": "        \"since\": since_view(previous, entry) if previous is not None else None,\n",
+  "new": "        \"since\": None,\n",
+  "tests": [
+   "tests/test_app_views.py::test_results_say_what_changed_since_the_games_last_recording"
+  ]
+ },
+ {
+  "name": "the window never asks for the previous recording",
+  "file": "lagdoctor/app/main.py",
+  "old": "                                  previous=views.previous_recording(entries, entry))\n",
+  "new": "                                  previous=None)\n",
+  "tests": [
+   "tests/test_app_fixes.py::test_results_name_what_changed_since_the_games_recording_before"
+  ]
+ },
+ {
+  "name": "the page never shows what changed",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "      r.since ? el('div', {class: 'note', id: 'since'}, el('p', null, r.since.text),\n",
+  "new": "      false ? el('div', {class: 'note', id: 'since'}, el('p', null, r.since.text),\n",
+  "tests": [
+   "tests/test_app_page.py::test_a_note_shows_as_text_on_the_games_recordings_on_results_and_in_compare"
+  ]
+ },
+ {
+  "name": "the report leaves the update revision out",
+  "file": "lagdoctor/report/html.py",
+  "old": "        full = f\"{build}.{ubr}\" if isinstance(ubr, int) and not isinstance(ubr, bool) else build\n",
+  "new": "        full = build\n",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "a junk update revision is shown",
+  "file": "lagdoctor/report/html.py",
+  "old": "        full = f\"{build}.{ubr}\" if isinstance(ubr, int) and not isinstance(ubr, bool) else build\n",
+  "new": "        full = f\"{build}.{ubr}\" if isinstance(ubr, int) else build\n",
+  "tests": [
+   "tests/test_report.py::test_an_older_captures_pc_details_read_as_they_did"
+  ]
+ },
+ {
+  "name": "the report has no BIOS row",
+  "file": "lagdoctor/report/html.py",
+  "old": "        rows.append((\"BIOS\", firmware))\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "the report gives every GPU NVIDIA's number",
+  "file": "lagdoctor/report/html.py",
+  "old": "        nv = _dict(inv.get(\"nvidia\")).get(\"driver\") if a.get(\"vendor\") == \"nvidia\" else None\n",
+  "new": "        nv = _dict(inv.get(\"nvidia\")).get(\"driver\")\n",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "the report names no driver",
+  "file": "lagdoctor/report/html.py",
+  "old": "                            + (f\"; driver {driver}\" if driver else \"\")))\n",
+  "new": "                            ))\n",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver"
+  ]
+ },
+ {
+  "name": "a junk BIOS section crashes the table",
+  "file": "lagdoctor/report/html.py",
+  "old": "    bios = _dict(inv.get(\"bios\"))\n",
+  "new": "    bios = inv.get(\"bios\") or {}\n",
+  "tests": [
+   "tests/test_report.py::test_odd_values_in_the_stats_events_and_capture_read_as_not_measured_never_crash"
+  ]
+ }
+]

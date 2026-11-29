@@ -178,8 +178,10 @@ def is_software(dxgi_flags: int, adapter_type: int | None) -> bool:
 
 
 def driver_version(raw: bytes | None) -> str | None:
-    """A REG_SZ DriverVersion as the query hands it over (UTF-16, ending in its NUL): "32.0.15.9186", else None."""
-    if raw is None or len(raw) % 2:
+    """A REG_SZ DriverVersion as the query hands it over (UTF-16, ending in its NUL): "32.0.15.9186", else None.
+
+    A byte that is no character decodes as U+FFFD, which no version holds."""
+    if raw is None:
         return None
     text = raw.decode("utf-16-le", "replace").rstrip("\x00")
     return text if _DRIVER_VERSION.fullmatch(text) else None
@@ -265,7 +267,8 @@ def _kmt_registry(handle: int, name: str, value_type: int) -> bytes | None:
     info = D3DDDI_QUERYREGISTRY_INFO.from_buffer(buf)
     info.QueryType, info.ValueName, info.ValueType = QUERYREGISTRY_ADAPTERKEY, name, value_type
     q = D3DKMT_QUERYADAPTERINFO(handle, KMTQAITYPE_QUERYREGISTRY, ctypes.cast(buf, ctypes.c_void_p), len(buf))
-    if _gdi32.D3DKMTQueryAdapterInfo(ctypes.byref(q)) != 0 or info.Status != QUERYREGISTRY_STATUS_SUCCESS:
+    answered = _gdi32.D3DKMTQueryAdapterInfo(ctypes.byref(q)) == 0
+    if not answered or info.Status != QUERYREGISTRY_STATUS_SUCCESS:
         return None
     size = info.OutputValueSize
     if not 0 < size <= REGISTRY_VALUE_BYTES:
