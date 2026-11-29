@@ -305,7 +305,8 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   artifact and the job summary (`docs/research/install-and-rights.md`, section 8, has the measured ones).
 - **The MSI installs only on CI's runner.** `scripts/msi_check.py` installs and uninstalls a per-machine product
   (Program Files, the system PATH, Windows Installer's registry) and refuses anywhere but a GitHub-hosted runner
-  (exit 2), before it reads the MSI or changes anything; never install the MSI on this PC. Building it needs the .NET SDK, which this
+  (exit 2), before it reads the MSI or changes anything; an agent never runs it here, and installs the MSI on this
+  PC only as the session-end step below. Building it needs the .NET SDK, which this
   laptop lacks, so it is built in CI; `tests/test_msi.py` checks the build, the WiX source and every install verdict
   on hand-written inputs. The owner accepted WiX v7's Open Source Maintenance Fee EULA for CI's builds
   (`docs/DECISIONS.md`, 2026-11-08): `--accept-eula wix7` appears once in `ci.yml` (the test holds it there), every
@@ -332,6 +333,21 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   each fail an ICE that `wix msi validate` runs (WiX v7.0.1's darice.cub, measured 2026-11-08), and
   `SUPPRESSED_ICES` stays ICE61 alone. `msi_check` reads back only `#<digits>` and plain-string Registry rows under
   HKCU or HKLM; a new row of another form fails its `registry` verdict until the check learns it.
+- **At a session's end, offer the owner main's tested MSI.** The owner asked for it (2026-11-29: "when you finish
+  a session, can you also uninstall the build and install the new one with the msi?"), and it is this PC's one install
+  and the one exception to the capture-service rule below. Offer it when the code installed here is older than main's:
+  the install's `C:\Program Files\lag-doctor\lag-doctor-build.json` names another commit than main's newest ci.yml push
+  run that passed, and `git diff --name-only <its headSha> origin/main` lists only paths-ignore paths. Download that
+  run's `lag-doctor-msi` artifact by id (`gh api repos/Ali0600/lag-doctor/actions/artifacts/<id>/zip`) into a new
+  `%TEMP%\ldmsi\<12-hex commit>` (the app's package does not move `%TEMP%`), check its SHA-256 against the artifact's
+  `digest`, unpack it and check `payload.json`'s `commit`. Then ask in the wrap-up's box, since the install raises a
+  UAC prompt and replaces the capture service. On the owner's yes in that session, with the service stopped and no
+  `lagdoctor` process running, start it in the owner's Terminal panel (`run_in_terminal`), never the agent's shell,
+  whose AppData writes the package moves: `Start-Process msiexec.exe -Wait -ArgumentList '/i "<msi>" /qb /norestart
+  /l*v "<folder>\install.log"'`. No separate uninstall: `MajorUpgrade AllowSameVersionUpgrades` removes the old product
+  in the same run (on 2026-11-29 the 2026-11-25 product went and one was left). It is done when the log says
+  "Installation success or error status: 0", Windows lists one lag-doctor, and the installed `bin\lagdoctor.cmd
+  --version` names the commit.
 - **A release is a draft that the owner publishes** (`.github/workflows/release.yml`, `scripts/release.py`,
   `docs/INSTALLER-PLAN.md` Stage 5). Nothing is built there: the MSI is the `lag-doctor-msi` artifact of main's newest
   ci.yml push run, which must have passed with only paths-ignore paths changed on `main` since, so WiX's EULA stays
@@ -460,7 +476,8 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   (`scripts/stage2/guard.py`; anywhere else the mark changes nothing): `tests/test_relay_live.py`'s second-relay
   test, which needs a second real relay to exit 8 while the first records. The owner installed the
   MSI on this PC on 2026-11-25, so its capture service is real here: an agent may read it (`sc.exe query`, `qc`, `qprivs`,
-  `qsidtype`, `sdshow`) and the recordings it made, and never starts, stops or reconfigures it.
+  `qsidtype`, `sdshow`) and the recordings it made, and never starts, stops or reconfigures it outside the
+  session-end install.
 - **The relay and the capture service talk only through `lagdoctor/winapi/pipe.py`.** Name a pipe through
   `pipe.path` (Windows folds `..` in a `\\.\` path, so a name holding one opened an ordinary file), build its
   descriptor with `pipe.client_dacl` (a SID string can carry entries of its own), and check who answered: a server
