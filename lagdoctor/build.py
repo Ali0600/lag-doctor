@@ -35,7 +35,7 @@ def _read(path: Path, limit: int) -> str | None:
     try:
         with open(path, "rb") as f:
             data = f.read(limit + 1)
-    except OSError:
+    except (OSError, ValueError):               # ValueError: a path holding a NUL (a gitdir: line written so)
         return None
     if len(data) > limit:
         return None
@@ -70,7 +70,9 @@ def _git_dir(root: Path) -> Path | None:
 
 
 def _ref_commit(git_dir: Path, ref: str) -> str | None:
-    """The commit `ref` ("refs/heads/main") points at: a loose ref here or in the common folder, else a packed one."""
+    """The commit `ref` ("refs/heads/main") points at: a loose ref here or in the common folder, else a packed one.
+    A loose ref that exists decides, as git reads it: one holding no commit (empty after a crash, a symbolic ref)
+    names none, never the packed copy it replaced."""
     if not re.fullmatch(r"refs/[A-Za-z0-9._/-]{1,240}", ref) or ".." in ref:
         return None
     common = _read(git_dir / "commondir", MAX_REF_BYTES)
@@ -79,9 +81,9 @@ def _ref_commit(git_dir: Path, ref: str) -> str | None:
         shared = Path(common.strip())
         folders.append(shared if shared.is_absolute() else git_dir / shared)
     for folder in folders:
-        loose = _read(folder / ref, MAX_REF_BYTES)
-        if loose is not None and COMMIT.fullmatch(loose.strip()):
-            return loose.strip()
+        if (folder / ref).is_file():
+            loose = _read(folder / ref, MAX_REF_BYTES)
+            return loose.strip() if loose is not None and COMMIT.fullmatch(loose.strip()) else None
     for folder in folders:
         packed = _read(folder / "packed-refs", MAX_PACKED_REFS_BYTES)
         for line in (packed or "").splitlines():

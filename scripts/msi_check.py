@@ -8,8 +8,8 @@ but a GitHub-hosted runner (scripts/stage2/guard.py) before its first change: ne
 check its verdicts on hand-written inputs (tests/test_msi.py).
 
 What the install must hold comes from the inputs, never from the MSI: the runtime ZIP's entries, the files git tracks
-under lagdoctor/ with one .pyc each, PresentMon with Intel's licence, bin/lagdoctor.cmd and lag-doctor's licence
-(msi_build.expected_files). Every check runs and reports on its own. Exit status: 0 only if all passed, 1 if any
+under lagdoctor/ with one .pyc each, PresentMon with Intel's licence, bin/lagdoctor.cmd, lag-doctor's licence and
+its build stamp (msi_build.expected_files). Every check runs and reports on its own. Exit status: 0 only if all passed, 1 if any
 failed, 2 if they could not start (not a runner, an input missing, the product or its folder already there).
 
 - install: `msiexec /i MSI /qn` exits 0 (its verbose log goes to LOG_DIR).
@@ -1113,7 +1113,10 @@ def expected_install(runtime_zip: Path) -> tuple[set[str], list[str], list[str],
 def run_commit() -> str:
     """The commit this run built (GitHub's GITHUB_SHA): what the install's build stamp and `--version` must name."""
     commit = os.environ.get("GITHUB_SHA", "")
-    mb.stamp_bytes(commit)                      # CannotStart: no commit of that shape
+    try:
+        mb.stamp_bytes(commit)
+    except mb.CannotStart as exc:               # msi_build's own: this check cannot start either (exit 2)
+        raise CannotStart(f"GITHUB_SHA: {exc}") from None
     return commit
 
 

@@ -1008,8 +1008,8 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
 
 
 # Rows of Compare's conditions that are no change made to the PC or the game: what the player wrote, and how long and
-# how the recording itself measured.
-NOT_CHANGES = ("Your note", "Frames timed", "Measured length")
+# how the recording itself measured, the build of lag-doctor among it (a checkout's moves with every merge).
+NOT_CHANGES = ("Your note", "Frames timed", "Measured length", "lag-doctor")
 SINCE_NOTHING = "Nothing changed in what both recordings read."
 SINCE_OLDER = "That recording holds no record of the PC's drivers, Windows build and BIOS."
 SINCE_UNREAD = "This recording's own record of the PC could not be read."

@@ -38,8 +38,9 @@ def test_an_install_names_the_commit_its_stamp_holds(tmp_path):
 
 
 @pytest.mark.parametrize("data", [{"commit": A.upper()}, {"commit": A[:39]}, {"commit": A + "0"}, {"commit": 5},
-                                  {"sha": A}, [A], b"not json", b"\xff\xfe", b"{" * 5000,
-                                  json.dumps({"commit": A, "pad": "x" * build.MAX_STAMP_BYTES}).encode()])
+                                  {"sha": A}, [A], b"not json", b"\xff\xfe", b"[" * 4000,
+                                  # past the cap, though its first 4 KB alone would read as a stamp
+                                  json.dumps({"commit": A}).encode() + b" " * 5000])
 def test_a_stamp_that_cannot_be_read_leaves_the_installs_commit_unknown(tmp_path, data):
     assert build.identity(stamp(tmp_path, data)) == {"kind": "installer", "commit": None}
 
@@ -56,6 +57,7 @@ def test_a_checkout_names_its_branchs_commit(tmp_path):
 
 def test_a_packed_branch_is_read_from_the_packed_refs(tmp_path):
     packed = f"# pack-refs with: peeled fully-peeled sorted\n{B} refs/heads/other\n{A} refs/heads/main\n^{B}\n"
+    # (no loose refs/heads/main below: repo() makes only the folder)
     assert build.identity(repo(tmp_path, "ref: refs/heads/main\n", packed=packed))["commit"] == A
     # A loose ref is newer than its packed copy.
     loose = tmp_path / "again"
@@ -86,7 +88,7 @@ def test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder(tmp_path, r
 @pytest.mark.parametrize("head, refs", [
     ("ref: refs/heads/gone\n", {}), ("ref: refs/heads/main\n", {"refs/heads/main": "not a commit"}),
     ("ref: refs/heads/../../outside\n", {}), ("ref: HEAD\n", {}), ("something else\n", {}), ("", {}),
-    ("ref: refs/heads/main" + " " * build.MAX_REF_BYTES, {"refs/heads/main": A})])
+    ("ref: refs/heads/main" + " " * 5000, {"refs/heads/main": A})])
 def test_a_head_that_names_no_commit_leaves_the_checkouts_commit_unknown(tmp_path, head, refs):
     root = repo(tmp_path / "co", head, refs)
     # Where refs/heads/../../outside would land: a commit there must never be read as the branch's.
@@ -97,6 +99,25 @@ def test_a_head_that_names_no_commit_leaves_the_checkouts_commit_unknown(tmp_pat
 def test_a_git_file_that_names_no_folder_leaves_the_commit_unknown(tmp_path):
     (tmp_path / ".git").write_text("not a gitdir line\n", encoding="utf-8")
     assert build.identity(tmp_path) == {"kind": "checkout", "commit": None}
+
+
+@pytest.mark.parametrize("where", ["gitdir", "commondir"])
+def test_a_nul_in_a_git_path_leaves_the_commit_unknown_and_never_raises(tmp_path, where):
+    own = repo(tmp_path / "main", "ref: refs/heads/main\n") / ".git"
+    checkout = tmp_path / "wt"
+    checkout.mkdir()
+    if where == "gitdir":
+        (checkout / ".git").write_text("gitdir: wt" + chr(0) + "x\n", encoding="utf-8")
+    else:
+        (checkout / ".git").write_text(f"gitdir: {own}\n", encoding="utf-8")
+        (own / "commondir").write_text(".." + chr(0) + "\n", encoding="utf-8")
+    assert build.identity(checkout) == {"kind": "checkout", "commit": None}
+
+
+def test_a_loose_ref_that_names_no_commit_is_never_read_from_its_packed_copy(tmp_path):
+    # As git reads it: a loose ref that exists decides. Empty after a crash, it names no commit.
+    root = repo(tmp_path, "ref: refs/heads/main\n", {"refs/heads/main": ""}, packed=f"{A} refs/heads/main\n")
+    assert build.identity(root) == {"kind": "checkout", "commit": None}
 
 
 def test_a_wheel_names_no_build(tmp_path):

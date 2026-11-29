@@ -92,7 +92,8 @@ def test_the_build_stamp_is_where_and_what_lagdoctor_reads():
 
 def test_ci_stamps_the_msi_with_the_commit_it_built():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    step = ci[ci.index("scripts/msi_build.py"):ci.index("exit $LASTEXITCODE", ci.index("scripts/msi_build.py"))]
+    start = ci.index("uv run --no-sync python scripts/msi_build.py")           # the build's own command
+    step = ci[start:ci.index("exit $LASTEXITCODE", start)]
     assert step.count('--commit "$env:GITHUB_SHA"') == 1, step
 
 
@@ -112,10 +113,10 @@ def test_the_install_check_takes_its_commit_from_the_run(monkeypatch):
     assert mc.run_commit() == COMMIT
     for bad in ("", COMMIT.upper(), COMMIT[:12]):
         monkeypatch.setenv("GITHUB_SHA", bad)
-        with pytest.raises(mb.CannotStart):
+        with pytest.raises(mc.CannotStart, match="GITHUB_SHA"):       # the check's own: exit 2, said as such
             mc.run_commit()
     monkeypatch.delenv("GITHUB_SHA")
-    with pytest.raises(mb.CannotStart):
+    with pytest.raises(mc.CannotStart):
         mc.run_commit()
 
 

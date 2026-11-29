@@ -75,11 +75,56 @@
  {
   "name": "a packed ref wins over a loose one",
   "file": "lagdoctor/build.py",
-  "old": "    for folder in folders:\n        loose = _read(folder / ref, MAX_REF_BYTES)\n",
-  "new": "    for folder in []:\n        loose = _read(folder / ref, MAX_REF_BYTES)\n",
+  "old": "    for folder in folders:\n        if (folder / ref).is_file():\n",
+  "new": "    for folder in []:\n        if (folder / ref).is_file():\n",
   "tests": [
    "tests/test_build.py::test_a_packed_branch_is_read_from_the_packed_refs",
    "tests/test_build.py::test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder"
+  ]
+ },
+ {
+  "name": "a loose ref naming no commit falls to its packed copy",
+  "file": "lagdoctor/build.py",
+  "old": "            return loose.strip() if loose is not None and COMMIT.fullmatch(loose.strip()) else None\n",
+  "new": "            if loose is not None and COMMIT.fullmatch(loose.strip()):\n                return loose.strip()\n",
+  "tests": [
+   "tests/test_build.py::test_a_loose_ref_that_names_no_commit_is_never_read_from_its_packed_copy"
+  ]
+ },
+ {
+  "name": "a path holding a NUL raises",
+  "file": "lagdoctor/build.py",
+  "old": "    except (OSError, ValueError):               # ValueError: a path holding a NUL (a gitdir: line written so)\n",
+  "new": "    except OSError:\n",
+  "tests": [
+   "tests/test_build.py::test_a_nul_in_a_git_path_leaves_the_commit_unknown_and_never_raises"
+  ]
+ },
+ {
+  "name": "a deeply nested stamp raises",
+  "file": "lagdoctor/build.py",
+  "old": "    except (ValueError, RecursionError):\n",
+  "new": "    except ValueError:\n",
+  "tests": [
+   "tests/test_build.py::test_a_stamp_that_cannot_be_read_leaves_the_installs_commit_unknown"
+  ]
+ },
+ {
+  "name": "the recording names another build than lag-doctor's own",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "            \"lagdoctor\": _section(errors, \"lagdoctor\", lambda: {\"version\": __version__, **own_build.identity()}),\n",
+  "new": "            \"lagdoctor\": _section(errors, \"lagdoctor\", lambda: {\"version\": __version__, \"kind\": \"other\",\n                                                               \"commit\": None}),\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key"
+  ]
+ },
+ {
+  "name": "Results name another build of lag-doctor as a change",
+  "file": "lagdoctor/app/views.py",
+  "old": "NOT_CHANGES = (\"Your note\", \"Frames timed\", \"Measured length\", \"lag-doctor\")",
+  "new": "NOT_CHANGES = (\"Your note\", \"Frames timed\", \"Measured length\")",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
   ]
  },
  {
@@ -298,8 +343,17 @@
  {
   "name": "the run's commit is taken in any shape",
   "file": "scripts/msi_check.py",
-  "old": "    mb.stamp_bytes(commit)                      # CannotStart: no commit of that shape\n",
-  "new": "",
+  "old": "    try:\n        mb.stamp_bytes(commit)\n    except",
+  "new": "    try:\n        pass\n    except",
+  "tests": [
+   "tests/test_msi.py::test_the_install_check_takes_its_commit_from_the_run"
+  ]
+ },
+ {
+  "name": "a commit of another shape ends the check in a traceback",
+  "file": "scripts/msi_check.py",
+  "old": "    except mb.CannotStart as exc:               # msi_build's own: this check cannot start either (exit 2)\n        raise CannotStart(f\"GITHUB_SHA: {exc}\") from None\n",
+  "new": "    except ZeroDivisionError:\n        pass\n",
   "tests": [
    "tests/test_msi.py::test_the_install_check_takes_its_commit_from_the_run"
   ]

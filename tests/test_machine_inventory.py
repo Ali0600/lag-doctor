@@ -101,6 +101,8 @@ def machine(monkeypatch, reg_sandbox):
         (exe, prints)) or json.loads(json.dumps(DROP_INS)))
     monkeypatch.setattr(gamefiles, "unreal", lambda exe, prints=None, user_folders=None: state.setdefault(
         "unreal_for", []).append((exe, prints)) or dict(NOT_UNREAL))
+    # The build lag-doctor says it is (lagdoctor/build.py, tested on made-up trees): never this checkout's .git.
+    monkeypatch.setattr(inventory.own_build, "identity", lambda root=None: dict(MADE_UP_BUILD))
     reg = reg_sandbox
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "ProductName", sz("Windows 10 Home"))
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "UBR", dword(4321))
@@ -111,6 +113,9 @@ def machine(monkeypatch, reg_sandbox):
     reg.set("HKCU", inventory.GAME_CONFIG_STORE, "GameDVR_Enabled", dword(1))
     state["registry"] = reg
     return state
+
+
+MADE_UP_BUILD = {"kind": "installer", "commit": "0123456789abcdef0123456789abcdef01234567"}
 
 
 def collect(machine, target=None, process_names=None):
@@ -139,8 +144,8 @@ def test_collect_returns_every_design_key(machine):
                   ["explorer.exe"])
     assert set(inv) == {"os", "cpu", "ram_gb", "laptop", "bios", "lagdoctor", "adapters", "displays", "power",
                         "settings", "game", "oem", "network", "nvidia", "fans", "errors"}
-    from lagdoctor import __version__, build
-    assert inv["lagdoctor"] == {"version": __version__, **build.identity()}      # which build made the recording
+    from lagdoctor import __version__
+    assert inv["lagdoctor"] == {"version": __version__, **MADE_UP_BUILD}       # which build made the recording
     assert inv["fans"] is None                       # the session fills it from the fans collector
     for key, fields in DESIGN_KEYS.items():
         assert set(inv[key]) == fields, key

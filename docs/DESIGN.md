@@ -455,7 +455,11 @@ the ref it names, a worktree's `gitdir:` and `commondir`, the packed refs; no gi
 holding `..` refused), else names no commit. `lagdoctor --version` says it ("lag-doctor 0.1.0 (built from commit
 979ed5b8a1c2)"), and `scripts/msi_check.py` proves the installed code reads its own stamp: its `files` verdict wants
 the stamp naming the run's commit, and `--version` naming it from cmd and from PowerShell. The wheel check wants a
-wheel to name no build at all. Every recording keeps it in `inventory["lagdoctor"]`, and Compare lines it up.
+wheel to name no build at all. A pull request's build names GitHub's test merge commit (`refs/pull/N/merge`), which
+is what it built; a released MSI comes from a push to main, so it names main's commit. Every recording keeps the
+recorder's build in `inventory["lagdoctor"]`, and Compare lines it up; Results' "since" leaves it out, as how the
+recording measured (`NOT_CHANGES`). The build named is the recorder's own: frames timed through the capture service
+(an install's relay) were timed by that install's build, which no recording names yet.
 
 `winapi/` modules are thin ctypes wrappers with no policy: plain Python values in and out, `OSError`
 (with `.winerror`) on failure, every struct size asserted at import (the sizes are in the research notes).

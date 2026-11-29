@@ -1277,10 +1277,11 @@ def test_since_names_what_changed_beside_how_the_numbers_moved(demo):
     before = dataclasses.replace(older, summary=dict(older.summary, pc=PC, note="before"))
     # Another note, another length and frames timed another way: no change made to the PC or the game, so none is
     # named.
-    after = dataclasses.replace(newer, summary=dict(newer.summary, **files, pc=PC, note="after", duration_s=300.0,
-                                                    frames_source="present"))
+    # And another build of lag-doctor: Compare shows it, and it is how the recording measured, not a change made.
+    after = dataclasses.replace(newer, summary=dict(newer.summary, **files, note="after", duration_s=300.0,
+                                                    frames_source="present", pc={**PC, "tool_commit": "f" * 40}))
     assert {c["name"] for c in views.compare_view(before, after)["conditions"] if c.get("differs")} == {
-        "Your note", "Measured length", "Frames timed"}
+        "Your note", "Measured length", "Frames timed", "lag-doctor"}
     lo, hi = views.numbers(before), views.numbers(after)
     head = (f"Since the game's previous recording ({views.when_text(older.started)}): "
             f"1% low FPS {views.fmt(lo['low1_fps'])} → {views.fmt(hi['low1_fps'])}, "
