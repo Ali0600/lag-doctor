@@ -1056,26 +1056,38 @@ def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
 def settings_view(readiness: dict[str, Any], sessions_dir: str, runtime_version: str | None, app_version: str,
                   lag_key: str, start_key: str | None = None) -> dict[str, Any]:
     """Screen 7: readiness, the keys, a sound test (one of the recording's own sounds) and where sessions are kept. A
-    choice of keys and length comes later; the library's stores come with Play."""
+    choice of keys and length comes later."""
     start = [["Start measuring: press once in the game, at the spot to measure", start_key.title()]] if start_key \
         else []
     return {"readiness": readiness,
             "keys": start + [["Mark a lag while recording", lag_key.title()]],
             "sessions_folder": sessions_dir,
-            "library_sources": "Games you have recorded. Steam and Epic libraries come with Play.",
+            "library_sources": "Games you have recorded, the games Steam and the Epic Games launcher have "
+                               "installed, and any game you add by its program.",
             "about": [["lag-doctor", app_version], ["WebView2 Runtime", runtime_version or "-"]]}
 
 
-def readiness_view(presentmon_ok: bool, presentmon_why: str, rights: str) -> dict[str, Any]:
-    """The one-line readiness strip: whether frame timing can be recorded, and that each recording from the app
-    asks Windows for permission once: it records with --elevate, so an account that may already trace (trace_rights
-    "now": in Performance Log Users, since the app never runs elevated) is asked for the game-server check alone."""
+SERVICE_READY = "Frame timing ready · recordings go through lag-doctor's capture service, with no prompt"
+SERVICE_FALLBACK = "If the service cannot record, a recording asks Windows once instead."
+SERVICE_UNKNOWN = "Windows did not say whether lag-doctor's capture service is installed here."
+
+
+def readiness_view(presentmon_ok: bool, presentmon_why: str, rights: str,
+                   service: bool | None = False) -> dict[str, Any]:
+    """The one-line readiness strip: whether frame timing can be recorded, and whether Windows will ask. With the
+    capture service installed (`service` True: relay.client.service_installed) a recording goes through it with no
+    prompt, and asks only when the service cannot record. Without it, each recording from the app asks Windows for
+    permission once: it records with --elevate, so an account that may already trace (trace_rights "now": in
+    Performance Log Users, since the app never runs elevated) is asked for the game-server check alone. `service`
+    None: Windows would not say, so the strip says what happens without it and why."""
     if not presentmon_ok:
         return {"ok": False, "text": "Frame timing is not set up: run `lagdoctor setup` in a terminal",
                 "detail": presentmon_why}
+    if service is True:
+        return {"ok": True, "text": SERVICE_READY, "detail": SERVICE_FALLBACK}
     asks = ("each recording asks Windows once, for the game-server check" if rights == "now" else
             "each recording asks Windows once")
-    return {"ok": True, "text": f"Frame timing ready · {asks}", "detail": ""}
+    return {"ok": True, "text": f"Frame timing ready · {asks}", "detail": SERVICE_UNKNOWN if service is None else ""}
 
 
 # ---------------------------------------------------------------------------------------------- recording --

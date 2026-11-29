@@ -282,6 +282,23 @@ def _start_service(scm, name: str) -> None:
         raise ServiceUnavailable(f"the capture service could not be started ({exc})") from None
 
 
+def service_installed(scm=None) -> bool | None:
+    """Whether a recording from this account's windows goes through the capture service first, as via_service tries
+    before the UAC prompt: True when the service is installed here, False when it is not or LAGDOCTOR_NO_SERVICE turns
+    it off, None when Windows would not say. Read-only: it asks the SCM for the service's state and starts nothing."""
+    import os
+    if os.environ.get(SERVICE_OFF_ENV, ""):
+        return False
+    if scm is None:
+        from lagdoctor.winapi import service as scm
+    try:
+        scm.query(protocol.SERVICE_NAME)
+    except OSError as exc:
+        code = getattr(exc, "winerror", None)
+        return False if code == 1060 else None      # 1060, ERROR_SERVICE_DOES_NOT_EXIST: not installed here
+    return True
+
+
 def _filetime_now() -> int:
     """Now in a process create time's units (FILETIME): Play's game must start after the ask, as the service judges."""
     return time.time_ns() // 100 + 116_444_736_000_000_000

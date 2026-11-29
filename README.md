@@ -8,7 +8,7 @@ Its own code never injects into, hooks or opens the game process. The one except
 runs for frame timing: PresentMon holds a query-only handle to the game, the kind Task Manager uses. No tool
 can promise what a given anti-cheat accepts.
 
-Status: a working command-line tool for Windows 10/11 with a desktop window for its results, built on one hybrid-GPU laptop; CI runs its tests on
+Status: a working command-line tool for Windows 11 (Windows 10 is not tried yet) with a desktop window for its results, built on one hybrid-GPU laptop; CI runs its tests on
 GitHub's Windows runners for every change, and builds, installs and uninstalls its MSI there. The parts that need
 admin rights (live frame timing and the game-server tracker) are tested against recorded traces and private trace
 sessions; their live check is `scripts/e2e.py` (see Testing).
@@ -46,9 +46,9 @@ ones.*
 
 A per-machine installer, `lag-doctor-0.1.0-x64.msi`, is built and tested by CI on every change and kept as the
 `lag-doctor-msi` artifact of each [CI run](https://github.com/Ali0600/lag-doctor/actions/workflows/ci.yml) (GitHub
-asks you to sign in to download one). Previews go on [Releases](https://github.com/Ali0600/lag-doctor/releases) once
-the maintainer publishes one, each the very MSI one of main's CI runs built and checked, with its SHA-256 and how to
-check your download against it. The MSI is not signed
+asks you to sign in to download one). Previews are on [Releases](https://github.com/Ali0600/lag-doctor/releases),
+each the very MSI one of main's CI runs built and checked, with its SHA-256 and how to check your download against
+it. The MSI is not signed
 (signing is deferred: `docs/DECISIONS.md`, 2026-11-26), so SmartScreen may warn before it runs, and a PC with Smart App Control on is
 expected to refuse it.
 

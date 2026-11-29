@@ -179,6 +179,35 @@ def test_the_service_is_never_asked_while_it_is_turned_off(game, monkeypatch):  
     assert os.environ.get(client.SERVICE_OFF_ENV) == "1"
 
 
+class QueryOnly:
+    """The SCM's side for service_installed: a state, or the error Windows gave. It must never start anything."""
+
+    def __init__(self, error: int | None = None) -> None:
+        self.error, self.calls = error, []
+
+    def query(self, name: str) -> tuple[str, int]:
+        self.calls.append(name)
+        if self.error is not None:
+            raise OSError(None, "a stand-in answer", None, self.error)
+        return "stopped", 0
+
+    def start(self, name: str) -> bool:
+        raise AssertionError("service_installed started the service")
+
+
+def test_the_apps_question_about_the_service_only_reads_its_state(service_on):
+    scm = QueryOnly()
+    assert client.service_installed(scm) is True and scm.calls == [protocol.SERVICE_NAME]
+    assert client.service_installed(QueryOnly(1060)) is False      # ERROR_SERVICE_DOES_NOT_EXIST: no MSI install
+    assert client.service_installed(QueryOnly(5)) is None          # ERROR_ACCESS_DENIED: Windows would not say
+
+
+def test_the_apps_question_is_no_while_the_service_is_turned_off(monkeypatch):
+    monkeypatch.setenv(client.SERVICE_OFF_ENV, "1")
+    scm = QueryOnly()
+    assert client.service_installed(scm) is False and scm.calls == []
+
+
 def test_every_test_and_its_children_keep_away_from_the_real_service():
     assert os.environ.get(client.SERVICE_OFF_ENV) == "1"   # set by tests/conftest.py for this run and its children
 

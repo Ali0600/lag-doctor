@@ -1,0 +1,93 @@
+[
+ {
+  "name": "an installed service is never said",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if service is True:\n        return {\"ok\": True, \"text\": SERVICE_READY, \"detail\": SERVICE_FALLBACK}\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt",
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "a service Windows would not name reads as installed",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if service is True:\n",
+  "new": "    if service is not False:\n",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "the strip keeps quiet when Windows would not say",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"detail\": SERVICE_UNKNOWN if service is None else \"\"}",
+  "new": "\"detail\": \"\"}",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "the service's fallback goes unsaid",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return {\"ok\": True, \"text\": SERVICE_READY, \"detail\": SERVICE_FALLBACK}\n",
+  "new": "        return {\"ok\": True, \"text\": SERVICE_READY, \"detail\": \"\"}\n",
+  "tests": [
+   "tests/test_app_views.py::test_with_the_capture_service_installed_the_strip_says_a_recording_needs_no_prompt"
+  ]
+ },
+ {
+  "name": "the app never asks its service seam",
+  "file": "lagdoctor/app/main.py",
+  "old": "        service = self.service() if self.service is not None else False\n",
+  "new": "        service = False\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "run gives the app no service question",
+  "file": "lagdoctor/app/main.py",
+  "old": "                  service=client.service_installed)\n",
+  "new": "                  )\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "the app asks the real service by default",
+  "file": "lagdoctor/app/main.py",
+  "old": "fixes: Any | None = None, service: Callable[[], bool | None] | None = None) -> None:",
+  "new": "fixes: Any | None = None, service: Callable[[], bool | None] | None = lambda: True) -> None:",
+  "tests": [
+   "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
+  ]
+ },
+ {
+  "name": "the question ignores the service being turned off",
+  "file": "lagdoctor/relay/client.py",
+  "old": "    if os.environ.get(SERVICE_OFF_ENV, \"\"):\n        return False\n",
+  "new": "",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_is_no_while_the_service_is_turned_off"
+  ]
+ },
+ {
+  "name": "a service that is not installed reads as unknown",
+  "file": "lagdoctor/relay/client.py",
+  "old": "        return False if code == 1060 else None",
+  "new": "        return None",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_about_the_service_only_reads_its_state"
+  ]
+ },
+ {
+  "name": "any refusal reads as installed",
+  "file": "lagdoctor/relay/client.py",
+  "old": "        return False if code == 1060 else None",
+  "new": "        return False if code == 1060 else True",
+  "tests": [
+   "tests/test_service_client.py::test_the_apps_question_about_the_service_only_reads_its_state"
+  ]
+ }
+]

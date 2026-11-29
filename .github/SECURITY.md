@@ -20,5 +20,4 @@ you approve `--elevate`, `scripts/e2e.py` or `scripts/etw_access.py` (README, Li
 
 ## Supported versions
 
-The latest commit on `main`, and the newest preview MSI on GitHub Releases once one is published. Older previews are
-not supported.
+The latest commit on `main`, and the newest preview MSI on GitHub Releases. Older previews are not supported.
