@@ -49,6 +49,7 @@ def diagnose(cap: Capture) -> Diagnosis:
         stats["stutters"] = stats["stutters_per_min"] = None     # not measured, so never "0 stutters"
     findings, cleared, unchecked = rules.run_rules(cap, ctx)
     findings = rank(findings)
+    cause_checks(env.attributed, findings, cleared, unchecked)
     stats["headroom"], stats["headroom_note"] = rules.headroom_line(env, findings)
     stats["marks"] = mark_list(evs)
     lag = lag_time(evs, findings, stats, b, frames_ok, dropped=_dropped_ids(env))
@@ -56,6 +57,38 @@ def diagnose(cap: Capture) -> Diagnosis:
     return Diagnosis(lag_type=lag_type, headline=headline(lag_type, findings, stats, evs, lag, env),
                      stats=stats, events=evs, findings=findings, measured=measured(cap, stats),
                      cleared=cleared, unchecked=unchecked)
+
+
+CAUSE_CHECK_LINES = {"ruled_out": 'overall this cause was checked and ruled out: "{}"',
+                     "unchecked": 'overall this cause could not be checked: "{}"',
+                     "weak": "overall too little pointed at this cause to count it among the findings"}
+
+
+def cause_checks(moments: list[LagEvent], findings: list[Finding], cleared: dict[str, str],
+                 unchecked: dict[str, str]) -> None:
+    """A stutter or FPS drop whose best cause no finding claims says what the check of that cause over all of the
+    analysis found (DESIGN "Attribution", the moments' causes and the findings): ruled out, not checked, or too little
+    to report, the check's own words quoted (a gate's reason is about the frame rate's limit, and starts a sentence of
+    its own). Its cause stays, since it is what moved at that moment; `detail["cause_check"]` names which, for the
+    lists that name a moment's causes (labels.moment_causes). Its line goes last: the rules quote why[1], and ran
+    before this. The user's marks are left alone: theirs read "meanwhile" what moved, naming no cause."""
+    claimed = {i for f in findings for i in f.event_ids}
+    found = {f.cause for f in findings}
+    for ev in moments:
+        if not ev.causes or ev.id in claimed:
+            continue
+        rule = rules.cause_rule(ev.causes[0])
+        if rule in cleared:
+            state, line = "ruled_out", CAUSE_CHECK_LINES["ruled_out"].format(cleared[rule].rstrip(". "))
+        elif rule in unchecked:
+            state, line = "unchecked", CAUSE_CHECK_LINES["unchecked"].format(unchecked[rule].rstrip(". "))
+        elif rule not in found:
+            state, line = "weak", CAUSE_CHECK_LINES["weak"]
+        else:
+            continue             # a finding of that cause stands, though it names other moments
+        ev.detail["cause_check"] = state
+        if isinstance(ev.detail.get("why"), list):
+            ev.detail["why"].append(line)
 
 
 def headroom_stats(b: dict[str, Any]) -> dict[str, Any]:

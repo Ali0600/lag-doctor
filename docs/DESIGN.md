@@ -1569,6 +1569,21 @@ those moments" as its first advice, with "At the other M it paused on its own" k
 over the owner's 15 recordings on 2026-11-28 it named the memory at 131 of their 272 stalls, in 9 of them, and at none
 of LagLab's end-to-end runs, whose wait hitch takes no memory; nothing else in any of the 49 analyses changed.
 
+The moments' causes and the findings (`diagnose.cause_checks`, DECISIONS 2026-11-28): a moment's best cause is what
+moved at that moment, while the findings judge each cause over all of the analysis, so the two can part. Where no
+finding claims a stutter or FPS drop, the rule that judges its best cause (`rules.cause_rule`: `background_hogs` for
+the three background causes, `ram_pressure` for `memory_paging`, else the cause's own) says what it found, on the
+moment's last line, its own words quoted (a gate's reason is about the frame rate's limit: "The CPU is not what limits
+the frame rate: ..."): 'overall this cause was checked and ruled out: "<its reason>"', 'overall this cause could not
+be checked: "<its reason>"', or "overall too little pointed at this cause to count it among the findings"; a finding
+of that cause that claims other moments adds nothing. The user's marks are left alone: their lists say "meanwhile"
+what moved, naming no cause, and nothing shows a mark's lines. `detail["cause_check"]` (`ruled_out`, `unchecked`, `weak`) tags the cause
+wherever a moment's causes are listed (`labels.moment_causes`: the app's list of moments, a moment's own page and the
+HTML report's worst moments, as "ruled out overall", "not checked overall" or "too little overall to report"). The
+cause itself stays, and no verdict moves: replayed over the owner's 15 recordings, 165 moments gained the line (98
+too little to report, 63 ruled out, among them the 27 of the GPU's own work while the CPU limited the game, and 4 not
+checked, the user's marks left out), and nothing else changed.
+
 | side | signal that moved | cause id |
 |---|---|---|
 | CPU | game's busiest thread up | `game_cpu_spike` (the game's own work: loading, shader compiles, logic) |

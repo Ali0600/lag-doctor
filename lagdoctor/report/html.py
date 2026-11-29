@@ -497,7 +497,7 @@ def _events(d: Diagnosis) -> str:
     rows = "".join(
         f"<tr><td>{fmt_elapsed(ev.t_start)}</td><td>{e(labels.EVENT_KINDS.get(ev.kind, ev.kind))}</td>"
         f"<td>{e(labels.severity_text(ev.kind, ev.severity, ev.detail))}</td>"
-        f"<td>{e(', '.join(labels.cause_text(c) for c in ev.causes) or 'no clear cause')}</td></tr>"
+        f"<td>{e(', '.join(labels.moment_causes(ev)) or 'no clear cause')}</td></tr>"
         for ev in sorted(worst, key=lambda ev: number(ev.t_start)))
     return ('<div class="tablewrap"><table><thead><tr><th>When</th><th>What</th><th>How bad</th>'
             f'<th>Likely cause</th></tr></thead><tbody>{rows}</tbody></table></div>')

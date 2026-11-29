@@ -3389,6 +3389,14 @@ STUTTER_CAUSES = {
                     ("Note where in the game it happens", "Stalls at the same spots point at the game.")]),
 }
 RESIDUAL_CAUSES = ("gpu_spike", "game_stall")
+# The rule that judges each cause attribution names for a moment over the whole capture, where it is not the cause's
+# own name (diagnose.cause_checks; a test holds every attribute.CAUSE_ORDER name to a rule)
+CAUSE_RULE = {"background_cpu": "background_hogs", "background_disk": "background_hogs",
+              "background_gpu": "background_hogs", "memory_paging": "ram_pressure"}
+
+
+def cause_rule(cause: str) -> str:
+    return CAUSE_RULE.get(cause, cause)
 # game_stall's first advice where the game took in memory at enough of its stalls (attribute._memory)
 STALL_MEMORY_ADVICE = ("As a game does when it loads or sets up data, where no other measured cause explained the "
                        "stall. Lower texture quality and view distance, which load less at once, and update the game: "

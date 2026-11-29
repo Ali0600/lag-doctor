@@ -251,6 +251,25 @@
 
 ---
 
+## 2026-11-28: A moment's cause the whole check disagrees with: said on the moment
+
+A moment's best cause is what moved at that moment; the findings judge each cause over the whole analysis. On the
+owner's recordings 165 moments named a cause the report had cleared or never reported, so a moment could read "the
+CPU's clock fell" beside "checked and fine: CPU throttling". Asked how such a moment should read, the owner said
+"Do A".
+- **A: say it on the moment (chosen by the owner)**: the moment keeps its cause and gains a line saying what the
+  whole check found (ruled out, not checked, or too little to report), and its cause is tagged wherever moments are
+  listed. Text only: no verdict moves.
+- **B: re-attribute (rejected)**: a cause the whole check cleared could not be a moment's best cause, so the moment
+  would fall to its next cause or to "nothing else moved". It rewrites what moved at a moment to fit a verdict about
+  the whole recording, and the 27 moments of the GPU's own work while the CPU limited the game would read as nothing.
+- **C: leave it (rejected)**: the contradiction stays for every reader.
+
+Revisit hook: `diagnose.cause_checks` and `labels.moment_causes`; for B, the explaining-away step of
+`attribute.attribute`.
+
+---
+
 ## 2026-11-28: A stall's memory: what the game was doing, not a cause of its own
 
 From a list of next steps, the owner picked explaining the moments that read "the game waited on itself" ("do A"):
