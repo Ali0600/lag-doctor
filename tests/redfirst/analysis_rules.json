@@ -2394,7 +2394,7 @@
  {
   "name": "a cause's example is cut at 200 characters",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "{_text(ev.detail['why'][1], 320)}",
+  "old": "{_text(ev.detail['why'][1], 400)}",
   "new": "{_text(ev.detail['why'][1], 200)}",
   "tests": [
    "tests/test_analysis_rules.py::test_a_causes_example_keeps_a_long_why_line_whole"

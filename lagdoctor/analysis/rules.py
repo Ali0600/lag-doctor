@@ -3385,6 +3385,26 @@ STUTTER_CAUSES = {
                     ("Note where in the game it happens", "Stalls at the same spots point at the game.")]),
 }
 RESIDUAL_CAUSES = ("gpu_spike", "game_stall")
+# game_stall's first advice where the game took in memory at enough of its stalls (attribute._memory)
+STALL_MEMORY_ADVICE = ("As a game does when it loads or sets up data, where no other measured cause explained the "
+                       "stall. Lower texture quality and view distance, which load less at once, and update the game: "
+                       "patches often fix loading stalls.")
+STALL_PAUSE_ADVICE = "A lock, a sync or a server. Update the game; check its forums."
+
+
+def _stall_memory(entry: dict) -> tuple[int, int, float, int] | None:
+    """(stalls, of how many judged, the quiet stretches' share, how many were left out) where attribution found the game
+    taking in memory at its stalls more often than in quiet time (attribute._memory_test), else None."""
+    mem = _dict(entry.get("memory"))
+    a, n, b, left = _num(mem.get("a")), _num(mem.get("n")), _fin(mem.get("b")), _num(mem.get("left_out"))
+    if mem.get("label") != "supports" or not a or not n or b is None:
+        return None
+    return round(a), round(n), b, max(0, round(left or 0))
+
+
+def _share_text(b: float) -> str:
+    """A quiet-time share in words: never a ratio to a share the lift test floors, which "50 times as often" read as."""
+    return "none" if b <= 0 else ("under 1%" if b < 0.005 else f"{100 * b:.0f}%")
 
 
 def _stutter_cause(cap: Capture, ctx: dict, cause: str) -> Any:
@@ -3434,16 +3454,23 @@ def _stutter_cause(cap: Capture, ctx: dict, cause: str) -> Any:
         _cpu_side_item(c, ids)
     for ev in e.judged:
         if ev.id in ids and isinstance(ev.detail.get("why"), list) and len(ev.detail["why"]) > 1:
-            c.neutral(family, f"for example at {ev.t_start:.1f} s: {_text(ev.detail['why'][1], 320)}")
+            c.neutral(family, f"for example at {ev.t_start:.1f} s: {_text(ev.detail['why'][1], 400)}")
             break
+    took = _stall_memory(entry)
+    if took:          # "Nothing on this PC moved" would deny the game's own memory, which did
+        others = len(ids) - took[0]          # the rest keep what the old first advice said of every one
+        advice = ([(f"The game was taking in memory at {took[0]} of them", STALL_MEMORY_ADVICE)]
+                  + ([(f"At the other {others} it paused on its own", STALL_PAUSE_ADVICE)] if others > 0 else [])
+                  + advice[1:])
     fixes = [_disk_advice(e, _event_spans(e, ids), f"at those {what}") if t == DISK_ADVICE else _advice(t, d)
              for t, d in advice]
     share = _fin(entry.get("share")) or 0.0
     if half and title.startswith("Stutters"):     # no stutter was measured: the moments are the user's own
         title = "Lag you marked" + title[len("Stutters"):]
+    tail = f"; at {took[0]} of them it was taking in memory, {attribute.MEMORY_TAIL}" if took else ""
     return c.conclude(f"{title} ({len(ids)} of {n:.0f})",
                       _sentence(f"{len(ids)} of {n:.0f} {what} were best explained by {phrase} "
-                                f"({100 * share:.0f}%)"), fixes, ids)
+                                f"({100 * share:.0f}%){tail}"), fixes, ids)
 
 
 def _cpu_side_item(c: _Case, ids: list[int]) -> None:
@@ -3484,6 +3511,12 @@ def _residual_items(c: _Case, entry: dict, ids: list[int], phrase: str, what: st
             c.lack(fam, W_STEADY, f"{labels.cause_text(other)} could not be judged ({why}), so it was not ruled out"
                    if attribute.few_quiet(why) else
                    f"{labels.cause_text(other)} was not measured, so it was not ruled out")
+    took = _stall_memory(entry)
+    if took:          # what the game was doing, not evidence against another cause: its family's weight is unchanged
+        left = f"; {took[3]} too long to judge against the quiet time were left out" if took[3] else ""
+        c.neutral("frame_timing", f"in {took[0]} of {took[1]} of them the game took in memory faster than usual, "
+                                  f"against {_share_text(took[2])} of the quiet stretches as long, "
+                                  f"{attribute.MEMORY_TAIL}{left}")
     if c.cause == "game_stall" and ids:
         thread = e.sys_rows(S.GAME_TOP_THREAD_PCT)
         levels = []
