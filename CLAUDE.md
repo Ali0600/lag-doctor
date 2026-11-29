@@ -125,7 +125,7 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   merge it, pick again on the merged tree and run only what the new pick holds that the running one does not (PR #70's
   second pick, after #69 landed, was the same 686). A picked set runs about 3.7 s a mutation here (PR #53's 1,098 took 67 minutes), and one heavy in the window's own
   tests about 8 s (each run of `tests/test_app_page.py` opens the real window: PR #62's 308 took about 40 minutes,
-  PR #64's 466, 71 of them on the window, about 68, PR #66's 511, 83 on the window, 69, PR #70's 686, 87 on the window, about 100, PR #78's 1,109, 95 on the window and 396 on `rules.py`, about 120, and PR #80's 1,179, 4 on the window and 502 on `rules.py`, 58). Every mutation on
+  PR #64's 466, 71 of them on the window, about 68, PR #66's 511, 83 on the window, 69, PR #70's 686, 87 on the window, about 100, PR #78's 1,109, 95 on the window and 396 on `rules.py`, about 120, PR #80's 1,179, 4 on the window and 502 on `rules.py`, 58, PR #81's 899, 514 on `rules.py`, 38, PR #82's 545, 39, and PR #83's 963, 4 on the window, 63). Every mutation on
   `lagdoctor/analysis/rules.py` (456 after PR #52) takes up to an hour here (PR #50's 494 picked mutations took about
   70 minutes, PR #51's 744 about 36 and PR #52's 643 about 38 on a quiet PC): start it in the background as soon as the code is settled, and
   review meanwhile with agents that run no tests (no second pytest meanwhile, so write the next change's tests without

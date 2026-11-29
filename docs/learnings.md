@@ -1543,3 +1543,14 @@ its path, the fix follows that monitor to the name it has now (for the change an
 without one is applied from the last recording only.
 **Takeaway**: store what a thing is (a stable id), not where the system put it (a slot, an index), and resolve the
 slot when you act.
+
+### A burst's chance of meeting a moment grows with the moment's length
+When you test whether a signal moves at the lag moments more often than chance, the chance is how often a window as
+long as the moment catches a move in quiet time, not how often one second does: a longer window holds more seconds,
+each a chance to meet a burst. With a bursty signal that difference decides the verdict.
+**Why it came up**: naming what the game's memory did at the stalls that read "the game waited on itself" (PR #81).
+Its page faults burst in about 15 % of quiet seconds, so a review's simulation passed pure coincidence in 12 of 15
+tries once 25 s stalls had their chance taken at the longest length the short quiet stretches reached. Stalls too long
+for the quiet time to judge are now left out, never judged shorter.
+**Takeaway**: compare an event's hit rate with quiet windows of the event's own length, and when quiet time cannot
+supply that length, say "can't tell" instead of borrowing a shorter one.
