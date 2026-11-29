@@ -8,13 +8,13 @@ but a GitHub-hosted runner (scripts/stage2/guard.py) before its first change: ne
 check its verdicts on hand-written inputs (tests/test_msi.py).
 
 What the install must hold comes from the inputs, never from the MSI: the runtime ZIP's entries, the files git tracks
-under lagdoctor/ with one .pyc each, PresentMon with Intel's licence, bin/lagdoctor.cmd and lag-doctor's licence
-(msi_build.expected_files). Every check runs and reports on its own. Exit status: 0 only if all passed, 1 if any
+under lagdoctor/ with one .pyc each, PresentMon with Intel's licence, bin/lagdoctor.cmd, lag-doctor's licence and
+its build stamp (msi_build.expected_files). Every check runs and reports on its own. Exit status: 0 only if all passed, 1 if any
 failed, 2 if they could not start (not a runner, an input missing, the product or its folder already there).
 
 - install: `msiexec /i MSI /qn` exits 0 (its verbose log goes to LOG_DIR).
 - files: the install folder holds exactly the expected files, the runtime's and lag-doctor's byte for byte as their
-  sources, PresentMon passing lag-doctor's own check.
+  sources, the build stamp naming this run's commit (GITHUB_SHA), PresentMon passing lag-doctor's own check.
 - registered: Windows Installer has the product, every component where the folder is expected, one product under the
   upgrade code, and an Apps entry naming lag-doctor, its version and publisher; the registry keys an install adds
   (its Uninstall entry and its Installer Products, Features and UpgradeCodes keys) appeared, and nothing else there.
@@ -27,7 +27,7 @@ failed, 2 if they could not start (not a runner, an input missing, the product o
   shows an icon whose bytes are lagdoctor/app/lag-doctor.ico's.
 - command: in a fresh shell (the environment a new sign-in gets, built from the registry rather than this job's),
   `where lagdoctor` finds bin\lagdoctor.cmd alone and `where python` nothing installed; `lagdoctor --version` from cmd
-  and from Windows PowerShell names the MSI's version; `--help` starts; `lagdoctor setup` uses the PresentMon under
+  and from Windows PowerShell names the MSI's version and this run's commit, read from the install's own stamp; `--help` starts; `lagdoctor setup` uses the PresentMon under
   Program Files although a verified per-user copy is there too; `analyze` writes its report.
 - imports: every lagdoctor module imports in the installed runtime from the install folder, sys.path holds nothing
   else, and each shipped .pyc was compiled from the .py beside it.
@@ -1110,8 +1110,18 @@ def expected_install(runtime_zip: Path) -> tuple[set[str], list[str], list[str],
     return mb.expected_files(runtime_names, package, tag), runtime_names, package, z
 
 
+def run_commit() -> str:
+    """The commit this run built (GitHub's GITHUB_SHA): what the install's build stamp and `--version` must name."""
+    commit = os.environ.get("GITHUB_SHA", "")
+    try:
+        mb.stamp_bytes(commit)
+    except mb.CannotStart as exc:               # msi_build's own: this check cannot start either (exit 2)
+        raise CannotStart(f"GITHUB_SHA: {exc}") from None
+    return commit
+
+
 def check_files(install: Path, expected: set[str], runtime_names: list[str], package: list[str],
-                z: zipfile.ZipFile) -> Check:
+                z: zipfile.ZipFile, commit: str) -> Check:
     from lagdoctor import setup
     if not install.is_dir():
         return Check("files", False, f"{install} does not exist")
@@ -1122,7 +1132,8 @@ def check_files(install: Path, expected: set[str], runtime_names: list[str], pac
     sources = {**{n: hashlib.sha256(z.read(n)).hexdigest() for n in runtime_names},
                **{p: mb.sha256_file(ROOT / PurePosixPath(p)) for p in package},
                mb.SHIM: mb.sha256_file(mb.SHIM_SOURCE), mb.OWN_LICENSE: mb.sha256_file(mb.OWN_LICENSE_SOURCE),
-               mb.INTEL_LICENSE: mb.INTEL_LICENSE_SHA256}
+               mb.INTEL_LICENSE: mb.INTEL_LICENSE_SHA256,
+               mb.BUILD_STAMP: hashlib.sha256(mb.stamp_bytes(commit)).hexdigest()}
     differ = sorted(f for f, digest in sources.items()
                     if (install / PurePosixPath(f)).is_file() and mb.sha256_file(install / PurePosixPath(f)) != digest)
     if differ:
@@ -1172,7 +1183,7 @@ def check_registered(info: dict, install: Path, before: dict, version: str) -> C
 
 
 def check_command(env: dict[str, str], install: Path, work: Path, home: Path, version: str,
-                  presentmon: Path) -> list[Check]:
+                  presentmon: Path, commit: str) -> list[Check]:
     """The installed command, found through PATH by a fresh shell."""
     from lagdoctor import setup
     env = {**env, "LAGDOCTOR_HOME": str(home)}
@@ -1184,10 +1195,11 @@ def check_command(env: dict[str, str], install: Path, work: Path, home: Path, ve
     _, out = run([system_tool("System32", "where.exe"), "python"], work, env)
     hidden = judge_python_hidden(out, install)
     checks.append(Check("python hidden", hidden is None, hidden or "`where python` finds nothing installed"))
+    # The installed code reads its own build stamp: --version names this run's commit.
     code, out = run(cmd + ["lagdoctor --version"], work, env)
-    checks.append(wc.judge_version(code, out, version))
+    checks.append(wc.judge_version(code, out, version, commit))
     code, out = run(ps + ["lagdoctor --version; exit $LASTEXITCODE"], work, env)
-    ps_version = wc.judge_version(code, out, version)
+    ps_version = wc.judge_version(code, out, version, commit)
     checks.append(Check("version (PowerShell)", ps_version.ok, ps_version.detail))
     code, out = run(cmd + ["lagdoctor --help"], work, env)
     checks.append(wc.judge_help(code, out))
@@ -1298,6 +1310,7 @@ def run_checks(msi: Path, runtime_zip: Path, presentmon: Path, logs: Path) -> li
     start_budget()
     from stage2 import guard
     guard.require_throwaway_runner()                    # before anything is changed
+    commit = run_commit()
     install = install_folder()
     entry = str(install / "bin") + "\\"
     info = read_msi(msi)
@@ -1328,7 +1341,7 @@ def run_checks(msi: Path, runtime_zip: Path, presentmon: Path, logs: Path) -> li
         work, home = tmp / "work", tmp / "home"
         work.mkdir()
         home.mkdir()
-        checks += guarded("files", check_files, install, expected, runtime_names, package, z)
+        checks += guarded("files", check_files, install, expected, runtime_names, package, z, commit)
         checks += guarded("registered", check_registered, info, install, keys_before, info["version"])
         checks += guarded("path", judge_path_added, path_before, read_path(), entry)
         checks += guarded("registry", lambda: judge_registry(info["registry"], read_registry_values(info["registry"])))
@@ -1338,7 +1351,7 @@ def run_checks(msi: Path, runtime_zip: Path, presentmon: Path, logs: Path) -> li
         checks += guarded("trace-lock", lambda: judge_trace_lock(recording_seen.get("client")))
         checks += guarded("token", lambda: judge_token(recording_seen.get("token")))
         checks += guarded("command", lambda: check_command(fresh_environment(), install, work, home,
-                                                           info["version"], presentmon))
+                                                           info["version"], presentmon, commit))
         checks += guarded("imports", check_imports, install, package, work)
         checks += guarded("untouched", lambda: judge_untouched(installed, manifest(install)))
     finally:

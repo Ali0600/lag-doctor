@@ -75,7 +75,49 @@ def test_the_expected_install_is_the_inputs_plus_one_pyc_per_module_and_the_fixe
     assert got == {"python.exe", "python313._pth", "lagdoctor/__init__.py", "lagdoctor/x.py",
                    "lagdoctor/__pycache__/__init__.cpython-313.pyc", "lagdoctor/__pycache__/x.cpython-313.pyc",
                    "PresentMon/PresentMon-2.6.0-x64.exe", "PresentMon/LICENSE.txt", "bin/lagdoctor.cmd",
-                   "LICENSE-lag-doctor.txt"}
+                   "LICENSE-lag-doctor.txt", "lag-doctor-build.json"}
+
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_the_build_stamp_is_where_and_what_lagdoctor_reads():
+    from lagdoctor import build
+    assert mb.BUILD_STAMP == build.STAMP_NAME                       # at the install's root, beside lagdoctor
+    assert build.stamp_commit(mb.stamp_bytes(COMMIT).decode("ascii")) == COMMIT
+    for bad in (COMMIT.upper(), COMMIT[:39], COMMIT + "0", "", None, 5, "0123456789abcdef0123456789abcdef0123456g"):
+        with pytest.raises(mb.CannotStart):
+            mb.stamp_bytes(bad)
+
+
+def test_ci_stamps_the_msi_with_the_commit_it_built():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    start = ci.index("uv run --no-sync python scripts/msi_build.py")           # the build's own command
+    step = ci[start:ci.index("exit $LASTEXITCODE", start)]
+    assert step.count('--commit "$env:GITHUB_SHA"') == 1, step
+
+
+def test_a_build_without_a_commit_of_that_shape_cannot_start(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mb, "runtime_zip", lambda path: pytest.fail("the build went on to fetch the runtime"))
+    wheel = _zip(tmp_path / "w.whl", WHEEL)
+    tool = tmp_path / "tool.exe"
+    tool.write_bytes(b"MZ")
+    code = mb.main(["--wheel", str(wheel), "--runtime-zip", str(tmp_path / "r.zip"), "--presentmon", str(tool),
+                    "--wix", str(tool), "--out", str(tmp_path / "out"), "--commit", "HEAD"])
+    assert code == 2 and "--commit 'HEAD'" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_install_check_takes_its_commit_from_the_run(monkeypatch):
+    monkeypatch.setenv("GITHUB_SHA", COMMIT)
+    assert mc.run_commit() == COMMIT
+    for bad in ("", COMMIT.upper(), COMMIT[:12]):
+        monkeypatch.setenv("GITHUB_SHA", bad)
+        with pytest.raises(mc.CannotStart, match="GITHUB_SHA"):       # the check's own: exit 2, said as such
+            mc.run_commit()
+    monkeypatch.delenv("GITHUB_SHA")
+    with pytest.raises(mc.CannotStart):
+        mc.run_commit()
 
 
 def test_compare_finds_missing_and_extra_files_ignoring_case():
@@ -741,10 +783,14 @@ WHEEL = {"lagdoctor/__init__.py": b'__version__ = "0.1.0"\n', "lagdoctor/fixes/_
 def test_the_payload_is_laid_out_as_the_install_folder_and_checked(presentmon_exe, tmp_path, monkeypatch):
     _fake_compileall(monkeypatch)
     payload = tmp_path / "payload"
-    got = mb.stage(payload, _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r.zip", RUNTIME), presentmon_exe)
+    got = mb.stage(payload, _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r.zip", RUNTIME), presentmon_exe,
+                   COMMIT)
     package = [n for n in WHEEL if n.startswith("lagdoctor/")]
     assert set(mb.tree_files(payload)) == mb.expected_files(RUNTIME, package, TAG)
-    assert got["runtime_files"] == 3 and got["package_files"] == 3
+    assert got["runtime_files"] == 3 and got["package_files"] == 3 and got["commit"] == COMMIT
+    from lagdoctor import build
+    # The stamp the build lays out is the one lag-doctor's own reader finds, beside its package.
+    assert build.identity(payload) == {"kind": "installer", "commit": COMMIT}
     assert (payload / "bin" / "lagdoctor.cmd").read_bytes() == mb.SHIM_SOURCE.read_bytes()
     assert (payload / "PresentMon" / "LICENSE.txt").read_bytes() == mb.INTEL_LICENSE_SOURCE.read_bytes()
     assert (payload / "PresentMon" / setup.EXE_NAME).read_bytes() == presentmon_exe.read_bytes()
@@ -756,10 +802,11 @@ def test_a_payload_part_that_fails_its_check_stops_the_build(presentmon_exe, tmp
     runtime = _zip(tmp_path / "r.zip", RUNTIME)
     with pytest.raises(mb.BuildError, match="unsafe name"):
         mb.stage(tmp_path / "p1", _zip(tmp_path / "bad.whl", {**WHEEL, "lagdoctor/../x.py": b""}), runtime,
-                 presentmon_exe)
+                 presentmon_exe, COMMIT)
     with pytest.raises(mb.BuildError, match="not plain file names"):
         mb.stage(tmp_path / "p2", _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r2.zip",
-                                                                         {**RUNTIME, "Lib/os.py": b""}), presentmon_exe)
+                                                                         {**RUNTIME, "Lib/os.py": b""}), presentmon_exe,
+                 COMMIT)
     decoy = tmp_path / "decoy" / setup.EXE_NAME
     decoy.parent.mkdir()
     data = bytearray(presentmon_exe.read_bytes())
@@ -767,17 +814,21 @@ def test_a_payload_part_that_fails_its_check_stops_the_build(presentmon_exe, tmp
     decoy.write_bytes(bytes(data))
     assert decoy.read_bytes() != presentmon_exe.read_bytes()
     with pytest.raises(setup.VerifyError):
-        mb.stage(tmp_path / "p3", _zip(tmp_path / "w.whl", WHEEL), runtime, decoy)
+        mb.stage(tmp_path / "p3", _zip(tmp_path / "w.whl", WHEEL), runtime, decoy, COMMIT)
     monkeypatch.setattr(mb, "INTEL_LICENSE_SHA256", "0" * 64)               # its pin moved, or git rewrote it
     with pytest.raises(mb.BuildError, match="Intel's licence"):
-        mb.stage(tmp_path / "p4", _zip(tmp_path / "w.whl", WHEEL), runtime, presentmon_exe)
+        mb.stage(tmp_path / "p4", _zip(tmp_path / "w.whl", WHEEL), runtime, presentmon_exe, COMMIT)
+    with pytest.raises(mb.CannotStart, match="commit"):                 # before anything is laid out
+        mb.stage(tmp_path / "p5", _zip(tmp_path / "w.whl", WHEEL), runtime, presentmon_exe, COMMIT[:12])
+    assert not (tmp_path / "p5").exists()
 
 
 def test_bytecode_the_runtime_would_not_use_stops_the_build(presentmon_exe, tmp_path, monkeypatch):
     _fake_compileall(monkeypatch)
     monkeypatch.setattr(mb, "runtime_facts", lambda python: {"tag": TAG, "magic": "a70d0d0a", "version": "3.12.0"})
     with pytest.raises(mb.BuildError, match="bytecode for lagdoctor/__init__.py: magic"):
-        mb.stage(tmp_path / "p", _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r.zip", RUNTIME), presentmon_exe)
+        mb.stage(tmp_path / "p", _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r.zip", RUNTIME), presentmon_exe,
+                 COMMIT)
 
 
 def _installed(tmp_path: Path, presentmon: Path) -> tuple[Path, set, list, list]:
@@ -800,6 +851,7 @@ def _installed(tmp_path: Path, presentmon: Path) -> tuple[Path, set, list, list]
                      (mb.SHIM_SOURCE, mb.SHIM), (mb.OWN_LICENSE_SOURCE, mb.OWN_LICENSE)):
         (install / PurePosixPath(rel)).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, install / PurePosixPath(rel))
+    (install / mb.BUILD_STAMP).write_bytes(mb.stamp_bytes(COMMIT))
     return install, mb.expected_files(runtime, package, TAG), runtime, package
 
 
@@ -808,20 +860,20 @@ def test_the_file_check_passes_only_an_install_that_is_exactly_its_sources(prese
     zpath = _zip(tmp_path / "r.zip", RUNTIME)
     install, expected, runtime, package = _installed(tmp_path, presentmon_exe)
     with zipfile.ZipFile(zpath) as z:
-        check = mc.check_files(install, expected, runtime, package, z)
+        check = mc.check_files(install, expected, runtime, package, z, COMMIT)
         assert check.ok, check.detail
 
         (install / "lagdoctor" / "clock.py").unlink()                        # an MSI missing a file
-        check = mc.check_files(install, expected, runtime, package, z)
+        check = mc.check_files(install, expected, runtime, package, z, COMMIT)
         assert not check.ok and "missing 1: lagdoctor/clock.py" in check.detail
         (install / "lagdoctor" / "clock.py").write_bytes(b"# not the checkout's\n")
-        check = mc.check_files(install, expected, runtime, package, z)
+        check = mc.check_files(install, expected, runtime, package, z, COMMIT)
         assert not check.ok and "lagdoctor/clock.py" in check.detail and "byte for byte" in check.detail
 
         import shutil
         shutil.copyfile(ROOT / "lagdoctor" / "clock.py", install / "lagdoctor" / "clock.py")
         (install / "lagdoctor" / "stray.py").write_bytes(b"")                 # something the inputs do not hold
-        check = mc.check_files(install, expected, runtime, package, z)
+        check = mc.check_files(install, expected, runtime, package, z, COMMIT)
         assert not check.ok and "not expected 1: lagdoctor/stray.py" in check.detail
         (install / "lagdoctor" / "stray.py").unlink()
 
@@ -830,9 +882,16 @@ def test_the_file_check_passes_only_an_install_that_is_exactly_its_sources(prese
         data[500_000] ^= 0xFF                                                # PresentMon no longer the pinned one
         pm.write_bytes(bytes(data))
         assert pm.read_bytes() != presentmon_exe.read_bytes()
-        check = mc.check_files(install, expected, runtime, package, z)
+        check = mc.check_files(install, expected, runtime, package, z, COMMIT)
         assert not check.ok and "PresentMon:" in check.detail
-        assert not mc.check_files(tmp_path / "nowhere", expected, runtime, package, z).ok
+        assert not mc.check_files(tmp_path / "nowhere", expected, runtime, package, z, COMMIT).ok
+
+        # A stamp naming another build than this run's.
+        pm.write_bytes(presentmon_exe.read_bytes())
+        assert mc.check_files(install, expected, runtime, package, z, COMMIT).ok
+        other = COMMIT[::-1]
+        check = mc.check_files(install, expected, runtime, package, z, other)
+        assert not check.ok and mb.BUILD_STAMP in check.detail and "byte for byte" in check.detail
 
 
 def test_a_payload_unlike_its_inputs_stops_the_build(presentmon_exe, tmp_path, monkeypatch):
@@ -840,7 +899,8 @@ def test_a_payload_unlike_its_inputs_stops_the_build(presentmon_exe, tmp_path, m
     real = mb.expected_files
     monkeypatch.setattr(mb, "expected_files", lambda *a: real(*a) | {"lagdoctor/expected.py"})
     with pytest.raises(mb.BuildError, match=r"not what the inputs say: missing \['lagdoctor/expected.py'\]"):
-        mb.stage(tmp_path / "p", _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r.zip", RUNTIME), presentmon_exe)
+        mb.stage(tmp_path / "p", _zip(tmp_path / "w.whl", WHEEL), _zip(tmp_path / "r.zip", RUNTIME), presentmon_exe,
+                 COMMIT)
 
 
 def _service_tables(**over) -> dict[str, list[dict]]:

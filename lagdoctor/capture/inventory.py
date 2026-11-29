@@ -26,6 +26,8 @@ from ctypes import wintypes
 from datetime import date
 from typing import Any, Callable, Iterable
 
+from lagdoctor import __version__
+from lagdoctor import build as own_build
 from lagdoctor.capture import gamefiles
 from lagdoctor.fixes.base import is_absent
 from lagdoctor.fixes.registry import RegistryBackend
@@ -513,6 +515,8 @@ def collect(target: dict | None = None, process_names: Iterable[str] | None = No
             "ram_gb": _section(errors, "ram_gb", _ram_gb),
             "laptop": _section(errors, "laptop", power.battery_present),
             "bios": _section(errors, "bios", lambda: _bios(reg)),
+            # Which build of lag-doctor made the recording: the version stays one number between builds.
+            "lagdoctor": _section(errors, "lagdoctor", lambda: {"version": __version__, **own_build.identity()}),
         }
         adapters = _section(errors, "adapters", dxgi.list_adapters)
         inv["adapters"] = [a for a in adapters if not a["software"]] if adapters is not None else None

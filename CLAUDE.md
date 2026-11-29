@@ -317,7 +317,10 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   machine-wide trace lock: held while the service recorded, owned by the service's SID, refused to the account to
   take, and free once the recording ended. The
   install's `PresentMon\` folder is where `setup.BUNDLED` looks (a test pins the two together), and `bin\` holds only
-  `lagdoctor.cmd`, since the folder on PATH must not offer the runtime's `python.exe`. Python must never write into
+  `lagdoctor.cmd`, since the folder on PATH must not offer the runtime's `python.exe`. The install's root also holds
+  `lag-doctor-build.json`, the commit CI built (`msi_build.py --commit`, `lagdoctor/build.py` reads it, DESIGN
+  "lag-doctor's own build"): it sits outside `lagdoctor\`, so the wheel and the files check stay as they were, and
+  `msi_check.py` takes the commit it expects from the run's own `GITHUB_SHA`. Python must never write into
   the install: the build ships unchecked-hash `.pyc` files the shipped runtime compiles, and the check's `untouched`
   and `gone` verdicts fail on anything an administrator's run wrote there (a build without them did exactly that).
   The Start-menu shortcut's AppUserModel ID in the `.wxs` equals `lagdoctor.app.APP_ID` (`tests/test_msi.py` holds

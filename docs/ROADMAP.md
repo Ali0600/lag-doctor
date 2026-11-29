@@ -17,30 +17,14 @@ Items are ranked by how often players ask and what the work costs. How to use th
 
 ## Done
 
+- [x] **What changed since it ran well**: each GPU's driver, the Windows update, the BIOS, four settings and
+  lag-doctor's own build in every recording, lined up in Compare and in Results (PRs #84 and #85).
+  Proving the offline check (PR #80) on a real recording still needs a new release installed.
 - [x] **Explain "the game waited on itself" stalls** from the game's own page faults and memory growth (PR #81).
 - [x] **Findings claim the moments they name**: the throttle, VRAM and RAM findings list their moments (PR #82).
 - [x] **A moment says what the whole-recording check of its cause found**, when no finding claims it (PR #83).
 
 ## Next, ranked
-
-- [ ] **What changed since it ran well.** Each recording keeps a small ledger:
-  - every GPU's driver version and date, for every vendor;
-  - the Windows build with its update revision (UBR) and DisplayVersion;
-  - the BIOS version;
-  - the HAGS, memory integrity, Game Mode and VRR flags already read;
-  - the game's exe size and date;
-  - lag-doctor's own build id, stamped at build time.
-
-  Compare shows these as condition rows and marks what differs ("GPU driver 581.80 -> 581.94"). Results puts the
-  change beside the measured difference and never blames an update outright.
-  - *Why:* "it started after an update" is one of the most common reports. A 2025 Windows update halved frame rates
-    in some games until an NVIDIA hotfix. Today the inventory keeps only the OS build number, and the driver version
-    sits only in NVML's status string. Every build so far says version 0.1.0.
-  - *Effort:* S to M. All reads are read-only (HKLM, SetupAPI, SMBIOS type 0, never type 1 serials).
-  - *Needs the owner:* proving the offline check on a real recording needs a new release installed.
-  - *Progress:* PR #84 records each GPU's driver, the Windows build with its update, the BIOS and the four settings.
-    It shows them in Compare, in Results ("since the last recording of this game") and in the report's This PC table.
-    lag-doctor's own build id is still to do.
 
 - [ ] **Stutter on a schedule.** Check each recording's stutter times for a rhythm ("every 1.00 s, give or take
   0.02"), then test which program's CPU or DPC bursts lock to that rhythm.

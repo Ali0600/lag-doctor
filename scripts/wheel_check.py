@@ -141,10 +141,13 @@ def judge_help(code: int | None, out: str) -> Check:
     return Check("help", True, first[:120])
 
 
-def judge_version(code: int | None, out: str, version: str) -> Check:
+def judge_version(code: int | None, out: str, version: str, commit: str | None = None) -> Check:
+    """`lagdoctor --version` names the version and, from an install, the commit it was built from
+    ("lag-doctor 0.1.0 (built from commit 979ed5b8a1c2)"); a wheel, which holds no stamp, names no build at all."""
     said = out.strip()
-    if code != 0 or said.split()[-1:] != [version]:
-        return Check("version", False, f"exit code {code}, said {said[:120]!r}; the wheel is version {version}")
+    want = f"lag-doctor {version}" + (f" (built from commit {commit[:12]})" if commit else "")
+    if code != 0 or said != want:
+        return Check("version", False, f"exit code {code}, said {said[:120]!r}; expected {want!r}")
     return Check("version", True, said)
 
 

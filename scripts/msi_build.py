@@ -2,7 +2,7 @@ r"""Build lag-doctor's per-machine MSI with WiX v7 (docs/INSTALLER-PLAN.md, Stag
 
 Usage:
   uv run python scripts/msi_build.py --wheel WHEEL --runtime-zip ZIP --presentmon EXE --wix WIX --out OUT_DIR
-                                     [--accept-eula EULA_ID]
+                                     --commit SHA [--accept-eula EULA_ID]
 
 CI's msi job runs this, then scripts/msi_check.py installs, runs and uninstalls the result. It never installs
 anything itself, so it runs anywhere.
@@ -19,7 +19,9 @@ anything itself, so it runs anywhere.
      the copy, and Intel's licence text beside it (installer/PresentMon-LICENSE.txt, pinned here by SHA-256);
    - bin\lagdoctor.cmd, the one thing in the folder that goes on PATH (python.exe must not: it would stand in for
      the user's own `python`);
-   - lag-doctor's licence as LICENSE-lag-doctor.txt (the runtime's own LICENSE.txt is Python's).
+   - lag-doctor's licence as LICENSE-lag-doctor.txt (the runtime's own LICENSE.txt is Python's);
+   - lag-doctor-build.json, the commit this build is of (--commit, CI's GITHUB_SHA), which lagdoctor/build.py reads:
+     the version stays one number between builds. It sits beside lagdoctor\, so the package stays the wheel's.
    The finished payload must hold exactly expected_files(), no more and no less.
 2. `wix build` of installer/lag-doctor.wxs with the payload bound and the wheel's version.
 3. The MSI read back: its product name, version and upgrade code, and that its File table puts exactly the payload's
@@ -65,6 +67,8 @@ SHIM = "bin/lagdoctor.cmd"
 PRESENTMON_DIR = "PresentMon"
 INTEL_LICENSE = f"{PRESENTMON_DIR}/LICENSE.txt"
 OWN_LICENSE = "LICENSE-lag-doctor.txt"
+BUILD_STAMP = "lag-doctor-build.json"        # lagdoctor.build.STAMP_NAME (a test holds the two equal)
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 PYC_UNCHECKED_HASH = 0b01                    # PEP 552 flags: hash-based, source never checked
 WIX_TIMEOUT_S = 600
 RETRY_WAITS_S = (0, 20, 60)
@@ -87,6 +91,13 @@ def msi_version(version: str) -> str:
     if not m or int(m[1]) > 255 or int(m[2]) > 255 or int(m[3]) > 65535:
         raise BuildError(f"the version {version!r} is not X.Y.Z within 255.255.65535, which an MSI needs")
     return version
+
+
+def stamp_bytes(commit: str) -> bytes:
+    """The build stamp's bytes for `commit` (40 lower-case hex digits), which lagdoctor/build.py reads back."""
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+        raise CannotStart(f"--commit {commit!r} is not a commit's 40 lower-case hex digits")
+    return (json.dumps({"commit": commit}) + "\n").encode("ascii")
 
 
 def plain_name(name: str) -> bool:
@@ -116,11 +127,13 @@ def pyc_path(py: str, cache_tag: str) -> str:
 
 def expected_files(runtime_names: Iterable[str], package: Iterable[str], cache_tag: str) -> set[str]:
     """Every file the install folder must hold, from the inputs alone: the runtime ZIP's entries, the package's files
-    and one .pyc per .py, PresentMon with Intel's licence, the PATH shim and lag-doctor's licence."""
+    and one .pyc per .py, PresentMon with Intel's licence, the PATH shim, lag-doctor's licence and its build stamp."""
     from lagdoctor import setup
     package = list(package)
-    return ({*runtime_names, *package, *(pyc_path(p, cache_tag) for p in package if p.endswith(".py")),
+    files = ({*runtime_names, *package, *(pyc_path(p, cache_tag) for p in package if p.endswith(".py")),
              f"{PRESENTMON_DIR}/{setup.EXE_NAME}", INTEL_LICENSE, SHIM, OWN_LICENSE})
+    files.add(BUILD_STAMP)
+    return files
 
 
 def compare(found: Iterable[str], expected: Iterable[str]) -> tuple[list[str], list[str]]:
@@ -260,9 +273,10 @@ def compile_bytecode(python: Path, payload: Path, package: list[str], facts: dic
             raise BuildError(f"the bytecode for {py}: {problem}")
 
 
-def stage(payload: Path, wheel: Path, zip_path: Path, presentmon: Path) -> dict:
+def stage(payload: Path, wheel: Path, zip_path: Path, presentmon: Path, commit: str) -> dict:
     """Lay the payload out in the new folder `payload`, checking each part; what went in."""
     from lagdoctor import setup
+    stamp = stamp_bytes(commit)
     payload.mkdir(parents=False)
     with zipfile.ZipFile(zip_path) as z:
         runtime_names = z.namelist()
@@ -294,10 +308,12 @@ def stage(payload: Path, wheel: Path, zip_path: Path, presentmon: Path) -> dict:
     (payload / "bin").mkdir()
     shutil.copyfile(SHIM_SOURCE, payload / PurePosixPath(SHIM))
     shutil.copyfile(OWN_LICENSE_SOURCE, payload / OWN_LICENSE)
+    with open(payload / BUILD_STAMP, "xb") as f:
+        f.write(stamp)
     missing, extra = compare(tree_files(payload), expected_files(runtime_names, package, facts["tag"]))
     if missing or extra:
         raise BuildError(f"the payload is not what the inputs say: missing {missing[:8]}, extra {extra[:8]}")
-    return {"runtime": facts, "runtime_files": len(runtime_names), "package_files": len(package)}
+    return {"runtime": facts, "runtime_files": len(runtime_names), "package_files": len(package), "commit": commit}
 
 
 def wheel_version(wheel: Path) -> str:
@@ -376,12 +392,13 @@ def build(args: argparse.Namespace) -> dict:
     for name, path in (("--wheel", args.wheel), ("--presentmon", args.presentmon), ("--wix", args.wix)):
         if not Path(path).is_file():
             raise CannotStart(f"{name} {path} is not a file")
+    stamp_bytes(args.commit)                    # a commit of another shape cannot start the build
     version = msi_version(wheel_version(Path(args.wheel)))
     zip_path = runtime_zip(Path(args.runtime_zip).resolve())
     work = Path(tempfile.mkdtemp(prefix="msi-build-")).resolve()
     try:
         payload = work / "payload"
-        staged = stage(payload, Path(args.wheel), zip_path, Path(args.presentmon))
+        staged = stage(payload, Path(args.wheel), zip_path, Path(args.presentmon), args.commit)
         out.mkdir(parents=True, exist_ok=True)
         msi = out / f"{PRODUCT}-{version}-x64.msi"
         argv = wix_command(str(Path(args.wix).resolve()), version, payload, msi, args.accept_eula)
@@ -411,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--presentmon", required=True, help="a PresentMon 2.6.0 exe that passes lag-doctor's check")
     ap.add_argument("--wix", required=True, help="wix.exe (WiX v7)")
     ap.add_argument("--out", required=True, help="an empty or new folder for the MSI and payload.json")
+    ap.add_argument("--commit", required=True, help="the commit this build is of (CI's GITHUB_SHA), for the stamp")
     ap.add_argument("--accept-eula", metavar="EULA_ID", help="accept WiX's EULA for this build (its id, e.g. wix7)")
     args = ap.parse_args(argv)
     try:

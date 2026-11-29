@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from lagdoctor import __version__, paths
+from lagdoctor import __version__, build, paths
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CAPTURE_NAME = "capture.ldcap.json.gz"
@@ -89,10 +89,20 @@ _kernel32.SetConsoleCtrlHandler.restype = wintypes.BOOL
 
 # ----------------------------------------------------------------- parser --
 
+def version_text() -> str:
+    """"lag-doctor 0.1.0 (built from commit 979ed5b8a1c2)": the version, then the build it is when one is known
+    (lagdoctor/build.py); a wheel names none."""
+    me = build.identity()
+    said = build.describe(me["kind"], me["commit"])
+    if said is None and me["kind"] == "installer":
+        said = "its build stamp could not be read"
+    return f"lag-doctor {__version__}" + (f" ({said})" if said else "")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="lagdoctor", description="Find out why a PC game lags, and fix what can be "
                                 "fixed safely. It watches from outside the game and never touches it.")
-    p.add_argument("--version", action="version", version=f"lag-doctor {__version__}")
+    p.add_argument("--version", action="version", version=version_text())
     sub = p.add_subparsers(dest="cmd", metavar="COMMAND")
 
     w = sub.add_parser("watch", help="record while you play, then explain the lag")

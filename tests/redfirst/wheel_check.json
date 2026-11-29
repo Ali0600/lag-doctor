@@ -61,7 +61,7 @@
    "tests": ["tests/test_wheel_check.py::test_help_and_version_must_exit_0_and_say_the_right_thing"]},
   {"name": "the version is not compared with the wheel's",
    "file": "scripts/wheel_check.py",
-   "old": "    if code != 0 or said.split()[-1:] != [version]:",
+   "old": "    if code != 0 or said != want:",
    "new": "    if code != 0 or not said:",
    "tests": ["tests/test_wheel_check.py::test_help_and_version_must_exit_0_and_say_the_right_thing"]},
   {"name": "analyze's exit code is ignored",
