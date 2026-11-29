@@ -2,10 +2,19 @@
  {
   "name": "diagnose never says what the whole check found",
   "file": "lagdoctor/analysis/diagnose.py",
-  "old": "    cause_checks(env.judged, findings, cleared, unchecked)\n",
+  "old": "    cause_checks(env.attributed, findings, cleared, unchecked)\n",
   "new": "",
   "tests": [
    "tests/test_analysis_rules_diagnose.py::test_diagnose_says_on_each_moment_what_the_whole_check_of_its_cause_found"
+  ]
+ },
+ {
+  "name": "the user's marks are told too",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    cause_checks(env.attributed, findings, cleared, unchecked)\n",
+  "new": "    cause_checks(env.judged, findings, cleared, unchecked)\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_the_users_marks_are_never_told_what_the_whole_check_found"
   ]
  },
  {
@@ -13,6 +22,15 @@
   "file": "lagdoctor/analysis/diagnose.py",
   "old": "        if not ev.causes or ev.id in claimed:\n",
   "new": "        if not ev.causes:\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "a moment without causes is looked at",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        if not ev.causes or ev.id in claimed:\n",
+  "new": "        if ev.id in claimed:\n",
   "tests": [
    "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
   ]
@@ -58,6 +76,24 @@
   "file": "lagdoctor/analysis/diagnose.py",
   "old": "CAUSE_CHECK_LINES[\"ruled_out\"].format(cleared[rule].rstrip(\". \"))\n",
   "new": "CAUSE_CHECK_LINES[\"ruled_out\"].format(cleared[rule])\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "the unchecked reason keeps its full stop",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "CAUSE_CHECK_LINES[\"unchecked\"].format(unchecked[rule].rstrip(\". \"))\n",
+  "new": "CAUSE_CHECK_LINES[\"unchecked\"].format(unchecked[rule])\n",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
+  ]
+ },
+ {
+  "name": "the check's words go unquoted",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "CAUSE_CHECK_LINES = {\"ruled_out\": 'overall this cause was checked and ruled out: \"{}\"',\n",
+  "new": "CAUSE_CHECK_LINES = {\"ruled_out\": 'overall this cause was checked and ruled out: {}',\n",
   "tests": [
    "tests/test_analysis_rules_diagnose.py::test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_found"
   ]
@@ -122,6 +158,51 @@
   "file": "lagdoctor/report/labels.py",
   "old": "    if causes and isinstance(state, str) and state in CAUSE_CHECK_TAGS:\n",
   "new": "    if causes and isinstance(state, str):\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "a moment without causes is tagged",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    if causes and isinstance(state, str) and state in CAUSE_CHECK_TAGS:\n",
+  "new": "    if isinstance(state, str) and state in CAUSE_CHECK_TAGS:\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "a state that is no text is looked up",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    if causes and isinstance(state, str) and state in CAUSE_CHECK_TAGS:\n",
+  "new": "    if causes and state in CAUSE_CHECK_TAGS:\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "a damaged detail is read as a dict",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    state = detail.get(\"cause_check\") if isinstance(detail, dict) else None\n",
+  "new": "    state = detail.get(\"cause_check\")\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "a damaged cause is named",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    causes = [cause_text(c) for c in getattr(ev, \"causes\", None) or [] if isinstance(c, str)]\n",
+  "new": "    causes = [cause_text(c) for c in getattr(ev, \"causes\", None) or []]\n",
+  "tests": [
+   "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
+  ]
+ },
+ {
+  "name": "missing causes are read as a list",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    causes = [cause_text(c) for c in getattr(ev, \"causes\", None) or [] if isinstance(c, str)]\n",
+  "new": "    causes = [cause_text(c) for c in getattr(ev, \"causes\", None) if isinstance(c, str)]\n",
   "tests": [
    "tests/test_report.py::test_a_moments_causes_say_what_the_whole_check_of_the_first_found"
   ]

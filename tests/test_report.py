@@ -1156,6 +1156,12 @@ def test_a_moments_causes_say_what_the_whole_check_of_the_first_found():
         ev = LagEvent(1, "stutter", 1.0, 1.15, 150.0, {"cause_check": junk}, causes=["cpu_throttle"])
         assert labels.moment_causes(ev) == [labels.cause_text("cpu_throttle")]
     assert labels.moment_causes(LagEvent(1, "stutter", 1.0, 1.15, 150.0, {"cause_check": "weak"}, causes=[])) == []
+    damaged = LagEvent(1, "stutter", 1.0, 1.15, 150.0, {"cause_check": "weak"}, causes=[3, "cpu_throttle"])
+    assert labels.moment_causes(damaged) == [f"{labels.cause_text('cpu_throttle')} (too little overall to report)"]
+    damaged.causes, damaged.detail = None, ["cause_check"]
+    assert labels.moment_causes(damaged) == []
+    damaged.causes = ["cpu_throttle"]
+    assert labels.moment_causes(damaged) == [labels.cause_text("cpu_throttle")]
     d = make_diagnosis()
     d.events.append(LagEvent(id=5, kind="stutter", t_start=3.0, t_end=3.2, severity=900.0,
                              detail={"cause_check": "weak"}, causes=["cpu_throttle"]))

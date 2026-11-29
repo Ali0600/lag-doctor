@@ -1151,12 +1151,12 @@ def test_a_moment_whose_cause_no_finding_claims_says_what_the_whole_check_of_it_
            _moment(9, "cpu_throttle", why=False)]
     findings = [finding("vram_overflow", [4]), finding("hdd_streaming", [5]), finding("game_cpu_spike", [99])]
     cleared = {"cpu_throttle": "Windows reported no power or thermal limit.", "ram_pressure": "RAM stayed free."}
-    dg.cause_checks(evs, findings, cleared, {"driver_dpc": "no DPC counters"})
+    dg.cause_checks(evs, findings, cleared, {"driver_dpc": "no DPC counters."})
     said = {e.id: e.detail.get("why", [None, None])[2:] for e in evs}
-    assert said == {1: ["overall this cause was checked and ruled out: Windows reported no power or thermal limit"],
+    assert said == {1: ['overall this cause was checked and ruled out: "Windows reported no power or thermal limit"'],
                     2: ["overall too little pointed at this cause to count it among the findings"],
-                    3: ["overall this cause could not be checked: no DPC counters"],
-                    4: [], 5: [], 6: [], 7: [], 8: ["overall this cause was checked and ruled out: RAM stayed free"],
+                    3: ['overall this cause could not be checked: "no DPC counters"'],
+                    4: [], 5: [], 6: [], 7: [], 8: ['overall this cause was checked and ruled out: "RAM stayed free"'],
                     9: []}, said
     assert {e.id: e.detail.get("cause_check") for e in evs} == {1: "ruled_out", 2: "weak", 3: "unchecked", 4: None,
                                                                5: None, 6: None, 7: None, 8: "ruled_out", 9: "ruled_out"}
@@ -1172,3 +1172,17 @@ def test_diagnose_says_on_each_moment_what_the_whole_check_of_its_cause_found():
     assert "cpu_throttle" not in {f.cause for f in d.findings} | set(d.cleared) | set(d.unchecked)
     assert all(e.detail["cause_check"] == "weak" and e.detail["why"][-1] == dg.CAUSE_CHECK_LINES["weak"]
                for e in moments), [e.detail["why"] for e in moments]
+
+
+def test_the_users_marks_are_never_told_what_the_whole_check_found():
+    # without frame timing the marks are judged in the stutters' place, and the report lists theirs as "meanwhile"
+    # what moved, naming no cause: nothing there would show the line or the tag
+    from tests.test_analysis_frames_attribute import lag_cap
+    cap = lag_cap(during={S.CPU_PERF_PCT: 60.0}, with_frames=False)
+    cap.sources = {"frames": SourceStatus("failed", "PresentMon stopped"), "system": SourceStatus("ok", "")}
+    cap.marks = [t + 0.1 for t in (4.0, 8.0, 12.0, 16.0, 20.0, 24.0)]
+    d = diagnose(cap)
+    marks = [e for e in d.events if e.kind == "mark"]
+    assert len(marks) == 6 and all(e.causes[:1] == ["cpu_throttle"] for e in marks), [e.causes for e in marks]
+    assert "cpu_throttle" in d.cleared                     # what a mark's line would have said
+    assert not any("cause_check" in e.detail for e in d.events), [e.detail for e in marks]
