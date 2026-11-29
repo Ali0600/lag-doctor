@@ -107,24 +107,34 @@ Items are ranked by how often players ask and what the work costs. How to use th
       times.
     - The CLI prints ASCII only, so a `share` command needs output of its own.
 
-- [ ] **Small fixes, one batch.**
-  - **Readiness strip:** under the capture service it says "each recording asks Windows once". Give it the service's
-    read-only query (`views.readiness_view`).
-  - **Game Bar check:** it reads "could not be read, so check it" on every recording. Keep the per-program VideoEncode
-    share the sampler already parses. `game_dvr` can then clear itself, or name who encoded video. The fix's own
-    caveat already promises that measurement.
+- [ ] **Small fixes, one batch.** The wording fixes shipped in PR #86: the readiness strip says when recordings go
+  through the capture service (it asks the SCM whether the service may be started and is not disabled), Settings
+  names what the library lists, and the README, `.github/SECURITY.md` and the repo's About text say Windows 11 and
+  stop promising a UAC prompt where the service records. Two remain:
+  - **Game Bar check:** it reads "could not be read, so check it" on every recording. Re-checked 2026-11-29:
+    - The sampler parses each GPU engine's type every tick, but keeps only the busiest engine of any type per
+      program, and only the game's busiest type reaches the capture. So no recording holds anyone's encoder use.
+    - Intel graphics encode on the engines Windows labels VideoDecode (Intel's support article on Task Manager's
+      encode graph). On an adapter with no VideoEncode engine those count as the codec, and use there cannot be told
+      apart from video playback.
+    - No primary Microsoft source says an absent `HistoricalCaptureEnabled` means off, and Windows' own settings API
+      (`AppCaptureSettings`) is closed to apps Microsoft has not provisioned. An absent value must never clear it.
+    - Plan: record each non-game program's VideoEncode (and codec) use once a second. Clear only when every
+      encode-capable engine read 0 from other programs for the whole part, and otherwise name the program.
+    - First, one positive control: Game Bar's "Record what happened" on while a game runs, to learn which process
+      encodes and on which GPU of a hybrid laptop.
   - **Refresh-rate offer:** offer 120 Hz for a game held at 60 FPS on a 144 Hz screen whose modes list 120, through
-    the existing `refresh_rate` fix.
-  - **Settings text:** Settings says Steam and Epic "come with Play", which has shipped.
-  - **Windows 10 wording:** the repo's About text says Windows 10/11, while the release notes say Windows 10 is
-    untried.
-  - *Re-checked 2026-11-29:*
-    - All five are still open. README's status line says Windows 10/11 too, and `.github/SECURITY.md`
-      still says "once one is published".
-    - The Game Bar line reads "check it" on every one of the owner's recordings.
-    - The Intel GPU lists no VideoEncode engine, so a zero there proves nothing about Game Bar.
-    - The 120 Hz offer also needs `refresh_rate` taught not to offer the maximum back.
-    - Ship the wording fixes (1, 4, 5) apart from 2 and 3, which wait on `rules.py`'s long red-first gate.
+    the existing `refresh_rate` fix. Re-checked 2026-11-29:
+    - On the owner's recordings the game is held near 60 FPS, but the bound reads it as GPU-bound, not capped.
+      `vsync_judder` fires on 11 of 14, offering only VRR, a 48 FPS cap or VSync off, and `refresh_rate` clears.
+    - A candidate rule picks the highest listed mode `m` at or below the maximum, other than the current rate, with
+      `k = round(m / fps)` of 2 or more, `m / k` within 2% of the held rate, steady FPS at least 0.95 of it, at least
+      90% of frames on whole refreshes and no VRR. It picks 120 Hz on 9 of those 14 and nothing on the rest. Allowing
+      `k = 1` would pick a 59.94 Hz mode, or flip-flop with a 120 FPS cap.
+    - `refresh_rate` must stand down on the same check, or it offers 144 Hz back after the switch: simulated at 120 Hz,
+      it did so on every recording.
+    - A model of the holds predicts 6-21% of frames still held three or more refreshes at 120 Hz, against 40-49%
+      measured at 144. One recording at 120 Hz settles it more cheaply than tuning the bands.
 
 - [ ] **A first answer in minutes.**
   - A first-run card in the Library with "Check this PC now" (`lagdoctor check`'s path, no game, no admin).
