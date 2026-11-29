@@ -447,6 +447,16 @@ installer/  lag-doctor.wxs (WiX v7, per-machine, with the app's Start-menu short
             PresentMon-LICENSE.txt
 ```
 
+**lag-doctor's own build** (`lagdoctor/build.py`). The version stays one number between builds (an MSI upgrades in
+place at the same version), so the commit names the build. CI's msi job passes `--commit "$env:GITHUB_SHA"` to
+`scripts/msi_build.py`, which writes `lag-doctor-build.json` (`{"commit": ...}`) at the install's root, beside
+`lagdoctor\`: the package stays exactly the wheel's. `build.identity()` reads that stamp, else a checkout's `.git` (HEAD,
+the ref it names, a worktree's `gitdir:` and `commondir`, the packed refs; no git process, every read bounded, a ref
+holding `..` refused), else names no commit. `lagdoctor --version` says it ("lag-doctor 0.1.0 (built from commit
+979ed5b8a1c2)"), and `scripts/msi_check.py` proves the installed code reads its own stamp: its `files` verdict wants
+the stamp naming the run's commit, and `--version` naming it from cmd and from PowerShell. The wheel check wants a
+wheel to name no build at all. Every recording keeps it in `inventory["lagdoctor"]`, and Compare lines it up.
+
 `winapi/` modules are thin ctypes wrappers with no policy: plain Python values in and out, `OSError`
 (with `.winerror`) on failure, every struct size asserted at import (the sizes are in the research notes).
 Policy (what to sample, what it means) lives above them.
@@ -1023,6 +1033,11 @@ bios      {version, date}                                HKLM\HARDWARE\DESCRIPTI
           BIOSReleaseDate (month first) as "2021-04-07"; the firmware's own fields (SMBIOS type 0), read unelevated.
           Nothing else from that key (the system's and the board's names, the SKU); the version itself can carry the
           board's model code (an ASUS one does), as the CPU's and the GPUs' names name their parts. No serial number
+          is read
+lagdoctor {version, kind, commit}                        which build of lag-doctor made the recording
+          (lagdoctor/build.py): kind "installer" (the install's lag-doctor-build.json, which CI's build writes),
+          "checkout" (HEAD and its ref read from .git as files) or "other" (a wheel); commit the 40 hex digits, None
+          when not known. Never a path or a branch name
 adapters  [ … winapi.dxgi.list_adapters() … ]            software adapters dropped
 displays  [ … winapi.display.list_displays() … ]
 power     {scheme_guid, scheme_name, schemes: [[guid, name], …], slider, personality, effective_mode, on_battery,
@@ -2460,8 +2475,9 @@ spike, which passed the owner's run.
   `windows_version`, `build` ("26200.4321", the build with its update revision, None without one), `bios`,
   `bios_date`, `gpus` `[{name, driver, date, nvidia}, ...]` (at most 8; NVIDIA's own number on NVIDIA GPUs alone),
   and the settings `hags` (Windows' GPU scheduling setting: on when any GPU runs it, off when every GPU listed says
-  it does not; `settings.hags` is the game's GPU's alone), `memory_integrity`, `game_mode` and `vrr`, each part None
-  when the capture did not record
+  it does not; `settings.hags` is the game's GPU's alone), `memory_integrity`, `game_mode` and `vrr`, and the build
+  of lag-doctor that made the recording, `tool_version`, `tool_kind` and `tool_commit`, each part None when the
+  capture did not record
   it (a capture from before these reads keeps its Windows name, its GPUs without drivers and its settings), built
   through the same checks that read it back. These keys came after the schema's first build and are
   optional in it: a summary without them, or a capture from before the folder check or the note, reads back with
@@ -2488,7 +2504,9 @@ spike, which passed the owner's run.
   sides were read, and a summary from before the folder check shows "-"; last, what the PC ran (`pc_rows`):
   Windows with its update, the BIOS, each GPU's driver (one row a GPU name, so two GPUs of one name share one;
   NVIDIA's own number first when NVML gave it), then GPU scheduling, memory integrity, Game Mode and Windows'
-  variable refresh rate setting. A row differs only when both sides read it, and a date only when both read it: a
+  variable refresh rate setting, and last "lag-doctor", the build that made each ("0.1.0, built from commit
+  979ed5b8a1c2"; another version differs, and another commit when both are known). A row differs only when both
+  sides read it, and a date only when both read it: a
   driver by its Windows version and date (by NVIDIA's own number where a side lacks Windows' form), so one recording
   read with NVML and one without differ in nothing; a GPU one side lists and the other's list lacks reads "not listed
   by Windows" (a GPU switched off is not listed either) and differs; a summary from before them shows "-" with

@@ -110,6 +110,14 @@ def test_help_and_version_must_exit_0_and_say_the_right_thing():
     assert not check.ok and "0.2.0" in check.detail
     assert not wc.judge_version(2, "lag-doctor 0.1.0\n", "0.1.0").ok
     assert not wc.judge_version(0, "", "0.1.0").ok
+    # An install names the commit its stamp holds: this run's; a wheel names none.
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    assert wc.judge_version(0, "lag-doctor 0.1.0 (built from commit 0123456789ab)\n", "0.1.0", commit).ok
+    for said in ("lag-doctor 0.1.0\n", "lag-doctor 0.1.0 (built from commit fedcba987654)\n",
+                 "lag-doctor 0.1.0 (a checkout at commit 0123456789ab)\n",
+                 "lag-doctor 0.1.0 (its build stamp could not be read)\n"):
+        assert not wc.judge_version(0, said, "0.1.0", commit).ok, said
+    assert not wc.judge_version(0, "lag-doctor 0.1.0 (built from commit 0123456789ab)\n", "0.1.0").ok
 
 
 def _report(home: Path, capture: Path, *, size: int = 20_000, head: str = "<!doctype html><html>",

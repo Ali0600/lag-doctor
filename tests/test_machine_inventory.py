@@ -122,6 +122,7 @@ def collect(machine, target=None, process_names=None):
 DESIGN_KEYS = {
     "os": {"name", "build", "ubr", "version"},
     "bios": {"version", "date"},
+    "lagdoctor": {"version", "kind", "commit"},
     "cpu": {"name", "cores", "threads", "hybrid", "p_threads", "e_threads"},
     "power": {"scheme_guid", "scheme_name", "schemes", "slider", "personality", "effective_mode", "on_battery",
               "battery_pct", "saver", "plan"},
@@ -136,8 +137,10 @@ DESIGN_KEYS = {
 def test_collect_returns_every_design_key(machine):
     inv = collect(machine, {"exe": EXE, "monitor_device": PANEL["device"], "adapter_luid": NVIDIA["luid"]},
                   ["explorer.exe"])
-    assert set(inv) == {"os", "cpu", "ram_gb", "laptop", "bios", "adapters", "displays", "power", "settings", "game",
-                        "oem", "network", "nvidia", "fans", "errors"}
+    assert set(inv) == {"os", "cpu", "ram_gb", "laptop", "bios", "lagdoctor", "adapters", "displays", "power",
+                        "settings", "game", "oem", "network", "nvidia", "fans", "errors"}
+    from lagdoctor import __version__, build
+    assert inv["lagdoctor"] == {"version": __version__, **build.identity()}      # which build made the recording
     assert inv["fans"] is None                       # the session fills it from the fans collector
     for key, fields in DESIGN_KEYS.items():
         assert set(inv[key]) == fields, key

@@ -5,6 +5,7 @@ import re
 from datetime import date, datetime
 from typing import Any
 
+from lagdoctor import build as own_build
 from lagdoctor.report.charts import fmt_elapsed, number
 
 # A reason the capture's own sources carry can open with what the list already says it is about ("frame timing
@@ -629,6 +630,14 @@ def driver_text(version: Any, day: Any, nvidia: Any = None) -> str | None:
     head = f"{nv} ({version})" if nv else version
     dated = day_text(day)
     return f"{head}, dated {dated}" if dated else head
+
+
+def tool_text(version: Any, kind: Any, commit: Any) -> str | None:
+    """"0.1.0, built from commit 979ed5b8a1c2": the build of lag-doctor that made a recording."""
+    if not isinstance(version, str) or not version:
+        return None
+    said = own_build.describe(kind, commit)
+    return f"{version}, {said}" if said else version
 
 
 def bios_text(version: Any, day: Any) -> str | None:

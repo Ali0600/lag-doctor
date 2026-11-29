@@ -568,7 +568,7 @@ def test_compare_puts_the_conditions_beside_the_numbers_and_says_which_is_better
     assert names == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
                      "Game's exe file", "Drop-in files", "Unreal settings files", "Windows", "BIOS",
                      "NVIDIA GeForce RTX 3070 Laptop GPU driver", "Intel(R) UHD Graphics driver", "GPU scheduling",
-                     "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)"]
+                     "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)", "lag-doctor"]
     assert v["note"] == ""
 
 
@@ -1069,12 +1069,14 @@ PC_INV = {"os": {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "versio
                         "driver_date": "2023-06-15", "hags": False}],
           # The game's GPU's own scheduling (settings.hags): the integrated one here, which does not run it.
           "settings": {"hags": False, "memory_integrity": False, "game_mode": True, "vrr": None, "game_dvr": True},
-          "nvidia": {"name": NV_GPU, "driver": "591.86"}}
+          "nvidia": {"name": NV_GPU, "driver": "591.86"},
+          "lagdoctor": {"version": "0.1.0", "kind": "installer", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 PC = {"windows": "Windows 11 Home", "windows_version": "25H2", "build": "26200.4321", "bios": "X123.45",
       "bios_date": "2021-04-07",
       "gpus": [{"name": NV_GPU, "driver": "32.0.15.9186", "date": "2026-01-20", "nvidia": "591.86"},
                {"name": "Intel(R) UHD Graphics", "driver": "31.0.101.5555", "date": "2023-06-15", "nvidia": None}],
-      "hags": True, "memory_integrity": False, "game_mode": True, "vrr": None}
+      "hags": True, "memory_integrity": False, "game_mode": True, "vrr": None, "tool_version": "0.1.0",
+      "tool_kind": "installer", "tool_commit": "0123456789abcdef0123456789abcdef01234567"}
 
 
 def test_a_summary_keeps_what_the_pc_ran():
@@ -1104,7 +1106,7 @@ def test_gpu_scheduling_is_on_when_any_gpu_runs_it(each, hags):
 
 
 def test_a_damaged_inventory_gives_what_it_can_and_never_raises():
-    damaged = {"os": "Windows", "bios": ["X123.45"], "settings": "on", "nvidia": 7,
+    damaged = {"os": "Windows", "bios": ["X123.45"], "settings": "on", "nvidia": 7, "lagdoctor": "0.1.0",
                "adapters": ["not an adapter", {"name": 5}, {"name": "GPU", "driver_version": 5, "hags": "on"}]
                + [{"name": f"G{i}"} for i in range(summary.MAX_GPUS + 4)]}
     pc = summary.pc_facts(damaged)
@@ -1129,6 +1131,8 @@ def test_nvidias_number_goes_only_to_an_nvidia_gpu():
     ({"hags": "yes"}, "hags", None), ({"vrr": 1}, "vrr", None),
     ({"gpus": [{"name": 5}]}, "gpus", None), ({"gpus": "NVIDIA"}, "gpus", None),
     ({"gpus": [{"name": "G"}] * (summary.MAX_GPUS + 1)}, "gpus", None),
+    ({"tool_version": "0.1"}, "tool_version", None), ({"tool_kind": "admin"}, "tool_kind", None),
+    ({"tool_commit": "0123456789ABCDEF0123456789ABCDEF01234567"}, "tool_commit", None),
     ({"gpus": [{"name": "G", "driver": "32.0.15", "date": "2026-1-20", "nvidia": "591"}]}, "gpus",
      [{"name": "G", "driver": None, "date": None, "nvidia": None}])])
 def test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing(tmp_path, change, part, read):
@@ -1167,7 +1171,8 @@ def row_of(pa, pb, name: str) -> tuple:
 def test_the_pc_rows_say_what_each_recording_ran():
     rows = rows_of(PC, PC)
     assert list(rows) == ["Windows", "BIOS", f"{NV_GPU} driver", "Intel(R) UHD Graphics driver", "GPU scheduling",
-                          "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)"]
+                          "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)", "lag-doctor"]
+    assert rows["lag-doctor"] == ("0.1.0, built from commit 0123456789ab",) * 2 + (False,)
     assert rows["Windows"] == ("Windows 11 Home 25H2, build 26200.4321",) * 2 + (False,)
     assert rows["BIOS"] == ("X123.45, dated 7 Apr 2021",) * 2 + (False,)
     assert rows[f"{NV_GPU} driver"] == ("591.86 (32.0.15.9186), dated 20 Jan 2026",) * 2 + (False,)
@@ -1208,7 +1213,18 @@ NV_NOW = "591.86 (32.0.15.9186), dated 20 Jan 2026"
     ({"hags": False}, "GPU scheduling", ("on", "off", True)), ({"hags": None}, "GPU scheduling", ("on", "-", False)),
     ({"memory_integrity": True}, "Memory integrity", ("off", "on", True)),
     ({"game_mode": False}, "Game Mode", ("on", "off", True)),
-    ({"vrr": True}, "Variable refresh rate (Windows setting)", ("-", "on", False))])
+    ({"vrr": True}, "Variable refresh rate (Windows setting)", ("-", "on", False)),
+    # which build of lag-doctor made each
+    ({"tool_commit": "fedcba9876543210fedcba9876543210fedcba98"}, "lag-doctor",
+     ("0.1.0, built from commit 0123456789ab", "0.1.0, built from commit fedcba987654", True)),
+    ({"tool_kind": "checkout"}, "lag-doctor",
+     ("0.1.0, built from commit 0123456789ab", "0.1.0, a checkout at commit 0123456789ab", False)),
+    ({"tool_commit": None, "tool_kind": "other"}, "lag-doctor", ("0.1.0, built from commit 0123456789ab", "0.1.0",
+                                                                 False)),
+    ({"tool_version": "0.2.0", "tool_commit": None}, "lag-doctor",
+     ("0.1.0, built from commit 0123456789ab", "0.2.0", True)),
+    ({"tool_version": None, "tool_kind": None, "tool_commit": None}, "lag-doctor",
+     ("0.1.0, built from commit 0123456789ab", "-", False))])
 def test_a_pc_row_differs_only_when_both_recordings_read_it(b, row, want):
     assert rows_of(PC, {**PC, **b})[row] == want
     assert row_of({**PC, **b}, PC, row) == (want[1], want[0], want[2])           # either way round
@@ -1219,20 +1235,20 @@ def test_a_gpu_only_the_newer_recording_lists_is_a_row_of_its_own():
                                                          date="2025-10-01", nvidia=None)]})
     assert rows["Radeon RX 7600 driver"] == (views.NOT_IN_PC, "32.0.21001.9024, dated 1 Oct 2025", True)
     assert list(rows).index("Radeon RX 7600 driver") == 4             # after the GPUs both list
-    assert rows_of(None, None)["Windows"] == ("-", "-", False) and len(views.pc_rows(None, None)) == 6
+    assert rows_of(None, None)["Windows"] == ("-", "-", False) and len(views.pc_rows(None, None)) == 7
 
 
 def test_compare_lists_what_the_pc_ran_after_the_games_files(demo):
     home, _ = demo
     a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
     names = [r["name"] for r in views.compare_view(a, b)["conditions"]]
-    assert names[-8:] == [r["name"] for r in views.pc_rows(a.summary["pc"], b.summary["pc"])]
-    assert names[:-8] == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
+    assert names[-9:] == [r["name"] for r in views.pc_rows(a.summary["pc"], b.summary["pc"])]
+    assert names[:-9] == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
                           "Game's exe file", "Drop-in files", "Unreal settings files"]
     older = dataclasses.replace(b, summary=dict(b.summary, pc=None))
     v = views.compare_view(a, older)
     assert views.OLDER_PC_NOTE in v["note"]
-    assert not any(r["differs"] for r in v["conditions"][-8:])
+    assert not any(r["differs"] for r in v["conditions"][-9:])
     assert views.OLDER_PC_NOTE not in views.compare_view(a, b)["note"]
 
 

@@ -871,8 +871,8 @@ def _moved(a: tuple, b: tuple) -> bool:
 
 def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
     """Compare's rows of what the PC ran (summary's pc): Windows with its update, the BIOS, each GPU's driver, then
-    four Windows settings. A row differs only when both sides read it; a GPU one side lists and the other's list
-    lacks differs too. Two GPUs of one name share a row."""
+    four Windows settings, and the build of lag-doctor that made each. A row differs only when both sides read it; a
+    GPU one side lists and the other's list lacks differs too. Two GPUs of one name share a row."""
     a, b = pa or {}, pb or {}
 
     def row(name, ta, tb, ka, kb):
@@ -908,6 +908,12 @@ def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
         rows.append({"name": f"{name} driver", "a": text(x, ga) or "-", "b": text(y, gb) or "-", "better": None,
                      "differs": differs})
     rows += [row(name, _on_off(a.get(key)), _on_off(b.get(key)), a.get(key), b.get(key)) for name, key in PC_FLAG_ROWS]
+    # Which build of lag-doctor made each: another build can measure, or say, something another way.
+    rows.append({"name": "lag-doctor", "a": labels.tool_text(a.get("tool_version"), a.get("tool_kind"),
+                                                            a.get("tool_commit")) or "-",
+                 "b": labels.tool_text(b.get("tool_version"), b.get("tool_kind"), b.get("tool_commit")) or "-",
+                 "better": None, "differs": _moved((a.get("tool_version"), a.get("tool_commit")),
+                                                   (b.get("tool_version"), b.get("tool_commit")))})
     return rows
 
 

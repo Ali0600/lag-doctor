@@ -1,0 +1,334 @@
+[
+ {
+  "name": "an oversized stamp is read",
+  "file": "lagdoctor/build.py",
+  "old": "    if len(data) > limit:\n        return None\n",
+  "new": "",
+  "tests": [
+   "tests/test_build.py::test_a_stamp_that_cannot_be_read_leaves_the_installs_commit_unknown",
+   "tests/test_build.py::test_a_head_that_names_no_commit_leaves_the_checkouts_commit_unknown"
+  ]
+ },
+ {
+  "name": "a stamp's commit of any shape is taken",
+  "file": "lagdoctor/build.py",
+  "old": "    return commit if isinstance(commit, str) and COMMIT.fullmatch(commit) else None\n",
+  "new": "    return commit if isinstance(commit, str) else None\n",
+  "tests": [
+   "tests/test_build.py::test_a_stamp_that_cannot_be_read_leaves_the_installs_commit_unknown"
+  ]
+ },
+ {
+  "name": "a .git beside the stamp wins",
+  "file": "lagdoctor/build.py",
+  "old": "    if stamp.exists():\n",
+  "new": "    if stamp.exists() and not (root / \".git\").exists():\n",
+  "tests": [
+   "tests/test_build.py::test_the_stamp_wins_over_a_git_folder_beside_it"
+  ]
+ },
+ {
+  "name": "an install is not said to be one",
+  "file": "lagdoctor/build.py",
+  "old": "        return {\"kind\": \"installer\", \"commit\": stamp_commit(_read(stamp, MAX_STAMP_BYTES))}\n",
+  "new": "        return {\"kind\": \"other\", \"commit\": stamp_commit(_read(stamp, MAX_STAMP_BYTES))}\n",
+  "tests": [
+   "tests/test_build.py::test_an_install_names_the_commit_its_stamp_holds"
+  ]
+ },
+ {
+  "name": "a relative gitdir is read from the current folder",
+  "file": "lagdoctor/build.py",
+  "old": "    return where if where.is_absolute() else root / where\n",
+  "new": "    return where\n",
+  "tests": [
+   "tests/test_build.py::test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder"
+  ]
+ },
+ {
+  "name": "a ref holding .. is followed",
+  "file": "lagdoctor/build.py",
+  "old": "    if not re.fullmatch(r\"refs/[A-Za-z0-9._/-]{1,240}\", ref) or \"..\" in ref:\n",
+  "new": "    if not re.fullmatch(r\"refs/[A-Za-z0-9._/-]{1,240}\", ref):\n",
+  "tests": [
+   "tests/test_build.py::test_a_head_that_names_no_commit_leaves_the_checkouts_commit_unknown"
+  ]
+ },
+ {
+  "name": "a worktree's shared folder is not looked in",
+  "file": "lagdoctor/build.py",
+  "old": "        folders.append(shared if shared.is_absolute() else git_dir / shared)\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_build.py::test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder"
+  ]
+ },
+ {
+  "name": "a relative commondir is read from the current folder",
+  "file": "lagdoctor/build.py",
+  "old": "        folders.append(shared if shared.is_absolute() else git_dir / shared)\n",
+  "new": "        folders.append(shared)\n",
+  "tests": [
+   "tests/test_build.py::test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder"
+  ]
+ },
+ {
+  "name": "a packed ref wins over a loose one",
+  "file": "lagdoctor/build.py",
+  "old": "    for folder in folders:\n        loose = _read(folder / ref, MAX_REF_BYTES)\n",
+  "new": "    for folder in []:\n        loose = _read(folder / ref, MAX_REF_BYTES)\n",
+  "tests": [
+   "tests/test_build.py::test_a_packed_branch_is_read_from_the_packed_refs",
+   "tests/test_build.py::test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder"
+  ]
+ },
+ {
+  "name": "any packed line is the ref's",
+  "file": "lagdoctor/build.py",
+  "old": "            if len(parts) == 2 and parts[1] == ref and COMMIT.fullmatch(parts[0]):\n",
+  "new": "            if len(parts) == 2 and COMMIT.fullmatch(parts[0]):\n",
+  "tests": [
+   "tests/test_build.py::test_a_packed_branch_is_read_from_the_packed_refs"
+  ]
+ },
+ {
+  "name": "the packed refs are never read",
+  "file": "lagdoctor/build.py",
+  "old": "        packed = _read(folder / \"packed-refs\", MAX_PACKED_REFS_BYTES)\n",
+  "new": "        packed = None\n",
+  "tests": [
+   "tests/test_build.py::test_a_packed_branch_is_read_from_the_packed_refs",
+   "tests/test_build.py::test_a_worktree_is_read_through_its_gitdir_and_the_shared_folder"
+  ]
+ },
+ {
+  "name": "a detached HEAD names no commit",
+  "file": "lagdoctor/build.py",
+  "old": "    if COMMIT.fullmatch(head):\n        return head\n",
+  "new": "",
+  "tests": [
+   "tests/test_build.py::test_a_detached_head_is_its_own_commit"
+  ]
+ },
+ {
+  "name": "a HEAD of any size is read",
+  "file": "lagdoctor/build.py",
+  "old": "MAX_REF_BYTES = 4096                    # HEAD, a loose ref, a gitdir: or commondir file\n",
+  "new": "MAX_REF_BYTES = 1 << 20\n",
+  "tests": [
+   "tests/test_build.py::test_a_head_that_names_no_commit_leaves_the_checkouts_commit_unknown"
+  ]
+ },
+ {
+  "name": "a wheel is said to be a checkout",
+  "file": "lagdoctor/build.py",
+  "old": "    return {\"kind\": \"other\", \"commit\": None}\n",
+  "new": "    return {\"kind\": \"checkout\", \"commit\": None}\n",
+  "tests": [
+   "tests/test_build.py::test_a_wheel_names_no_build"
+  ]
+ },
+ {
+  "name": "an install's build is said as a checkout's",
+  "file": "lagdoctor/build.py",
+  "old": "        return f\"built from commit {commit[:SHORT]}\"\n",
+  "new": "        return f\"a checkout at commit {commit[:SHORT]}\"\n",
+  "tests": [
+   "tests/test_build.py::test_a_build_is_said_by_its_short_commit",
+   "tests/test_build.py::test_version_names_the_build"
+  ]
+ },
+ {
+  "name": "a commit of any shape is said",
+  "file": "lagdoctor/build.py",
+  "old": "    if not isinstance(commit, str) or not COMMIT.fullmatch(commit):\n        return None\n    if kind",
+  "new": "    if not isinstance(commit, str):\n        return None\n    if kind",
+  "tests": [
+   "tests/test_build.py::test_a_build_is_said_by_its_short_commit"
+  ]
+ },
+ {
+  "name": "an unreadable stamp is not said",
+  "file": "lagdoctor/cli.py",
+  "old": "    if said is None and me[\"kind\"] == \"installer\":\n        said = \"its build stamp could not be read\"\n",
+  "new": "",
+  "tests": [
+   "tests/test_build.py::test_version_names_the_build"
+  ]
+ },
+ {
+  "name": "--version names no build",
+  "file": "lagdoctor/cli.py",
+  "old": "    return f\"lag-doctor {__version__}\" + (f\" ({said})\" if said else \"\")\n",
+  "new": "    return f\"lag-doctor {__version__}\"\n",
+  "tests": [
+   "tests/test_build.py::test_version_names_the_build"
+  ]
+ },
+ {
+  "name": "the recording keeps no build",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "            \"lagdoctor\": _section(errors, \"lagdoctor\", lambda: {\"version\": __version__, **own_build.identity()}),\n",
+  "new": "",
+  "tests": [
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key"
+  ]
+ },
+ {
+  "name": "the summary keeps no build",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    tool = part(\"lagdoctor\")\n",
+  "new": "    tool = {}\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
+  ]
+ },
+ {
+  "name": "any version is lag-doctor's",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            \"tool_version\": _shaped(_TOOL_VERSION, v.get(\"tool_version\")),\n",
+  "new": "            \"tool_version\": _text(v.get(\"tool_version\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any word is how lag-doctor ran",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            \"tool_kind\": v.get(\"tool_kind\") if v.get(\"tool_kind\") in TOOL_KINDS else None,\n",
+  "new": "            \"tool_kind\": _text(v.get(\"tool_kind\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "any text is lag-doctor's commit",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            \"tool_commit\": _shaped(_COMMIT, v.get(\"tool_commit\"))}\n",
+  "new": "            \"tool_commit\": _text(v.get(\"tool_commit\"))}\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_facts_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "Compare never marks another build",
+  "file": "lagdoctor/app/views.py",
+  "old": "                 \"better\": None, \"differs\": _moved((a.get(\"tool_version\"), a.get(\"tool_commit\")),\n",
+  "new": "                 \"better\": None, \"differs\": False and _moved((a.get(\"tool_version\"), a.get(\"tool_commit\")),\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "the build's commit is not said",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    return f\"{version}, {said}\" if said else version\n",
+  "new": "    return version\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
+   "tests/test_app_views.py::test_a_pc_row_differs_only_when_both_recordings_read_it"
+  ]
+ },
+ {
+  "name": "a commit of any shape is stamped",
+  "file": "scripts/msi_build.py",
+  "old": "    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):\n",
+  "new": "    if not isinstance(commit, str) or not commit:\n",
+  "tests": [
+   "tests/test_msi.py::test_the_build_stamp_is_where_and_what_lagdoctor_reads",
+   "tests/test_msi.py::test_the_install_check_takes_its_commit_from_the_run",
+   "tests/test_msi.py::test_a_build_without_a_commit_of_that_shape_cannot_start"
+  ]
+ },
+ {
+  "name": "the payload holds no stamp",
+  "file": "scripts/msi_build.py",
+  "old": "    with open(payload / BUILD_STAMP, \"xb\") as f:\n        f.write(stamp)\n",
+  "new": "",
+  "tests": [
+   "tests/test_msi.py::test_the_payload_is_laid_out_as_the_install_folder_and_checked"
+  ]
+ },
+ {
+  "name": "the install is not expected to hold the stamp",
+  "file": "scripts/msi_build.py",
+  "old": "    files.add(BUILD_STAMP)\n",
+  "new": "",
+  "tests": [
+   "tests/test_msi.py::test_the_expected_install_is_the_inputs_plus_one_pyc_per_module_and_the_fixed_files",
+   "tests/test_msi.py::test_the_payload_is_laid_out_as_the_install_folder_and_checked"
+  ]
+ },
+ {
+  "name": "the commit is checked once the payload is begun",
+  "file": "scripts/msi_build.py",
+  "old": "    stamp = stamp_bytes(commit)\n    payload.mkdir(parents=False)\n",
+  "new": "    payload.mkdir(parents=False)\n    stamp = stamp_bytes(commit)\n",
+  "tests": [
+   "tests/test_msi.py::test_a_payload_part_that_fails_its_check_stops_the_build"
+  ]
+ },
+ {
+  "name": "the build goes on without a commit of that shape",
+  "file": "scripts/msi_build.py",
+  "old": "    stamp_bytes(args.commit)                    # a commit of another shape cannot start the build\n",
+  "new": "",
+  "tests": [
+   "tests/test_msi.py::test_a_build_without_a_commit_of_that_shape_cannot_start"
+  ]
+ },
+ {
+  "name": "the manifest names no commit",
+  "file": "scripts/msi_build.py",
+  "old": "    return {\"runtime\": facts, \"runtime_files\": len(runtime_names), \"package_files\": len(package), \"commit\": commit}\n",
+  "new": "    return {\"runtime\": facts, \"runtime_files\": len(runtime_names), \"package_files\": len(package)}\n",
+  "tests": [
+   "tests/test_msi.py::test_the_payload_is_laid_out_as_the_install_folder_and_checked"
+  ]
+ },
+ {
+  "name": "CI stamps no commit",
+  "file": ".github/workflows/ci.yml",
+  "old": " --commit \"$env:GITHUB_SHA\" `\n",
+  "new": " `\n",
+  "tests": [
+   "tests/test_msi.py::test_ci_stamps_the_msi_with_the_commit_it_built"
+  ]
+ },
+ {
+  "name": "the run's commit is taken in any shape",
+  "file": "scripts/msi_check.py",
+  "old": "    mb.stamp_bytes(commit)                      # CannotStart: no commit of that shape\n",
+  "new": "",
+  "tests": [
+   "tests/test_msi.py::test_the_install_check_takes_its_commit_from_the_run"
+  ]
+ },
+ {
+  "name": "the stamp is not checked against the run's commit",
+  "file": "scripts/msi_check.py",
+  "old": "               mb.BUILD_STAMP: hashlib.sha256(mb.stamp_bytes(commit)).hexdigest()}\n",
+  "new": "               }\n",
+  "tests": [
+   "tests/test_msi.py::test_the_file_check_passes_only_an_install_that_is_exactly_its_sources"
+  ]
+ },
+ {
+  "name": "--version is not asked for the commit",
+  "file": "scripts/wheel_check.py",
+  "old": "    want = f\"lag-doctor {version}\" + (f\" (built from commit {commit[:12]})\" if commit else \"\")\n",
+  "new": "    want = f\"lag-doctor {version}\"\n",
+  "tests": [
+   "tests/test_wheel_check.py::test_help_and_version_must_exit_0_and_say_the_right_thing"
+  ]
+ },
+ {
+  "name": "a wheel that names a build passes",
+  "file": "scripts/wheel_check.py",
+  "old": "    if code != 0 or said != want:\n",
+  "new": "    if code != 0 or not said.startswith(want):\n",
+  "tests": [
+   "tests/test_wheel_check.py::test_help_and_version_must_exit_0_and_say_the_right_thing"
+  ]
+ }
+]

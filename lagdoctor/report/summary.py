@@ -58,6 +58,10 @@ _BUILD = re.compile(r"\d{4,6}\.\d{1,10}")                 # 26200.4321: the buil
 _WINDOWS_VERSION = re.compile(r"[0-9A-Za-z]{2,8}")        # 25H2
 _DRIVER = re.compile(r"\d{1,5}(\.\d{1,5}){3}")            # Windows' form of a driver version: 32.0.15.9186
 _NV_DRIVER = re.compile(r"\d{2,4}\.\d{1,4}")              # NVIDIA's own: 591.86
+# Which build of lag-doctor made the recording (lagdoctor/build.py): its version, how it ran, its commit.
+TOOL_KINDS = ("installer", "checkout", "other")
+_TOOL_VERSION = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,6}")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 CHECKED, NOT_CHECKED, NOT_UNREAL = "checked", "not_checked", "not_unreal"
 MAX_LISTED = 30                       # files a list keeps; the rest are counted
 SHA_CHARS = 16                        # of a file's SHA-256: enough to tell two copies apart
@@ -194,7 +198,10 @@ def _read_pc(v: Any) -> dict[str, Any] | None:
             "build": _shaped(_BUILD, v.get("build")),
             "bios": bios if bios is not None and len(bios) <= MAX_FIRMWARE_TEXT else None,
             "bios_date": v.get("bios_date") if labels.day_text(v.get("bios_date")) else None,
-            "gpus": gpus, **{key: _flag(v.get(key)) for key in PC_FLAGS}}
+            "gpus": gpus, **{key: _flag(v.get(key)) for key in PC_FLAGS},
+            "tool_version": _shaped(_TOOL_VERSION, v.get("tool_version")),
+            "tool_kind": v.get("tool_kind") if v.get("tool_kind") in TOOL_KINDS else None,
+            "tool_commit": _shaped(_COMMIT, v.get("tool_commit"))}
 
 
 def _whole(v: Any) -> int | None:
@@ -208,6 +215,7 @@ def pc_facts(inv: dict) -> dict[str, Any]:
         return inv.get(key) if isinstance(inv.get(key), dict) else {}
 
     os_, bios, settings, nvidia = part("os"), part("bios"), part("settings"), part("nvidia")
+    tool = part("lagdoctor")
     build, ubr = _whole(os_.get("build")), _whole(os_.get("ubr"))
     adapters = inv.get("adapters")
     gpus = None
@@ -223,7 +231,9 @@ def pc_facts(inv: dict) -> dict[str, Any]:
     return _read_pc({"windows": os_.get("name"), "windows_version": os_.get("version"),
                      "build": f"{build}.{ubr}" if build is not None and ubr is not None else None,
                      "bios": bios.get("version"), "bios_date": bios.get("date"), "gpus": gpus,
-                     **{key: settings.get(key) for key in PC_FLAGS}, "hags": hags})
+                     **{key: settings.get(key) for key in PC_FLAGS}, "hags": hags,
+                     "tool_version": tool.get("version"), "tool_kind": tool.get("kind"),
+                     "tool_commit": tool.get("commit")})
 
 
 def _read_part(data: dict) -> dict[str, Any]:

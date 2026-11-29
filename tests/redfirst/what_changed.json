@@ -439,8 +439,8 @@
  {
   "name": "GPU scheduling is the game's GPU's",
   "file": "lagdoctor/report/summary.py",
-  "old": "                     **{key: settings.get(key) for key in PC_FLAGS}, \"hags\": hags})\n",
-  "new": "                     **{key: settings.get(key) for key in PC_FLAGS}})\n",
+  "old": "                     **{key: settings.get(key) for key in PC_FLAGS}, \"hags\": hags,\n",
+  "new": "                     **{key: settings.get(key) for key in PC_FLAGS},\n",
   "tests": [
    "tests/test_app_views.py::test_gpu_scheduling_is_on_when_any_gpu_runs_it",
    "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"

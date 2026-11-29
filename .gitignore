@@ -12,3 +12,6 @@ reports/
 .claude/worktrees/
 # Claude Code's personal settings (a shared .claude/settings.json may be committed)
 .claude/settings.local.json
+
+# lag-doctor-build.json is written by the MSI build into its payload only, never into a checkout
+lag-doctor-build.json

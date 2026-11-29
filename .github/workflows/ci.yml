@@ -222,7 +222,7 @@ jobs:
           if ($wheel.Count -ne 1) { Write-Output "::error::expected one wheel, found $($wheel.Count)"; exit 2 }
           uv run --no-sync python scripts/msi_build.py --wheel $wheel[0].FullName `
             --runtime-zip "$env:RUNNER_TEMP\runtime\embeddable.zip" `
-            --presentmon "$env:PRESENTMON_DIR\PresentMon-2.6.0-x64.exe" `
+            --presentmon "$env:PRESENTMON_DIR\PresentMon-2.6.0-x64.exe" --commit "$env:GITHUB_SHA" `
             --wix "$env:RUNNER_TEMP\wix\tool\wix.exe" --out "$env:RUNNER_TEMP\msi" --accept-eula wix7
           exit $LASTEXITCODE
       - name: Keep the MSI
