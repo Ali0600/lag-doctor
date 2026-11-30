@@ -1577,3 +1577,14 @@ process. A review found an empty loose ref falling through to a stale packed one
 crashing every command, since `open()` raises ValueError, not OSError, on such a path.
 **Takeaway**: read the files in git's own order, bound each read, refuse a ref holding `..`, and treat anything of
 another shape as "no commit".
+
+### Probe with the rights the action needs
+A check that asks whether something exists can pass while the action it stands for fails. Ask with the action's own
+rights instead, and read the state that action depends on: `OpenServiceW` checks the access it is asked for and does
+nothing else.
+**Why it came up**: the app's readiness strip (PR #86). It first asked the SCM only for the capture service's status,
+so a service an administrator had disabled, or one this account may not start, would still have read "with no
+prompt" while every recording raised the UAC prompt. `winapi/service.startable` opens it with the rights a start
+needs, reads its start type, and starts nothing.
+**Takeaway**: a "can I do X" check opens with X's rights and reads X's preconditions; "does it exist" answers another
+question.
