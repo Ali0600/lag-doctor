@@ -337,9 +337,14 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   HKCU or HKLM; a new row of another form fails its `registry` verdict until the check learns it.
 - **At a session's end, offer the owner main's tested MSI.** The owner asked for it (2026-11-29: "when you finish
   a session, can you also uninstall the build and install the new one with the msi?"), and it is this PC's one install
-  and the one exception to the capture-service rule below. Offer it when the code installed here is older than main's:
+  and the one exception to the capture-service rule below. Offer it only when needed (2026-11-30, asked whether the
+  MSI was needed to try new features: "Only when needed"): when the code installed here is older than main's:
   the install's `C:\Program Files\lag-doctor\lag-doctor-build.json` names another commit than main's newest ci.yml push
-  run that passed, and `git diff --name-only <its headSha> origin/main` lists only paths-ignore paths. Download that
+  run that passed, `git diff --name-only <its headSha> origin/main` lists only paths-ignore paths, and `git diff
+  --name-only <the installed commit> <its headSha>` touches the window or the capture service (`lagdoctor/app/`,
+  `lagdoctor/service/`, `lagdoctor/relay/` or `installer/`). Otherwise say in the wrap-up that the change is tried from
+  the terminal in the main checkout (`uv run lagdoctor ...`, whose `watch` still asks the installed capture service for
+  frame timing), and that the window's Record, Play and Results keep the installed build until an install. Download that
   run's `lag-doctor-msi` artifact by id (`gh api repos/Ali0600/lag-doctor/actions/artifacts/<id>/zip`) into a new
   `%TEMP%\ldmsi\<12-hex commit>` (the app's package does not move `%TEMP%`), check its SHA-256 against the artifact's
   `digest`, unpack it and check `payload.json`'s `commit`. Then ask in the wrap-up's box, since the install raises a
