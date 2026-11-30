@@ -135,6 +135,17 @@ Items are ranked by how often players ask and what the work costs. How to use th
       it did so on every recording.
     - A model of the holds predicts 6-21% of frames still held three or more refreshes at 120 Hz, against 40-49%
       measured at 144. One recording at 120 Hz settles it more cheaply than tuning the bands.
+    - Settled by the owner's recording at 120 Hz (the same game at the same 59 FPS): 95% of shown frames stayed two
+      refreshes and 3.4% three or more, against 40-44% three or more on the three 144 Hz recordings before it. How
+      long a frame stayed on screen changed by 0.6 ms from one frame to the next on average, against 5.4 ms. Worth
+      building.
+    - What else that recording showed, for the design:
+      - The game asked for SyncInterval 2 there (1 at 144 Hz), so it held every frame for two refreshes itself.
+      - The time from a frame's start to the screen rose from about 32 ms to 54 ms (median), so the offer's text
+        names the added delay.
+      - `refresh_rate` offered 144 Hz back on it, as simulated.
+      - `uneven_pacing` fired on the game's own present intervals swinging (9-26 ms, p5-p95) while the screen showed
+        frames evenly. Animation error's median stayed at about 3 ms, and its p95 rose from 6-9 ms to 10 ms.
 
 - [ ] **A first answer in minutes.**
   - A first-run card in the Library with "Check this PC now" (`lagdoctor check`'s path, no game, no admin).
