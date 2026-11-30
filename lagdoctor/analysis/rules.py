@@ -1427,17 +1427,8 @@ def _others_steady(e: _Env) -> float | None:
 
 
 def _heat_share(e: _Env) -> tuple[float, float, int, int] | None:
-    """(the mean nv_throttle_pct, the share of the time heat or the HW power brake held the NVIDIA GPU down, the
-    readings naming heat or the brake, the readings); None without readings. A capture saved before the power-cap
-    split (attribute.cap_in_throttle) counted the power cap in nv_throttle_pct too: there a reading counts toward the
-    second share only when its reasons named heat or the brake, any other as 0 (LC 4.1, 4.2). Elsewhere the two
-    shares are the same number."""
-    rows = [(x, named) for _, x, named in attribute.throttle_readings(e.cap) if x is not None]
-    if not rows:
-        return None
-    full = st.mean([x for x, _ in rows])
-    share = st.mean([x if named else 0.0 for x, named in rows]) if attribute.cap_in_throttle(e.cap) else full
-    return full, share, sum(1 for _, named in rows if named), len(rows)
+    """attribute.heat_share of the capture: one figure for this rule and Diagnosis.stats' gpu_heat_pct."""
+    return attribute.heat_share(e.cap)
 
 
 def _gpu_throttle(cap: Capture, ctx: dict) -> Any:

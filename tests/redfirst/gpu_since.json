@@ -1,0 +1,146 @@
+[
+ {
+  "name": "since: no GPU line at all",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if a is None or b is None:\n        return []",
+  "new": "    if True:\n        return []",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: a GPU line when only one side read the clock",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if a is None or b is None:\n        return []",
+  "new": "    if a is None and b is None:\n        return []",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: Results never adds the GPU line",
+  "file": "lagdoctor/app/views.py",
+  "old": "    moved += _clock_moved(na, nb)",
+  "new": "    moved += []",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: the clock's direction swapped",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return [f\"NVIDIA GPU clock {fmt(a, '{:,.0f}')} → {fmt(b, '{:,.0f}')} MHz{heat}\"]",
+  "new": "    return [f\"NVIDIA GPU clock {fmt(b, '{:,.0f}')} → {fmt(a, '{:,.0f}')} MHz{heat}\"]",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: the heat share left out",
+  "file": "lagdoctor/app/views.py",
+  "old": "            if heat_a is not None and heat_b is not None else \"\")",
+  "new": "            if False else \"\")",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: the heat share where one side lacks it",
+  "file": "lagdoctor/app/views.py",
+  "old": "            if heat_a is not None and heat_b is not None else \"\")",
+  "new": "            if heat_a is not None or heat_b is not None else \"\")",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: always says heat alone",
+  "file": "lagdoctor/app/views.py",
+  "old": "    by = \"heat\" if na.get(\"gpu_held_by\") == nb.get(\"gpu_held_by\") == \"heat\" else \"heat or its power brake\"",
+  "new": "    by = \"heat\"",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "since: heat alone when either side named heat",
+  "file": "lagdoctor/app/views.py",
+  "old": "    by = \"heat\" if na.get(\"gpu_held_by\") == nb.get(\"gpu_held_by\") == \"heat\" else \"heat or its power brake\"",
+  "new": "    by = \"heat\" if \"heat\" in (na.get(\"gpu_held_by\"), nb.get(\"gpu_held_by\")) else \"heat or its power brake\"",
+  "tests": [
+   "tests/test_app_views.py::test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it"
+  ]
+ },
+ {
+  "name": "compare: the heat row shows the first recording twice",
+  "file": "lagdoctor/app/views.py",
+  "old": "                    said(\"NVIDIA GPU held down\", heat(na), heat(nb)),",
+  "new": "                    said(\"NVIDIA GPU held down\", heat(na), heat(na)),",
+  "tests": [
+   "tests/test_app_views.py::test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_was"
+  ]
+ },
+ {
+  "name": "compare: the heat row always says heat",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return None if x is None else f\"{x:.0f}% of the time, by {n.get('gpu_held_by') or 'heat or its power brake'}\"",
+  "new": "        return None if x is None else f\"{x:.0f}% of the time, by heat\"",
+  "tests": [
+   "tests/test_app_views.py::test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_was"
+  ]
+ },
+ {
+  "name": "stats: the heat share is the whole throttle share, the power cap included",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "\"gpu_heat_pct\": heat[1] if heat else None,",
+  "new": "\"gpu_heat_pct\": heat[0] if heat else None,",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_stats_keep_gpu_throttles_own_heat_share_and_its_words"
+  ]
+ },
+ {
+  "name": "stats: the held-by words always heat",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "            \"gpu_held_by\": held_by(cap) if heat else None}",
+  "new": "            \"gpu_held_by\": \"heat\" if heat else None}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_stats_keep_gpu_throttles_own_heat_share_and_its_words"
+  ]
+ },
+ {
+  "name": "stats: a heat share without readings",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    if not rows:\n        return None\n    full = st.mean([x for x, _ in rows])",
+  "new": "    if False:\n        return None\n    full = st.mean([x for x, _ in rows])",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_stats_have_no_heat_share_without_nvidia_readings"
+  ]
+ },
+ {
+  "name": "stats: gpu_throttle stops reading the shared heat share",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return attribute.heat_share(e.cap)",
+  "new": "    return None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_stats_keep_gpu_throttles_own_heat_share_and_its_words"
+  ]
+ },
+ {
+  "name": "summary: drops gpu_heat_pct",
+  "file": "lagdoctor/report/summary.py",
+  "old": "\"gpu_power_w\", \"gpu_power_limit_w\", \"gpu_heat_pct\")",
+  "new": "\"gpu_power_w\", \"gpu_power_limit_w\")",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_keeps_what_limited_the_frame_rate_and_how_close_the_next_limit_was"
+  ]
+ },
+ {
+  "name": "summary: keeps only heat among gpu_held_by's words",
+  "file": "lagdoctor/report/summary.py",
+  "old": "           \"gpu_held_by\": (\"heat\", \"heat or its power brake\")}",
+  "new": "           \"gpu_held_by\": (\"heat\",)}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_stats_keep_gpu_throttles_own_heat_share_and_its_words"
+  ]
+ }
+]

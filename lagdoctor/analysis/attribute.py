@@ -368,6 +368,20 @@ def throttle_readings(cap: Capture) -> list[tuple[float, float | None, bool]]:
             for i, ti in ((i, fa._bounded(x)) for i, x in enumerate(t)) if ti is not None]
 
 
+def heat_share(cap: Capture) -> tuple[float, float, int, int] | None:
+    """(the mean nv_throttle_pct, the share of the time heat or the HW power brake held the NVIDIA GPU down, the
+    readings naming heat or the brake, the readings); None without readings. A capture saved before the power-cap
+    split (cap_in_throttle) counted the power cap in nv_throttle_pct too: there a reading counts toward the second
+    share only when its reasons named heat or the brake, any other as 0 (LC 4.1, 4.2). Elsewhere the two shares are
+    the same number. gpu_throttle judges on the second, and Diagnosis.stats keeps it as gpu_heat_pct."""
+    rows = [(x, named) for _, x, named in throttle_readings(cap) if x is not None]
+    if not rows:
+        return None
+    full = st.mean([x for x, _ in rows])
+    share = st.mean([x if named else 0.0 for x, named in rows]) if cap_in_throttle(cap) else full
+    return full, share, sum(1 for _, named in rows if named), len(rows)
+
+
 def idle_readings(cap: Capture) -> int:
     """How many gpu rows with a time name gpu_idle."""
     t, why = fa._col(cap.gpu, G.T), fa._col(cap.gpu, G.REASONS)
@@ -442,9 +456,13 @@ NVIDIA_STATS = {"gpu_clock_mhz": "clock_mhz", "gpu_clock_max_mhz": "clock_max_mh
 
 
 def nvidia_stats(cap: Capture) -> dict[str, float | None]:
-    """Diagnosis.stats' NVIDIA keys (DESIGN): nvidia_depth over every reading that is not idle, each None without it."""
+    """Diagnosis.stats' NVIDIA keys (DESIGN): nvidia_depth over every reading that is not idle; gpu_heat_pct, the
+    share of the time heat or the HW power brake held the GPU down (heat_share, gpu_throttle's own figure), and
+    gpu_held_by, which of them its reasons named (held_by); each None without its readings."""
     d = nvidia_depth(cap) or {}
-    return {key: d.get(part) for key, part in NVIDIA_STATS.items()}
+    heat = heat_share(cap)
+    return {**{key: d.get(part) for key, part in NVIDIA_STATS.items()}, "gpu_heat_pct": heat[1] if heat else None,
+            "gpu_held_by": held_by(cap) if heat else None}
 
 
 def fan_readings(cap: Capture) -> dict[str, list[tuple[float, float]]]:
