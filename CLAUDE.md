@@ -92,7 +92,11 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   no `.git`, so a test comparing with the live identity passes there whatever the code does.
 - **Tests never change real settings.** Registry fixes run against the `reg_sandbox` fixture
   (`HKCU\Software\LagDoctorTest\<uuid>`, deleted afterwards); power, display and GPU-preference backends
-  are faked. Process-priority tests act only on a child process the test spawned. `LAGDOCTOR_HOME` is
+  are faked. Process-priority tests act only on a child process the test spawned. No test reads this PC's real list
+  of running services (`winapi/service.running_by_pid`, which the system sampler asks for an encoder's services):
+  `tests/conftest.py`'s `_no_real_service_list` fails one that does unless it is marked `real_service_list`, so a
+  `SystemSampler` test passes `service_names=sysmon.ServiceNames(<stand-in>)` (and `system_folders=`), since its PIDs
+  are made up or, live, its answer would depend on what else runs. `LAGDOCTOR_HOME` is
   redirected for every test by `tests/conftest.py`; the real PresentMon exe and PresentMon's gold ETL
   captures come from the `presentmon_exe` and `gold_etl_dir` fixtures, which check them against the tests' own
   pins in `tests/downloads.py`. Absent, they skip with the reason, unless `LAGDOCTOR_REQUIRE` names them (CI
@@ -568,7 +572,11 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   2026-11-08). Write text that holds Windows paths with the Write tool, or build it from `chr(92)`, and read it back.
   A Bash heredoc whose body holds a Python `'''` string failed outright (bash: "unexpected EOF while looking for
   matching" quote, three times on 2026-11-11), and so did one holding only f-strings with quotes in them (2026-11-19):
-  write any multi-line edit script with the Write tool and run the file.
+  write any multi-line edit script with the Write tool and run the file. Backticks inside a double-quoted
+  `python -c "..."` run as a command before Python sees them: an edit whose text quoted `uv run lagdoctor` ran that
+  (2026-11-30, from the memory folder, where uv found no program), which can be one of the commands an agent never
+  runs. Text holding backticks goes in a Write-tool file too. Inside a quoted heredoc a `\` line continuation in a
+  Python string arrives halved, so it joins lines: an edit script's pattern missed (2026-11-30).
 - To read one CI job's log while the rest of its run goes on (a fast job's verdict, such as the wheel job on a
   sabotage commit), use `gh api repos/Ali0600/lag-doctor/actions/jobs/<job id>/logs --allow-escape-sequences`:
   `gh run view <run> --log --job <job id>` refuses until the whole run has finished, and without the flag `gh api`

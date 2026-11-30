@@ -1600,3 +1600,12 @@ rounding (a GPU that could make 45 FPS shown at 30 on a 60 Hz screen), so the ch
 uses the game's own ceiling, not the rate on screen.
 **Takeaway**: for smooth motion pick a refresh the frame rate divides (120 Hz for 60 FPS), never one just above it;
 60 Hz divides 60 FPS too, but every late frame then waits a whole 17 ms.
+
+### A switch is not the state: measure what the setting is meant to stop
+A setting records what someone asked for, not what is running. A recording started before the switch went off can go
+on, and a setting left unset can mean either. Where the work leaves a trace you can read, read the trace.
+**Why it came up**: PR #88. Game Bar's "Record what happened" was turned off mid-game; its registry value read 0 at
+once, but Game Bar's service kept the GPU's video encoder busy (10-27 %) until the game closed. The check now reads the
+encoder (GPU engine counters, per process, named through the service list), and the setting only adds to that.
+**Takeaway**: to know whether something is running, read its effect (a counter, a process, traffic); use the setting
+for advice and as a fallback where the effect cannot be read.
