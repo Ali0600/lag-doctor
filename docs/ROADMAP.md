@@ -107,7 +107,7 @@ Items are ranked by how often players ask and what the work costs. How to use th
       times.
     - The CLI prints ASCII only, so a `share` command needs output of its own.
 
-- [ ] **Small fixes, one batch.** The wording fixes shipped in PR #86: the readiness strip says when recordings go
+- [x] **Small fixes, one batch.** The wording fixes shipped in PR #86: the readiness strip says when recordings go
   through the capture service (it asks the SCM whether the service may be started and is not disabled), Settings
   names what the library lists, and the README, `.github/SECURITY.md` and the repo's About text say Windows 11 and
   stop promising a UAC prompt where the service records. The Game Bar check is built too (DECISIONS 2026-11-30, Game
