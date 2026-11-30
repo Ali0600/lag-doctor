@@ -336,6 +336,13 @@ stayed two refreshes and 3.4 % three or more, against 40-44 % three or more at 1
 rose from about 32 ms to 54 ms (median). Its report still called that uneven pacing and offered 144 Hz back. Asked whether it looked smoother, the owner said "i definitely noticed a difference in the
 stuttering with 120Hz", and, told the report would stop calling such a recording uneven pacing, "Ok, let's fix this".
 
+A second change sat in that comparison: the owner said afterwards that a USB cooling pad was under the laptop for the
+120 Hz recording, whose GPU held about 990 MHz (median) against 780-795 MHz in the three at 144 Hz. A later 120 Hz
+recording without it, held at 780 MHz by heat and with heavier frames (GPU 17.1 ms a frame, median, against 16.1-16.3
+ms), kept 69 % of its frames at two refreshes and 31 % at three or more: worse than with the pad, still fewer late than
+144 Hz's 40-44 % at the same clock. The choice below stands on that and on the arithmetic of whole refreshes; how even
+120 Hz looks depends on the GPU making each frame within 16.7 ms.
+
 What `uneven_pacing` says when the game's presents swing but the screen shows its frames evenly:
 - **A: clear on the screen's evenness (chosen, on the owner's answer above)**: `rules._evenly_shown` (under 10 % of
   the displayed frames off one hold of two refreshes or more, frames quantised, no VRR) clears `uneven_pacing` and lets
