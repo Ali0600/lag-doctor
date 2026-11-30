@@ -1937,6 +1937,28 @@ def test_the_rule_and_the_fix_agree_on_what_a_monitor_path_is(value):
     assert rules._monitor_path(value) == took
 
 
+AT_120 = {"displays": [dict(DISPLAY, hz=120.0, modes_hz=[60, 120, 144])]}
+
+
+def test_refresh_rate_keeps_a_rate_that_shows_the_game_evenly_where_its_maximum_would_judder():
+    # A real recording at 120 Hz, 95 % of its frames two refreshes, was told to go back to 144 Hz, where the same game
+    # held 40-44 % of its frames three refreshes
+    bound = {"verdict": "gpu", "quantised_pct": 100.0}
+    res = run("refresh_rate", make(inventory=AT_120), frames=holds_at(120.0, [2] * 95 + [3] * 5), bound=bound)
+    assert isinstance(res, rules.Cleared) and res.text == (
+        "Internal panel runs at 120 Hz, below its 144 Hz maximum, but there 95% of the game's frames stayed on screen "
+        "for the same two refreshes; at 144 Hz its 60 FPS would take 2.4 refreshes a frame, so frames would alternate "
+        "between two and three.")
+    # controls: holds that judder at 120 Hz, and one refresh a frame, keep the offer of the maximum
+    for holds in ([2] * 80 + [3] * 20, [1] * 100):
+        res = run("refresh_rate", make(inventory=AT_120), frames=holds_at(120.0, holds), bound=bound)
+        assert is_finding(res) and next(f for f in res.fixes if f.fix_id).params["hz"] == 144, holds
+    # a maximum the game's rate divides as well stays the offer: 48 FPS shown two refreshes at 96 Hz takes three at 144
+    at_96 = {"displays": [dict(DISPLAY, hz=96.0, modes_hz=[60, 96, 144])]}
+    res = run("refresh_rate", make(inventory=at_96), frames=holds_at(96.0, [2] * 100), bound=bound)
+    assert is_finding(res) and next(f for f in res.fixes if f.fix_id).params["hz"] == 144
+
+
 @pytest.mark.parametrize("device", [r"\\.\DISPLAY1; rm", "DISPLAY1", r"\\?\DISPLAY1", None])
 def test_refresh_rate_never_offers_the_fix_for_an_odd_device_name(device):
     res = run("refresh_rate", make(inventory={"displays": [dict(DISPLAY, hz=60.0, device=device)]}))
@@ -2057,10 +2079,13 @@ def test_holds_that_slip_both_ways_are_never_called_fine_and_never_silence_uneve
     # nor on the pair's side: 10 % held four refreshes around a usual two, none held three, read "two and three", 20.8 ms
     # and a 48 FPS cap that leaves those frames at four
     assert run("vsync_judder", make(), frames=holds_frames(([2] * 90 + [4] * 10) * 10), bound=bound) is None
-    # 2 % on each side is no judder, so the swinging presents stay uneven_pacing's: never silenced where judder says none
+    # 2 % on each side of a usual three is no judder, and the screen showed the game evenly (96 % on one hold), so the
+    # swinging presents never reached it: both clear, neither stays silent. Changed on purpose (DECISIONS 2026-11-30):
+    # this stayed uneven_pacing's, and a real recording at 120 Hz that looked smoother read "frame times keep swinging"
     calm = holds_frames(([3] * 96 + [2] * 2 + [4] * 2) * 10)
-    assert run("vsync_judder", make(), frames=calm, bound=bound, events=[SWUNG]) is None
-    assert is_finding(run("uneven_pacing", make(), frames=calm, bound=bound, events=[SWUNG]), "medium")
+    res = run("vsync_judder", make(), frames=calm, bound=bound, events=[SWUNG])
+    assert isinstance(res, rules.Cleared) and res.text == "96% of frames were shown for three refreshes: no judder."
+    assert isinstance(run("uneven_pacing", make(), frames=calm, bound=bound, events=[SWUNG]), rules.Cleared)
 
 
 def test_judder_names_a_pair_only_where_its_other_count_alternates_with_the_usual_hold():
@@ -2112,6 +2137,104 @@ def test_swinging_presents_are_judder_only_with_ninety_percent_of_the_holds_on_t
     got = (is_finding(run("vsync_judder", make(), frames=frames, bound=bound, events=[SWUNG])),
            is_finding(run("uneven_pacing", make(), frames=frames, bound=bound, events=[SWUNG])))
     assert got == (judder, not judder)
+
+
+EVEN_BOUND = {"verdict": "gpu", "quantised_pct": 100.0}
+
+
+@pytest.mark.parametrize("holds, even", [
+    ([2] * 901 + [1] * 50 + [4] * 49, True),         # 9.9 % off a usual two: the screen showed the game evenly
+    ([2] * 900 + [1] * 50 + [4] * 50, False)])       # 10 %: holds that slip both ways, neither fine nor judder
+def test_presents_that_swing_on_a_screen_showing_the_game_evenly_clear_uneven_pacing_and_vsync_judder(holds, even):
+    # A real recording at 120 Hz held 95 % of its frames two refreshes while its presents swung by 4 ms or more on up
+    # to 60 % of frames: uneven_pacing said "frame times keep swinging", and its player saw it smoother than at 144 Hz
+    frames = holds_frames(holds)
+    pacing = run("uneven_pacing", make(), frames=frames, bound=EVEN_BOUND, events=[SWUNG])
+    judder = run("vsync_judder", make(), frames=frames, bound=EVEN_BOUND, events=[SWUNG])
+    if even:
+        assert isinstance(pacing, rules.Cleared) and pacing.text == (
+            "The game's own frame times swung by 4 ms or more on up to 30% of frames, but the screen showed 90% of "
+            "them for the same two refreshes, so the swings did not reach it.")
+        assert isinstance(judder, rules.Cleared) and judder.text == "90% of frames were shown for two refreshes: no judder."
+    else:
+        assert is_finding(pacing, "medium") and judder is None
+
+
+@pytest.mark.parametrize("bound", [EVEN_BOUND, dict(EVEN_BOUND, quantised_pct=89.9), dict(EVEN_BOUND, vrr=True)])
+def test_only_a_fixed_refresh_that_quantises_the_display_shows_a_game_evenly(bound):
+    frames = holds_frames([2] * 95 + [3] * 5)
+    res = run("uneven_pacing", make(), frames=frames, bound=bound, events=[SWUNG])
+    assert isinstance(res, rules.Cleared) if bound is EVEN_BOUND else is_finding(res, "medium")
+
+
+def test_an_even_screen_at_one_refresh_a_frame_leaves_swinging_presents_to_uneven_pacing():
+    # at one refresh a frame the game may make frames that are never shown: even holds prove nothing there, as before
+    frames = holds_frames([1] * 95 + [2] * 5)
+    assert is_finding(run("uneven_pacing", make(), frames=frames, bound=EVEN_BOUND, events=[SWUNG]), "medium")
+    assert run("vsync_judder", make(), frames=frames, bound=EVEN_BOUND, events=[SWUNG]) is None
+
+
+def holds_at(hz, holds):
+    """Frames each presented and shown for the given whole number of `hz` refreshes."""
+    p = 1000.0 / hz
+    return synth.frames_table([h * p for h in holds], display_ms=[h * p for h in holds], displayed=1)
+
+
+def screen(hz=144.0, modes=(60, 144), **display):
+    return make(inventory={"displays": [dict(DISPLAY, hz=hz, modes_hz=list(modes), **display)]})
+
+
+JUDDER_144 = spread(two=52, three=48)
+OFFERS = ["Or turn on VRR (G-SYNC or FreeSync) if the screen supports it",
+          "Or cap the frame rate at 48 FPS (a third of the refresh)", "Or turn VSync off"]
+
+
+def test_vsync_judder_offers_first_the_refresh_rate_the_games_frame_rate_divides():
+    # A real recording at 144 Hz held 40-44 % of its frames three refreshes, and 3 % at 120 Hz
+    bound = dict(EVEN_BOUND, steady_fps=59.4)
+    res = run("vsync_judder", screen(modes=(59, 60, 120, 144), monitor=MONITOR), frames=holds_frames(JUDDER_144),
+              bound=bound)
+    assert is_finding(res, "medium") and [f.title for f in res.fixes] == ["Set Internal panel to 120 Hz"] + OFFERS
+    first = res.fixes[0]
+    assert first.fix_id == "refresh_rate" and first.params == {"device": r"\\.\DISPLAY1", "hz": 120, "monitor": MONITOR}
+    assert first.detail == ("120 Hz is 2 times the game's 60 FPS, so every frame stays on screen for the same two "
+                            "refreshes. Windows tests the mode first. A lower refresh rate can add a little delay "
+                            "before each frame shows.")
+    # a display name the fix does not take: the same offer, as advice
+    res = run("vsync_judder", screen(modes=(60, 120, 144), device=None), frames=holds_frames(JUDDER_144), bound=bound)
+    assert res.fixes[0].title == "Set Internal panel to 120 Hz" and res.fixes[0].fix_id is None
+    assert res.fixes[0].detail == ("120 Hz is 2 times the game's 60 FPS, so every frame stays on screen for the same two "
+                                   "refreshes. Settings > System > Display > Advanced display. A lower refresh rate can "
+                                   "add a little delay before each frame shows.")
+    # without the game's steady frame rate nothing divides it: the advice is as before
+    res = run("vsync_judder", screen(modes=(60, 120, 144)), frames=holds_frames(JUDDER_144), bound=EVEN_BOUND)
+    assert [f.title for f in res.fixes] == ["Turn on VRR (G-SYNC or FreeSync) if the screen supports it"] + OFFERS[1:]
+
+
+@pytest.mark.parametrize("modes, fps, offered", [
+    ((60, 120, 144), 58.83, 120), ((60, 120, 144), 58.82, None),    # 120 / 2 within 2 % of the game's rate, or not
+    ((60, 120, 144), 61.2, 120), ((60, 120, 144), 61.3, None),
+    ((60, 144), 60.0, None),                   # one refresh a frame (k = 1) is never offered
+    ((60, 90, 120, 144), 30.0, 120),           # the highest rate that divides
+    ((110, 144, 165), 55.0, 110),              # never above the display's maximum
+    ((72, 144), 72.0, None)])                  # never the rate it runs at
+def test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides(modes, fps, offered):
+    res = run("vsync_judder", screen(modes=modes), frames=holds_frames(JUDDER_144), bound=dict(EVEN_BOUND, steady_fps=fps))
+    assert is_finding(res, "medium")
+    first = res.fixes[0]
+    if offered is None:
+        assert not first.fix_id and first.title.startswith("Turn on VRR")
+    else:
+        assert first.fix_id == "refresh_rate" and first.params["hz"] == offered
+
+
+def test_the_even_rate_says_it_may_add_delay_only_where_it_lowers_the_refresh():
+    # 60 FPS on a screen at 100 Hz alternates one and two refreshes; 120 Hz raises the refresh
+    res = run("vsync_judder", screen(hz=100.0, modes=(60, 100, 120, 144)), frames=holds_at(100.0, [1, 2, 2] * 40),
+              bound=dict(EVEN_BOUND, steady_fps=60.0))
+    assert is_finding(res, "medium") and res.fixes[0].detail == (
+        "120 Hz is 2 times the game's 60 FPS, so every frame stays on screen for the same two refreshes. Windows tests "
+        "the mode first.")
 
 
 def anim_pacing(t0=0.5, t1=29.5, ms=6.4, i=1):
@@ -2185,12 +2308,13 @@ def test_a_cap_at_the_refresh_is_still_a_sensible_one():
     assert isinstance(res, rules.Cleared) and "a sensible cap" in res.text
 
 
-def full_run(cap, *, stats=None, bound=None, events=()):
+def full_run(cap, *, stats=None, bound=None, events=(), frames=None):
     st = {"frames": 3000, "avg_fps": 60.0, "duration_s": cap.duration_s}
     st.update(stats or {})
     b = {"verdict": "unknown", "notes": [], "refresh_hz": 144.0}
     b.update(bound or {})
-    return rules.run_rules(cap, {"frames": {}, "stats": st, "bound": b, "events": list(events), "event_causes": {}})
+    return rules.run_rules(cap, {"frames": frames or {}, "stats": st, "bound": b, "events": list(events),
+                                 "event_causes": {}})
 
 
 def test_unexplained_pacing_keeps_the_pacing_causes_open():
@@ -2210,6 +2334,31 @@ def test_unexplained_pacing_keeps_the_pacing_causes_open():
     claimed = anim_pacing()                                          # a cap finding claims it: fine to clear
     findings, cleared, _ = full_run(make(), bound={"verdict": "capped", "cap_fps": 100.0, "r": 0.1}, events=[claimed])
     assert any(f.cause == "frame_cap" and 1 in f.event_ids for f in findings) and "uneven_pacing" in cleared
+
+
+def test_unexplained_pacing_on_a_screen_showing_the_game_evenly_names_the_animation_error_it_leaves_open():
+    # A real recording at 120 Hz held 95 % of its frames two refreshes, and three of its 2 s windows in four were
+    # flagged by the animation error alone; "uneven pacing covered 97 % of the capture" read as if it had juddered
+    even = holds_frames([2] * 95 + [3] * 5)
+    both = LagEvent(1, "pacing", 0.5, 29.5, 8.4, {"criterion": "both", "anim_p95_ms": 9.7, "swing_pct": 12.0,
+                                                  "present_swing_pct": 55.0, "quantised_pct": 100.0})
+    findings, cleared, unchecked = full_run(make(), frames=even, bound=EVEN_BOUND, events=[both])
+    assert not any(1 in f.event_ids for f in findings) and not {"uneven_pacing", "vsync_judder"} & set(cleared)
+    assert unchecked["uneven_pacing"] == unchecked["vsync_judder"] == (
+        "the screen showed 95% of the frames for the same two refreshes, but the game's animation error reached 9.7 ms "
+        "(p95) over 97% of the capture and no rule explained it, so it is not ruled out")
+    # with no animation error read, the wording stays as it was
+    swung = LagEvent(1, "pacing", 0.5, 29.5, 8.4, {"criterion": "swing", "anim_p95_ms": None, "swing_pct": 12.0,
+                                                   "present_swing_pct": 55.0, "quantised_pct": 100.0})
+    _, _, unchecked = full_run(make(), frames=even, bound=EVEN_BOUND, events=[swung])
+    assert unchecked["uneven_pacing"].startswith("uneven pacing covered 97% of the capture (worst ")
+    # nor on a screen whose holds slip both ways (16 % off a usual two), where the old wording is true
+    anim = LagEvent(1, "pacing", 0.5, 29.5, 9.7, {"criterion": "anim", "anim_p95_ms": 9.7, "swing_pct": 0.0,
+                                                  "present_swing_pct": 0.0, "quantised_pct": 100.0})
+    _, _, unchecked = full_run(make(), frames=holds_frames([2] * 84 + [1] * 8 + [3] * 8), bound=EVEN_BOUND,
+                               events=[anim])
+    assert unchecked["uneven_pacing"] == ("uneven pacing covered 97% of the capture (worst 9.7 ms animation error) and "
+                                          "no rule explained it, so it is not ruled out")
 
 
 # -------------------------------------------------------------------------- uneven pacing ---

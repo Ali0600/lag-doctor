@@ -1,0 +1,191 @@
+[
+ {
+  "name": "an even screen at one refresh a frame",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if usual < 2 or spread >= JUDDER_SHARE:",
+  "new": "    if usual < 1 or spread >= JUDDER_SHARE:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_an_even_screen_at_one_refresh_a_frame_leaves_swinging_presents_to_uneven_pacing",
+   "tests/test_analysis_rules.py::test_refresh_rate_keeps_a_rate_that_shows_the_game_evenly_where_its_maximum_would_judder"
+  ]
+ },
+ {
+  "name": "an even screen with 10 % off its hold",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if usual < 2 or spread >= JUDDER_SHARE:",
+  "new": "    if usual < 2 or spread > JUDDER_SHARE:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_presents_that_swing_on_a_screen_showing_the_game_evenly_clear_uneven_pacing_and_vsync_judder"
+  ]
+ },
+ {
+  "name": "an even screen without whole refreshes",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if j is None or q is None or q < QUANTISED_PCT or e.bound.get(\"vrr\") is True:",
+  "new": "    if j is None or q is None or e.bound.get(\"vrr\") is True:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_only_a_fixed_refresh_that_quantises_the_display_shows_a_game_evenly"
+  ]
+ },
+ {
+  "name": "an even screen under VRR",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if j is None or q is None or q < QUANTISED_PCT or e.bound.get(\"vrr\") is True:",
+  "new": "    if j is None or q is None or q < QUANTISED_PCT:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_only_a_fixed_refresh_that_quantises_the_display_shows_a_game_evenly"
+  ]
+ },
+ {
+  "name": "uneven pacing kept on an even screen",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    even = _evenly_shown(e) if share >= UNEVEN_SHARE else None\n",
+  "new": "    even = None\n",
+  "tests": [
+   "tests/test_analysis_rules.py::test_presents_that_swing_on_a_screen_showing_the_game_evenly_clear_uneven_pacing_and_vsync_judder",
+   "tests/test_analysis_rules.py::test_only_a_fixed_refresh_that_quantises_the_display_shows_a_game_evenly",
+   "tests/test_analysis_rules.py::test_holds_that_slip_both_ways_are_never_called_fine_and_never_silence_uneven_pacing",
+   "tests/test_analysis_rules_diagnose.py::test_presents_that_swing_on_a_screen_showing_the_game_evenly_are_no_pacing_finding_and_no_offer_of_144_hz"
+  ]
+ },
+ {
+  "name": "judder left to uneven pacing on an even screen",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "not _vsync_shaped(e) and _evenly_shown(e) is None:",
+  "new": "not _vsync_shaped(e):",
+  "tests": [
+   "tests/test_analysis_rules.py::test_presents_that_swing_on_a_screen_showing_the_game_evenly_clear_uneven_pacing_and_vsync_judder",
+   "tests/test_analysis_rules.py::test_holds_that_slip_both_ways_are_never_called_fine_and_never_silence_uneven_pacing"
+  ]
+ },
+ {
+  "name": "the maximum offered past an even rate",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    even = _evenly_shown(e)\n    if even is not None:\n        # The rate",
+  "new": "    even = None\n    if even is not None:\n        # The rate",
+  "tests": [
+   "tests/test_analysis_rules.py::test_refresh_rate_keeps_a_rate_that_shows_the_game_evenly_where_its_maximum_would_judder",
+   "tests/test_analysis_rules_diagnose.py::test_presents_that_swing_on_a_screen_showing_the_game_evenly_are_no_pacing_finding_and_no_offer_of_144_hz"
+  ]
+ },
+ {
+  "name": "a maximum the rate divides stood down too",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if abs(top / round(k) - rate) > EVEN_FIT * rate:",
+  "new": "        if True:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_refresh_rate_keeps_a_rate_that_shows_the_game_evenly_where_its_maximum_would_judder"
+  ]
+ },
+ {
+  "name": "the even rate never offered",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    mode = _even_mode(e, _fin(e.bound.get(\"steady_fps\")))",
+  "new": "    mode = None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_vsync_judder_offers_first_the_refresh_rate_the_games_frame_rate_divides",
+   "tests/test_analysis_rules.py::test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides",
+   "tests/test_analysis_rules_diagnose.py::test_a_game_held_near_60_fps_on_a_144_hz_screen_is_offered_first_the_120_hz_its_rate_divides"
+  ]
+ },
+ {
+  "name": "the even rate at one refresh a frame",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "if k >= 2 and abs(m / k - fps)",
+  "new": "if k >= 1 and abs(m / k - fps)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides"
+  ]
+ },
+ {
+  "name": "the even rate's band doubled",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "abs(m / k - fps) <= EVEN_FIT * fps",
+  "new": "abs(m / k - fps) <= 2 * EVEN_FIT * fps",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides"
+  ]
+ },
+ {
+  "name": "the lowest even rate offered",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "(best is None or m > best[0])",
+  "new": "(best is None or m < best[0])",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides"
+  ]
+ },
+ {
+  "name": "an even rate above the maximum",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "m > top + REFRESH_SLACK_HZ or abs(m - hz)",
+  "new": "m > 1e9 or abs(m - hz)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides"
+  ]
+ },
+ {
+  "name": "the rate it runs at offered",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "abs(m - hz) <= REFRESH_SLACK_HZ:\n            continue",
+  "new": "abs(m - hz) < 0:\n            continue",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_even_rate_offered_is_the_highest_listed_one_the_games_frame_rate_divides"
+  ]
+ },
+ {
+  "name": "the delay told on a raise",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "if mode[0] < hz else \"\"))]",
+  "new": "if True else \"\"))]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_even_rate_says_it_may_add_delay_only_where_it_lowers_the_refresh"
+  ]
+ },
+ {
+  "name": "VRR not second beside the even rate",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "(\"Or turn\" if fixes else \"Turn\")",
+  "new": "(\"Turn\" if fixes else \"Turn\")",
+  "tests": [
+   "tests/test_analysis_rules.py::test_vsync_judder_offers_first_the_refresh_rate_the_games_frame_rate_divides"
+  ]
+ },
+ {
+  "name": "no swing over no uneven stretch",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "for ev in uneven), default=0.0)",
+  "new": "for ev in uneven))",
+  "tests": [
+   "tests/test_analysis_rules.py::test_uneven_pacing_counts_only_uneven_presents_not_display_judder"
+  ]
+ },
+ {
+  "name": "the even screen's note never said",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if even is not None and anim is not None:\n        # The screen held",
+  "new": "    if False:\n        # The screen held",
+  "tests": [
+   "tests/test_analysis_rules.py::test_unexplained_pacing_on_a_screen_showing_the_game_evenly_names_the_animation_error_it_leaves_open",
+   "tests/test_analysis_rules_diagnose.py::test_presents_that_swing_on_a_screen_showing_the_game_evenly_are_no_pacing_finding_and_no_offer_of_144_hz"
+  ]
+ },
+ {
+  "name": "the even screen's note on any screen",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if even is not None and anim is not None:\n        # The screen held",
+  "new": "    if anim is not None:\n        # The screen held",
+  "tests": [
+   "tests/test_analysis_rules.py::test_unexplained_pacing_on_a_screen_showing_the_game_evenly_names_the_animation_error_it_leaves_open"
+  ]
+ },
+ {
+  "name": "the even screen's note with no animation error",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if even is not None and anim is not None:\n        # The screen held",
+  "new": "    if even is not None:\n        # The screen held",
+  "tests": [
+   "tests/test_analysis_rules.py::test_unexplained_pacing_on_a_screen_showing_the_game_evenly_names_the_animation_error_it_leaves_open"
+  ]
+ }
+]

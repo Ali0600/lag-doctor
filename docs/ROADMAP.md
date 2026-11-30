@@ -110,7 +110,7 @@ Items are ranked by how often players ask and what the work costs. How to use th
 - [ ] **Small fixes, one batch.** The wording fixes shipped in PR #86: the readiness strip says when recordings go
   through the capture service (it asks the SCM whether the service may be started and is not disabled), Settings
   names what the library lists, and the README, `.github/SECURITY.md` and the repo's About text say Windows 11 and
-  stop promising a UAC prompt where the service records. Two remain:
+  stop promising a UAC prompt where the service records. The Game Bar check remains:
   - **Game Bar check:** it reads "could not be read, so check it" on every recording. Re-checked 2026-11-29:
     - The sampler parses each GPU engine's type every tick, but keeps only the busiest engine of any type per
       program, and only the game's busiest type reaches the capture. So no recording holds anyone's encoder use.
@@ -123,29 +123,10 @@ Items are ranked by how often players ask and what the work costs. How to use th
       encode-capable engine read 0 from other programs for the whole part, and otherwise name the program.
     - First, one positive control: Game Bar's "Record what happened" on while a game runs, to learn which process
       encodes and on which GPU of a hybrid laptop.
-  - **Refresh-rate offer:** offer 120 Hz for a game held at 60 FPS on a 144 Hz screen whose modes list 120, through
-    the existing `refresh_rate` fix. Re-checked 2026-11-29:
-    - On the owner's recordings the game is held near 60 FPS, but the bound reads it as GPU-bound, not capped.
-      `vsync_judder` fires on 11 of 14, offering only VRR, a 48 FPS cap or VSync off, and `refresh_rate` clears.
-    - A candidate rule picks the highest listed mode `m` at or below the maximum, other than the current rate, with
-      `k = round(m / fps)` of 2 or more, `m / k` within 2% of the held rate, steady FPS at least 0.95 of it, at least
-      90% of frames on whole refreshes and no VRR. It picks 120 Hz on 9 of those 14 and nothing on the rest. Allowing
-      `k = 1` would pick a 59.94 Hz mode, or flip-flop with a 120 FPS cap.
-    - `refresh_rate` must stand down on the same check, or it offers 144 Hz back after the switch: simulated at 120 Hz,
-      it did so on every recording.
-    - A model of the holds predicts 6-21% of frames still held three or more refreshes at 120 Hz, against 40-49%
-      measured at 144. One recording at 120 Hz settles it more cheaply than tuning the bands.
-    - Settled by the owner's recording at 120 Hz (the same game at the same 59 FPS): 95% of shown frames stayed two
-      refreshes and 3.4% three or more, against 40-44% three or more on the three 144 Hz recordings before it. How
-      long a frame stayed on screen changed by 0.6 ms from one frame to the next on average, against 5.4 ms. Worth
-      building.
-    - What else that recording showed, for the design:
-      - The game asked for SyncInterval 2 there (1 at 144 Hz), so it held every frame for two refreshes itself.
-      - The time from a frame's start to the screen rose from about 32 ms to 54 ms (median), so the offer's text
-        names the added delay.
-      - `refresh_rate` offered 144 Hz back on it, as simulated.
-      - `uneven_pacing` fired on the game's own present intervals swinging (9-26 ms, p5-p95) while the screen showed
-        frames evenly. Animation error's median stayed at about 3 ms, and its p95 rose from 6-9 ms to 10 ms.
+  - **Refresh-rate offer: built.** `vsync_judder` offers first the rate the game's steady frame rate divides (120 Hz
+    for about 60 FPS on a 144 Hz screen), `refresh_rate` stays cleared on a screen that shows the game evenly where
+    its maximum would judder, and `uneven_pacing` clears there (DECISIONS 2026-11-30, with what the owner's 120 Hz
+    recording measured). A cap that does not divide the refresh gets no such offer yet (DECISIONS Backlog).
 
 - [ ] **A first answer in minutes.**
   - A first-run card in the Library with "Check this PC now" (`lagdoctor check`'s path, no game, no admin).

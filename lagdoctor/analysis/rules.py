@@ -98,6 +98,8 @@ CAP_FRAC = 0.90              # LC 4.14: a cap at C < 0.9 x refresh is misconfigu
 CAP_R_MAX = 0.70             # LC 4.14: ... when r < 0.7 (the GPU has room to go faster)
 UNEVEN_SHARE = 0.10          # DESIGN: uneven pacing covers >= 10 % of the capture
 UNEVEN_PRESENT_PCT = 100.0 * ev_mod.PACING_SHARE   # LC 2.4's "> 10 % of swings >= 4 ms", on the game's presents
+EVEN_FIT = 0.02              # [inferred] a refresh rate shows a game evenly where rate / k, k whole, is within 2 % of
+                             # its frame rate: about 59 FPS holds two refreshes at 120 Hz, under 4 % of frames three
 DROPPED_PCT = 100.0 * JUDDER_SHARE   # [inferred, LC 2.4's 10 % judder share] frames never shown while the game
                              # presents faster than a fixed refresh: dropped-frame judder (A11)
 # ---- background, focus, disk, shaders (DESIGN; LC 4.6, 4.8, 4.9, 4.19) ---------------------------
@@ -640,6 +642,16 @@ def _hold_unexplained_pacing(e: _Env, findings: list[Finding], cleared: dict[str
     why = (f"uneven pacing covered {100 * share:.0f}% of {e.part} (worst "
            f"{labels.severity_text('pacing', worst.severity, worst.detail)}) and no rule explained it, so it is not "
            "ruled out")
+    even = _evenly_shown(e)
+    anim = max((x for x in (_fin(_dict(ev.detail).get("anim_p95_ms")) for ev in loose) if x is not None),
+               default=None)
+    if even is not None and anim is not None:
+        # The screen held the frames evenly, so what stays open is the motion inside them: "uneven pacing covered
+        # 97 %" read as if a real recording at 120 Hz had juddered, where three windows in four were the animation
+        # error's alone
+        why = (f"the screen showed {100 * even[1]:.0f}% of the frames for the same {_count_word(even[0])} refreshes, "
+               f"but the game's animation error reached {anim:.1f} ms (p95) over {100 * share:.0f}% of {e.part} and no "
+               "rule explained it, so it is not ruled out")
     for cause in ("uneven_pacing", "vsync_judder", "dropped_frames"):
         if cause in cleared:
             del cleared[cause]
@@ -799,7 +811,7 @@ def _hybrid_copy(cap: Capture, ctx: dict) -> Any:
     if shown_on is None:
         c.lack("static", W_DIRECT, "which GPU drives the game's display is unknown")
         return c.conclude()
-    screen = _text(disp.get("name"), 80) or _text(disp.get("device"), 40) or "the game's display"
+    screen = _screen_name(disp)
     if shown_on is game:
         c.against("static", W_DIRECT, f"the game renders on {_name(game)}, which also drives {screen}: "
                                       "no copy between GPUs")
@@ -1931,32 +1943,76 @@ def _refresh_rate(cap: Capture, ctx: dict) -> Any:
         c.lack("static", W_DIRECT, "the game's display was not found")
         return c.conclude()
     hz, top = _fin(d.get("hz")), _fin(d.get("max_hz"))
-    screen = _text(d.get("name"), 80) or _text(d.get("device"), 40) or "the game's display"
+    screen = _screen_name(d)
     if hz is None or top is None or hz <= 0 or top <= 0:
         c.lack("static", W_DIRECT, f"the refresh rates of {screen} were not read")
         return c.conclude()
     if top - hz <= REFRESH_SLACK_HZ:
         c.against("static", W_DIRECT, f"{screen} already runs at its maximum, {hz:.0f} Hz", hz, "Hz", top)
         return c.conclude()
+    even = _evenly_shown(e)
+    if even is not None:
+        # The rate shows the game evenly and the maximum would not: offering it undid the even rate vsync_judder
+        # offers, and a real recording at 120 Hz was told to go back to the 144 Hz that juddered.
+        rate = hz / even[0]
+        k = top / rate
+        if abs(top / round(k) - rate) > EVEN_FIT * rate:
+            return Cleared("refresh_rate", _sentence(
+                f"{screen} runs at {hz:.0f} Hz, below its {top:.0f} Hz maximum, but there {100 * even[1]:.0f}% of "
+                f"the game's frames stayed on screen for the same {_count_word(even[0])} refreshes; at {top:.0f} Hz "
+                f"its {rate:.0f} FPS would take {k:.1f} refreshes a frame, so frames would alternate between "
+                f"{_count_word(int(k))} and {_count_word(int(k) + 1)}"))
     c.support("static", W_DIRECT, f"{screen} runs at {hz:.0f} Hz but offers {top:.0f} Hz at this resolution",
               hz, "Hz", top)
     fps = e.avg_fps
     if e.frames_measured and (e.verdict == "vsync" or (fps is not None and fps >= LIMIT_FPS_FRAC * hz)):
         c.support("frame_timing", W_STEADY, f"and the game's {fps:.0f} FPS is held to that {hz:.0f} Hz refresh"
                   if fps else "and the game is held to that refresh rate")
-    device = d.get("device") if isinstance(d.get("device"), str) and DEVICE_RE.fullmatch(d["device"]) else None
     battery = e.power.get("on_battery") is True
     note = " A lower rate saves battery, so keep it if that is on purpose." if battery else ""
-    params: dict[str, Any] = {"device": device, "hz": int(round(top))}
-    if _monitor_path(d.get("monitor")):       # which monitor the name showed: the fix follows it to the name it has now
-        params["monitor"] = d["monitor"]
-    fixes = ([FixSuggestion(title=f"Set {screen} to {top:.0f} Hz", detail="Windows tests the mode first." + note, fix_id="refresh_rate",
-                            params=params)]
-             if device else
-             [_advice(f"Set {screen} to {top:.0f} Hz", "Settings > System > Display > Advanced display." + note)])
     return c.conclude(f"The screen runs at {hz:.0f} Hz, below its {top:.0f} Hz maximum",
                       "The display refreshes less often than it can, so it can show fewer frames per second than "
-                      "the game makes.", fixes)
+                      "the game makes.", [_rate_fix(d, screen, int(round(top)), tail=note)])
+
+
+def _screen_name(d: dict) -> str:
+    """The game's display as a player knows it: the monitor's name, else Windows' name for the display."""
+    return _text(d.get("name"), 80) or _text(d.get("device"), 40) or "the game's display"
+
+
+def _rate_fix(d: dict, screen: str, hz: int, lead: str = "", tail: str = "") -> FixSuggestion:
+    """Set the game's display to `hz`: the refresh-rate fix where the display's name is one that fix takes, else
+    advice. One offer for refresh_rate and vsync_judder, so both name the screen and the monitor alike."""
+    device = d.get("device") if isinstance(d.get("device"), str) and DEVICE_RE.fullmatch(d["device"]) else None
+    if device is None:
+        return _advice(f"Set {screen} to {hz} Hz", lead + "Settings > System > Display > Advanced display." + tail)
+    params: dict[str, Any] = {"device": device, "hz": hz}
+    if _monitor_path(d.get("monitor")):       # which monitor the name showed: the fix follows it to the name it has now
+        params["monitor"] = d["monitor"]
+    return FixSuggestion(title=f"Set {screen} to {hz} Hz", detail=lead + "Windows tests the mode first." + tail,
+                         fix_id="refresh_rate", params=params)
+
+
+def _even_mode(e: _Env, fps: float | None) -> tuple[int, int] | None:
+    """(a refresh rate the game's display lists, k) where that rate shows a game held at `fps` evenly: rate / k within
+    EVEN_FIT of `fps`, k whole and 2 or more. The highest such rate at or below the display's maximum, never the one
+    it runs at; None without one. k = 1 is left out: the screen then refreshes only as often as the game makes frames,
+    so every late frame waits a whole frame (a 60 Hz mode for 60 FPS), and a cap at the refresh flip-flops with it."""
+    d = e.display
+    if d is None or fps is None or fps <= 0:
+        return None
+    hz, top, modes = _fin(d.get("hz")), _fin(d.get("max_hz")), d.get("modes_hz")
+    if hz is None or top is None or not isinstance(modes, list):
+        return None
+    best: tuple[int, int] | None = None
+    for m in modes:
+        m = _fin(m)
+        if m is None or m <= 0 or m > top + REFRESH_SLACK_HZ or abs(m - hz) <= REFRESH_SLACK_HZ:
+            continue
+        k = round(m / fps)
+        if k >= 2 and abs(m / k - fps) <= EVEN_FIT * fps and (best is None or m > best[0]):
+            best = (int(round(m)), k)
+    return best
 
 
 def _refresh_holds(e: _Env) -> tuple[Counter, int] | None:
@@ -2016,6 +2072,25 @@ def _vsync_shaped(e: _Env) -> bool:
             and share >= JUDDER_SHARE)
 
 
+def _evenly_shown(e: _Env) -> tuple[int, float] | None:
+    """(the usual hold, the share of the displayed frames on it) where the screen showed the game evenly: on a fixed
+    refresh that quantises the display (VRR not seen, QUANTISED_PCT on whole periods), under JUDDER_SHARE of the
+    displayed frames held any other number of refreshes than the usual one, and that one is two or more. Swings in
+    the game's own presents then never reached the screen. One predicate for three rules: vsync_judder finds no
+    judder there (never leaving it to uneven_pacing), uneven_pacing clears, and refresh_rate keeps a rate whose
+    maximum would judder. A real recording at 120 Hz looked smoother to its player than the same game's at 144 Hz,
+    with 95 % of its frames held two refreshes, while its presents swung by 4 ms or more on up to 60 % of frames and
+    uneven_pacing called that the game's own jerky pacing. None otherwise. At one refresh a frame, uneven presents
+    stay uneven_pacing's, as before: the game may make frames there that are never shown."""
+    j, q = _judder(e), _fin(e.bound.get("quantised_pct"))
+    if j is None or q is None or q < QUANTISED_PCT or e.bound.get("vrr") is True:
+        return None
+    held, _, usual, _, _, spread = j
+    if usual < 2 or spread >= JUDDER_SHARE:
+        return None
+    return usual, held[usual] / sum(held.values())
+
+
 def _count_word(n: int) -> str:
     return ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[n - 1] if 1 <= n <= 9 else str(n)
 
@@ -2054,7 +2129,7 @@ def _vsync_judder(cap: Capture, ctx: dict) -> Any:
         c.lack("frame_timing", W_STEADY, "the displayed frame times were not measured")
         return c.conclude()
     held, lo, usual, other, share, spread = j
-    if _uneven_presents(e) and not _vsync_shaped(e):
+    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e) is None:
         return None                        # the game's own uneven frames: the uneven_pacing rule's case
     n = sum(held.values())
     held_for = (f"{other} or more refreshes" if other > usual else
@@ -2078,10 +2153,19 @@ def _vsync_judder(cap: Capture, ctx: dict) -> Any:
         c.against("frame_timing", W_STEADY, f"{100 * held[usual] / n:.0f}% of frames were shown for "
                                             f"{_count_word(usual)} refresh{'es' if usual > 1 else ''}: no judder",
                   100 * share, "%", 100 * JUDDER_SHARE)
-    fixes = [_advice("Turn on VRR (G-SYNC or FreeSync) if the screen supports it"),
-             _advice(f"Or cap the frame rate at {hz / (lo + 1):.0f} FPS ({_part_of_refresh(lo + 1)})",
-                     "Every frame then stays on screen for the same time."),
-             _advice("Or turn VSync off", "That trades judder for tearing.")]
+    # A rate the game's own frame rate divides comes first: every frame then stays up the same time, with no VRR, no
+    # cap and no tearing (a real recording at 144 Hz held 40-44 % of its frames three refreshes; at 120 Hz, 3 %)
+    mode = _even_mode(e, _fin(e.bound.get("steady_fps")))
+    fixes = ([_rate_fix(e.display, _screen_name(e.display), mode[0],
+                        lead=f"{mode[0]} Hz is {mode[1]} times the game's {mode[0] / mode[1]:.0f} FPS, so every frame "
+                             f"stays on screen for the same {_count_word(mode[1])} refreshes. ",
+                        tail=(" A lower refresh rate can add a little delay before each frame shows."
+                              if mode[0] < hz else ""))]
+             if mode is not None and e.display is not None else [])
+    fixes += [_advice(("Or turn" if fixes else "Turn") + " on VRR (G-SYNC or FreeSync) if the screen supports it"),
+              _advice(f"Or cap the frame rate at {hz / (lo + 1):.0f} FPS ({_part_of_refresh(lo + 1)})",
+                      "Every frame then stays on screen for the same time."),
+              _advice("Or turn VSync off", "That trades judder for tearing.")]
     why = ("The game runs a little slower than the screen refreshes, so with VSync some frames stay up twice as long "
            "as others, which looks jerky." if usual == 1 else
            f"The game runs between {hz / (lo + 1):.0f} and {hz / lo:.0f} FPS on a {hz:.0f} Hz screen, so with VSync "
@@ -2216,8 +2300,15 @@ def _uneven_pacing(cap: Capture, ctx: dict) -> Any:
         return c.conclude()
     if share >= UNEVEN_SHARE and _vsync_shaped(e):
         return None                        # holds on two adjacent refresh counts: vsync_judder's case, never fine
-    if share >= UNEVEN_SHARE:
-        swing = max(_fin(ev.detail.get("present_swing_pct")) or 0.0 for ev in uneven)
+    swing = max((_fin(ev.detail.get("present_swing_pct")) or 0.0 for ev in uneven), default=0.0)
+    even = _evenly_shown(e) if share >= UNEVEN_SHARE else None
+    if even is not None:                   # the screen held its frames evenly: the swings never reached it
+        c.against("frame_timing", W_STEADY, f"the game's own frame times swung by {ev_mod.PACING_SWING_MS:.0f} ms or "
+                                            f"more on up to {swing:.0f}% of frames, but the screen showed "
+                                            f"{100 * even[1]:.0f}% of them for the same {_count_word(even[0])} "
+                                            "refreshes, so the swings did not reach it",
+                  100 * (1 - even[1]), "%", 100 * JUDDER_SHARE)
+    elif share >= UNEVEN_SHARE:
         # A1: one frame-time pattern is a steady metric past its threshold, never a direct readout (LC 5.1)
         c.support("frame_timing", W_STEADY, f"the game's own frame times swung by {ev_mod.PACING_SWING_MS:.0f} ms or "
                                             f"more on up to {swing:.0f}% of frames, over "

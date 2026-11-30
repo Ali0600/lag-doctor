@@ -2,6 +2,10 @@
 
 ## Backlog: alternatives worth trying later
 
+- **The even refresh rate for a frame-rate cap that does not divide the refresh** (a 60 FPS cap on a 144 Hz
+  screen), as `vsync_judder` offers it for a game held near 60 FPS: `frame_cap` offers only to raise the cap or halve
+  the refresh, and says nothing where the GPU is already busy most of each frame (2026-11-30). Revisit hook:
+  `rules._frame_cap`'s whole-multiple branch, through `rules._even_mode`.
 - **A per-game "plays offline" switch in the app**, which records without the network side for that game: worth
   it if a game whose traffic goes through another program it did not start reads as offline, so its network
   problems are hidden (2026-11-28). Revisit hook: the app's recorder arguments (`--no-network`, which a terminal
@@ -248,6 +252,44 @@
   after "Keep the MSI", with `id-token` and `attestations` rights), so anyone can check which workflow and commit built
   the file; worth trying with signing. Release immutability, a repository setting that is the owner's, would attest
   each published release on its own (2026-11-26, Stage 5). Revisit hook: ci.yml's msi job.
+
+---
+
+## 2026-11-30: A screen that shows the game evenly, and the refresh rate its frame rate divides
+
+The owner recorded the same game at 120 Hz (the same 59 FPS) after three recordings at 144 Hz: 95 % of its frames
+stayed two refreshes and 3.4 % three or more, against 40-44 % three or more at 144 Hz, and its present intervals swung
+(9-26 ms, p5-p95) because the game asked for SyncInterval 2 there. Its report still called that uneven pacing and
+offered 144 Hz back. Asked whether it looked smoother, the owner said "i definitely noticed a difference in the
+stuttering with 120Hz", and, told the report would stop calling such a recording uneven pacing, "Ok, let's fix this".
+
+What `uneven_pacing` says when the game's presents swing but the screen shows its frames evenly:
+- **A: clear on the screen's evenness (chosen, on the owner's answer above)**: `rules._evenly_shown` (under 10 % of
+  the displayed frames off one hold of two refreshes or more, frames quantised, no VRR) clears `uneven_pacing` and lets
+  `vsync_judder` say "no judder". A11 still holds the pacing causes open while pacing events no finding claims cover
+  10 % of the recording, and its note now says the screen was even and names the animation error. Its animation error
+  flagged three windows in four alone on that recording. A side effect: on that recording `dropped_frames`, cleared
+  before (the game presented 61 FPS, slower than the refresh), is held open with the others.
+- **B: clear only where the animation error is small too (rejected)**: PresentMon's animation error, estimated from
+  when the game starts each frame, read 6-10 ms (p95) at both rates in that game, so B never clears there while the
+  player saw the difference.
+- **C: keep the finding (rejected)**: it blamed the game's hand-offs for jerky motion the player did not see, and its
+  fixes (a cap a little below, VRR) were not what helped.
+
+How to offer the rate the game's frame rate divides:
+- **A: first among `vsync_judder`'s fixes, through the `refresh_rate` fix, with `refresh_rate` cleared on the same
+  evenness (chosen by the agent: the owner's "do A" of 2026-11-29 took the batch that held this offer, and the
+  recording settled that it helps)**: the judder finding is where the cause is named; on the owner's 50 recordings it
+  moved only the nine at 144 Hz near 60 FPS, now offered 120 Hz, and the one at 120 Hz.
+- **B: `refresh_rate` offers the even rate instead of the maximum (rejected)**: it runs on any screen below its
+  maximum and says nothing on one at its maximum, where the judder is.
+- **C: a rule of its own (rejected)**: a second finding on the same judder.
+- **k = 1 (rejected)**: a rate equal to the game's (60 Hz for 60 FPS) shows it evenly too, but every late frame then
+  waits a whole frame, and it would flip-flop with a cap at the refresh.
+- **A cap that does not divide the refresh (deferred, worth trying)**: Backlog.
+
+Revisit hook: `rules._evenly_shown`, `rules._even_mode` and `EVEN_FIT` (2 %, inferred: about 59 FPS keeps under 4 %
+of its frames at three refreshes at 120 Hz).
 
 ---
 
