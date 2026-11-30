@@ -1,0 +1,355 @@
+[
+ {
+  "name": "dns: the list is skipped even when asked",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "_GAA_DNS_FLAGS = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST",
+  "new": "_GAA_DNS_FLAGS = _GAA_FLAGS",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_the_dns_server_list_is_asked_of_windows_only_when_wanted",
+   "tests/test_netmon_live.py::test_each_adapters_dns_servers_match_get_dnsclientserveraddress"
+  ]
+ },
+ {
+  "name": "dns: never asked of Windows",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "_GAA_DNS_FLAGS if dns else _GAA_FLAGS",
+  "new": "_GAA_FLAGS",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_the_dns_server_list_is_asked_of_windows_only_when_wanted"
+  ]
+ },
+ {
+  "name": "dns: always asked of Windows",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "_GAA_DNS_FLAGS if dns else _GAA_FLAGS",
+  "new": "_GAA_DNS_FLAGS",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_the_dns_server_list_is_asked_of_windows_only_when_wanted"
+  ]
+ },
+ {
+  "name": "dns: the parse is not told to read it",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "return _parse_adapters(ctypes.addressof(buf), have, dns=dns)",
+  "new": "return _parse_adapters(ctypes.addressof(buf), have)",
+  "tests": [
+   "tests/test_netmon_live.py::test_each_adapters_dns_servers_match_get_dnsclientserveraddress"
+  ]
+ },
+ {
+  "name": "dns: the list is never walked",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "        if dns:\n            servers: list[str] = []",
+  "new": "        if False:\n            servers: list[str] = []",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_each_adapters_dns_servers_are_read_only_when_asked_for"
+  ]
+ },
+ {
+  "name": "dns: the list is walked unasked",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "        if dns:\n            servers: list[str] = []",
+  "new": "        if True:\n            servers: list[str] = []",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_each_adapters_dns_servers_are_read_only_when_asked_for"
+  ]
+ },
+ {
+  "name": "dns: an entry is read without its bounds check",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "                entry(d_ptr, _DNS_READ, \"a DNS server\")",
+  "new": "                pass",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_each_adapters_dns_servers_are_read_only_when_asked_for",
+   "tests/test_netmon_winapi.py::test_a_dns_server_entry_that_does_not_fit_or_never_ends_is_refused"
+  ]
+ },
+ {
+  "name": "dns: a list that never ends is taken",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "            else:\n                raise _layout_error(\"an adapter's DNS server list never ended\")",
+  "new": "            else:\n                pass",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_a_dns_server_entry_that_does_not_fit_or_never_ends_is_refused"
+  ]
+ },
+ {
+  "name": "dns: only the first server",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "                d_ptr = d.Next or 0",
+  "new": "                d_ptr = 0",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_each_adapters_dns_servers_are_read_only_when_asked_for"
+  ]
+ },
+ {
+  "name": "dns: the servers are dropped",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "                if text is not None:\n                    servers.append(text)",
+  "new": "                if False:\n                    servers.append(text)",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_each_adapters_dns_servers_are_read_only_when_asked_for"
+  ]
+ },
+ {
+  "name": "dns_servers: any adapter's list",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "        if adapter[\"if_index\"] == if_index:",
+  "new": "        if True:",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_dns_servers_are_those_of_the_one_interface_asked_for"
+  ]
+ },
+ {
+  "name": "dns_servers: asks without the DNS list",
+  "file": "lagdoctor/winapi/iphlp.py",
+  "old": "    for adapter in adapter_addresses(dns=True):",
+  "new": "    for adapter in adapter_addresses():",
+  "tests": [
+   "tests/test_netmon_winapi.py::test_dns_servers_are_those_of_the_one_interface_asked_for"
+  ]
+ },
+ {
+  "name": "route_dns_servers: none",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "    return iphlp.dns_servers(best[\"if_index\"]) if best else []",
+  "new": "    return []",
+  "tests": [
+   "tests/test_etw_flows.py::test_route_dns_servers_are_the_interface_toward_the_server"
+  ]
+ },
+ {
+  "name": "fallbacks: this PC and the first are asked again",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if ip is None or ip in skip or ip in out:",
+  "new": "        if ip is None or ip in out:",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: a server twice",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if ip is None or ip in skip or ip in out:",
+  "new": "        if ip is None or ip in skip:",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: the first is asked again",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "    skip = mine | {normalize_ip(first) if isinstance(first, str) else None}",
+  "new": "    skip = mine",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: this PC's own address",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "    mine = {normalize_ip(x) for x in local if isinstance(x, str)}",
+  "new": "    mine = set()",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: loopback",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "new": "        if (addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: link-local",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "new": "        if (addr.is_loopback or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: multicast",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "new": "        if (addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_reserved",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: unspecified",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "new": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_reserved",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: reserved",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved",
+  "new": "        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: site-local",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                or (addr.version == 6 and addr.is_site_local)):",
+  "new": "                or False):",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: no limit",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        if len(out) >= MAX_FALLBACK_SERVERS:",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "fallbacks: the whole list read",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "    for text in itertools.islice(servers, MAX_LISTED_SERVERS):",
+  "new": "    for text in servers:",
+  "tests": [
+   "tests/test_etw_flows.py::test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc"
+  ]
+ },
+ {
+  "name": "selftest: never falls back",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                if asked == 1:",
+  "new": "                if False:",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it"
+  ]
+ },
+ {
+  "name": "selftest: a server that answered does not decide",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                if verdict[\"verified\"] or answered:",
+  "new": "                if verdict[\"verified\"]:",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_answers_decides_and_nothing_else_is_asked"
+  ]
+ },
+ {
+  "name": "selftest: one reply counts as an answer",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                answered = bool(traffic[\"udp_reply\"] and traffic[\"tcp_reply\"])",
+  "new": "                answered = bool(traffic[\"udp_reply\"] or traffic[\"tcp_reply\"])",
+  "tests": [
+   "tests/test_etw_tracker.py::test_when_no_server_answers_both_queries_the_selftest_says_so_and_lists_each_try"
+  ]
+ },
+ {
+  "name": "selftest: a server that did not answer is waited on",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "SELFTEST_WAIT_S if answered else 0.0",
+  "new": "SELFTEST_WAIT_S",
+  "tests": [
+   "tests/test_etw_tracker.py::test_when_no_server_answers_both_queries_the_selftest_says_so_and_lists_each_try"
+  ]
+ },
+ {
+  "name": "selftest: the last try listed as earlier too",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                if servers:\n                    earlier.append(traffic)\n                else:",
+  "new": "                earlier.append(traffic)\n                if servers:\n                    pass\n                else:",
+  "tests": [
+   "tests/test_etw_tracker.py::test_when_no_server_answers_both_queries_the_selftest_says_so_and_lists_each_try"
+  ]
+ },
+ {
+  "name": "selftest: no answer from one server said as the judge's reason",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                    verdict[\"reason\"] = (\"no answer to its DNS queries\" if asked == 1 else",
+  "new": "                    verdict[\"reason\"] = (verdict[\"reason\"] if asked == 1 else",
+  "tests": [
+   "tests/test_etw_tracker.py::test_without_servers_to_fall_back_on_the_selftest_ends_with_the_first"
+  ]
+ },
+ {
+  "name": "selftest: no answer from several said as the judge's reason",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "f\"no answer to its DNS queries from any of the {asked} servers it asked\")",
+  "new": "verdict[\"reason\"])",
+  "tests": [
+   "tests/test_etw_tracker.py::test_when_no_server_answers_both_queries_the_selftest_says_so_and_lists_each_try"
+  ]
+ },
+ {
+  "name": "selftest: the earlier tries not kept",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "            if earlier:\n                verdict[\"earlier\"] = earlier",
+  "new": "            if False:\n                verdict[\"earlier\"] = earlier",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it"
+  ]
+ },
+ {
+  "name": "selftest: why no fallback was read not kept",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "            if fallback_error:\n                verdict[\"fallback_error\"] = fallback_error",
+  "new": "            if False:\n                verdict[\"fallback_error\"] = fallback_error",
+  "tests": [
+   "tests/test_etw_tracker.py::test_without_servers_to_fall_back_on_the_selftest_ends_with_the_first"
+  ]
+ },
+ {
+  "name": "selftest: a failed lookup ends the self-test",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "        except Exception as exc:  # noqa: BLE001 - no fallback leaves the first try's verdict, unverified",
+  "new": "        except ValueError as exc:  # noqa: BLE001 - no fallback leaves the first try's verdict, unverified",
+  "tests": [
+   "tests/test_etw_tracker.py::test_without_servers_to_fall_back_on_the_selftest_ends_with_the_first"
+  ]
+ },
+ {
+  "name": "selftest: the lookup asks about another server",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "            return selftest_fallbacks(self._fallback_fn(self._selftest_server), self._local_fn(),",
+  "new": "            return selftest_fallbacks(self._fallback_fn(\"0.0.0.0\"), self._local_fn(),",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it"
+  ]
+ },
+ {
+  "name": "selftest: this PC's own addresses not left out",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "            return selftest_fallbacks(self._fallback_fn(self._selftest_server), self._local_fn(),",
+  "new": "            return selftest_fallbacks(self._fallback_fn(self._selftest_server), (),",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it"
+  ]
+ },
+ {
+  "name": "selftest: a fallback judged as the first server",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "tcp_port=traffic[\"tcp_port\"], remote_ip=server, remote_port=self._selftest_port)",
+  "new": "tcp_port=traffic[\"tcp_port\"], remote_ip=self._selftest_server, remote_port=self._selftest_port)",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it"
+  ]
+ },
+ {
+  "name": "selftest: a server that answered is never waited on",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "            if verdict[\"verified\"] or clock.now() >= deadline or self.stopping:\n                return verdict",
+  "new": "            if True:\n                return verdict",
+  "tests": [
+   "tests/test_etw_tracker.py::test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it"
+  ]
+ }
+]

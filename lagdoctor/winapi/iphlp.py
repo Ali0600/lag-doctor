@@ -115,6 +115,11 @@ class IP_ADAPTER_UNICAST_ADDRESS_LH(ctypes.Structure):    # 64 bytes (SDK um\IPT
                 ("LeaseLifetime", ctypes.c_ulong), ("OnLinkPrefixLength", ctypes.c_ubyte)]
 
 
+class IP_ADAPTER_DNS_SERVER_ADDRESS_XP(ctypes.Structure):  # 32 bytes (SDK um\IPTypes.h:213-224)
+    _fields_ = [("Length", ctypes.c_ulong), ("Reserved", wintypes.DWORD), ("Next", ctypes.c_void_p),
+                ("Address", SOCKET_ADDRESS)]
+
+
 class IP_ADAPTER_ADDRESSES_LH(ctypes.Structure):          # 448 bytes (SDK um\IPTypes.h:286-350)
     _fields_ = [("Length", ctypes.c_ulong), ("IfIndex", ctypes.c_ulong), ("Next", ctypes.c_void_p),
                 ("AdapterName", ctypes.c_void_p), ("FirstUnicastAddress", ctypes.c_void_p),
@@ -140,12 +145,15 @@ _check_size(MIB_IPFORWARD_ROW2, 104, "NE 1.5")
 _check_size(MIB_IF_ROW2, 1352, "NE 1.5, WT 11.1")
 _check_size(SOCKET_ADDRESS, 16, "SDK shared\\ws2def.h")
 _check_size(IP_ADAPTER_UNICAST_ADDRESS_LH, 64, "SDK um\\IPTypes.h")
+_check_size(IP_ADAPTER_DNS_SERVER_ADDRESS_XP, 32, "SDK um\\IPTypes.h")
 _check_size(IP_ADAPTER_ADDRESSES_LH, 448, "SDK um\\IPTypes.h")
 for _struct, _field, _off in (
         (MIB_IF_ROW2, "InterfaceIndex", 8), (MIB_IF_ROW2, "Alias", 28), (MIB_IF_ROW2, "Type", 1128),
         (MIB_IF_ROW2, "OperStatus", 1156), (MIB_IF_ROW2, "TransmitLinkSpeed", 1192), (MIB_IF_ROW2, "InOctets", 1208),
         (MIB_IF_ROW2, "OutOctets", 1280), (MIB_IF_ROW2, "OutQLen", 1344),        # NE 1.5 / log #24 and WT 11.1
         (IP_ADAPTER_UNICAST_ADDRESS_LH, "Next", 8), (IP_ADAPTER_UNICAST_ADDRESS_LH, "Address", 16),
+        (IP_ADAPTER_DNS_SERVER_ADDRESS_XP, "Next", 8), (IP_ADAPTER_DNS_SERVER_ADDRESS_XP, "Address", 16),
+        (IP_ADAPTER_ADDRESSES_LH, "FirstDnsServerAddress", 48),
         (IP_ADAPTER_ADDRESSES_LH, "Next", 8), (IP_ADAPTER_ADDRESSES_LH, "FirstUnicastAddress", 24),
         (IP_ADAPTER_ADDRESSES_LH, "FriendlyName", 72), (IP_ADAPTER_ADDRESSES_LH, "Ipv6IfIndex", 108),
         (IP_ADAPTER_ADDRESSES_LH, "Luid", 224), (IP_ADAPTER_ADDRESSES_LH, "FirstDnsSuffix", 440)):  # the SDK's
@@ -170,9 +178,11 @@ _iphlpapi.GetAdaptersAddresses.restype = wintypes.ULONG
 _tls = threading.local()         # one reusable MIB_IF_ROW2 per calling thread
 MAX_ROUTES = 65_536              # sanity bound on the route table walk
 
-# Only the unicast lists are read, so the others are left out (SDK um\IPTypes.h:403-405).
+# Only the unicast lists are read, and the DNS servers when asked, so the others are left out (SDK
+# um\IPTypes.h:403-405).
 GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_DNS_SERVER = 0x0002, 0x0004, 0x0008
 _GAA_FLAGS = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER
+_GAA_DNS_FLAGS = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST
 GAA_START_BYTES = 16 * 1024      # Microsoft's advice is to start at 15 KB; about 17 KB was needed here (11 adapters)
 GAA_MAX_BYTES = 16 << 20
 GAA_HEADROOM = 4096              # adapters can appear between the call that was too small and the retry
@@ -182,6 +192,7 @@ NAME_CHARS = 257                 # IF_MAX_STRING_SIZE + 1, the size of MIB_IF_RO
 # The fields read from each entry end here, so the Length Windows writes into it must reach at least this far.
 _ADAPTER_READ = IP_ADAPTER_ADDRESSES_LH.Ipv6IfIndex.offset + ctypes.sizeof(ctypes.c_ulong)
 _UNICAST_READ = IP_ADAPTER_UNICAST_ADDRESS_LH.Address.offset + ctypes.sizeof(SOCKET_ADDRESS)
+_DNS_READ = IP_ADAPTER_DNS_SERVER_ADDRESS_XP.Address.offset + ctypes.sizeof(SOCKET_ADDRESS)
 _SOCKADDR_SIZE = {AF_INET: ctypes.sizeof(SOCKADDR_IN), AF_INET6: ctypes.sizeof(SOCKADDR_IN6)}
 
 
@@ -360,11 +371,12 @@ def _layout_error(msg: str) -> OSError:
     return err
 
 
-def adapter_addresses(*, start_bytes: int = GAA_START_BYTES) -> list[dict]:
+def adapter_addresses(*, start_bytes: int = GAA_START_BYTES, dns: bool = False) -> list[dict]:
     """Every adapter's unicast IPv4 and IPv6 addresses (GetAdaptersAddresses; no process handles), in Windows' order:
     [{alias, if_index, addresses: [text]}]. Adapters that are down are listed too, as psutil.net_if_addrs() lists
     them. An IPv6 link-local address carries its zone ("fe80::1%8"), as best_route() writes one; if_index is 0
-    when neither IPv4 nor IPv6 is bound to the adapter."""
+    when neither IPv4 nor IPv6 is bound to the adapter. With `dns`, each entry also holds `dns`: the DNS servers
+    Windows lists for the adapter, as text in its order (a VPN sets its own on its tunnel)."""
     if isinstance(start_bytes, bool) or not isinstance(start_bytes, int) or not 0 < start_bytes <= GAA_MAX_BYTES:
         raise ValueError(f"start_bytes must be 1..{GAA_MAX_BYTES}, got {start_bytes!r}")
     size = start_bytes
@@ -372,9 +384,10 @@ def adapter_addresses(*, start_bytes: int = GAA_START_BYTES) -> list[dict]:
         buf = (ctypes.c_ulonglong * ((size + 7) // 8))()      # 8-byte aligned: the entries hold pointers
         have = ctypes.sizeof(buf)
         asked = wintypes.ULONG(have)
-        rc = _iphlpapi.GetAdaptersAddresses(AF_UNSPEC, _GAA_FLAGS, None, buf, ctypes.byref(asked))
+        rc = _iphlpapi.GetAdaptersAddresses(AF_UNSPEC, _GAA_DNS_FLAGS if dns else _GAA_FLAGS, None, buf,
+                                            ctypes.byref(asked))
         if rc == 0:
-            return _parse_adapters(ctypes.addressof(buf), have)
+            return _parse_adapters(ctypes.addressof(buf), have, dns=dns)
         if rc == ERROR_NO_DATA:
             return []
         if rc != ERROR_BUFFER_OVERFLOW:
@@ -386,10 +399,19 @@ def adapter_addresses(*, start_bytes: int = GAA_START_BYTES) -> list[dict]:
     raise OSError(0, "GetAdaptersAddresses kept asking for a bigger buffer")
 
 
-def _parse_adapters(base: int, size: int) -> list[dict]:
-    """Walk the lists GetAdaptersAddresses wrote into the buffer at `base`. Every entry, string and socket
-    address it points to lies inside that buffer, so a pointer that leads outside it means the layout drifted:
-    that is an OSError, never a read of memory that is not ours."""
+def dns_servers(if_index: int) -> list[str]:
+    """The DNS servers Windows lists for the interface `if_index` (adapter_addresses with `dns`), in its order; []
+    when no adapter has that index or it lists none."""
+    for adapter in adapter_addresses(dns=True):
+        if adapter["if_index"] == if_index:
+            return list(adapter["dns"])
+    return []
+
+
+def _parse_adapters(base: int, size: int, *, dns: bool = False) -> list[dict]:
+    """Walk the lists GetAdaptersAddresses wrote into the buffer at `base`, each adapter's DNS servers too with
+    `dns`. Every entry, string and socket address it points to lies inside that buffer, so a pointer that leads
+    outside it means the layout drifted: that is an OSError, never a read of memory that is not ours."""
     end = base + size
 
     def entry(ptr: int, read: int, what: str) -> int:
@@ -423,6 +445,21 @@ def _parse_adapters(base: int, size: int) -> list[dict]:
             raise _layout_error("an adapter's address list never ended")
         out.append({"alias": _wide_text(a.FriendlyName or 0, base, end), "if_index": int(a.IfIndex or a.Ipv6IfIndex),
                     "addresses": addresses})
+        if dns:
+            servers: list[str] = []
+            d_ptr = a.FirstDnsServerAddress or 0
+            for _ in range(MAX_ADAPTER_ADDRESSES + 1):  # the last turn only sees the list end
+                if not d_ptr:
+                    break
+                entry(d_ptr, _DNS_READ, "a DNS server")
+                d = IP_ADAPTER_DNS_SERVER_ADDRESS_XP.from_address(d_ptr)
+                text = _socket_address_text(d.Address, base, end)
+                if text is not None:
+                    servers.append(text)
+                d_ptr = d.Next or 0
+            else:
+                raise _layout_error("an adapter's DNS server list never ended")
+            out[-1]["dns"] = servers
         ptr = a.Next or 0
         if not ptr:
             return out

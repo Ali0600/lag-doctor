@@ -7,6 +7,7 @@ tests of the capture's judge at the end run it on the fake machine of test_netmo
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import socket
@@ -144,6 +145,35 @@ def test_adapter_addresses_match_psutil_adapter_by_adapter():
     assert any(len(a["addresses"]) > 1 for a in mine)         # an adapter's second address was read too (loopback)
     for a in mine:                                            # a link-local zone is its adapter's index
         assert all(t.split("%")[1] == str(a["if_index"]) for t in a["addresses"] if "%" in t), a
+
+
+def _dns_by_index() -> dict[int, set[str]]:
+    """Get-DnsClientServerAddress: each interface's DNS servers, IPv4 and IPv6 together, read without lag-doctor."""
+    cmd = "Get-DnsClientServerAddress | Select-Object InterfaceIndex,ServerAddresses | ConvertTo-Json -Compress"
+    out = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True,
+                         text=True, timeout=90, check=True).stdout.strip()
+    rows = json.loads(out) if out else []
+    by: dict[int, set[str]] = {}
+    for r in [rows] if isinstance(rows, dict) else rows:
+        by.setdefault(int(r["InterfaceIndex"]), set()).update(
+            ipaddress.ip_address(x).compressed for x in (r.get("ServerAddresses") or []))
+    return by
+
+
+def test_each_adapters_dns_servers_match_get_dnsclientserveraddress():
+    before = _dns_by_index()
+    mine = iphlp.adapter_addresses(dns=True)
+    after = _dns_by_index()
+    checked = 0
+    for a in mine:
+        i = a["if_index"]
+        if i in before and before.get(i) == after.get(i):        # unchanged while read: one answer to compare with
+            assert {ipaddress.ip_address(x.split("%")[0]).compressed for x in a["dns"]} == before[i], a["alias"]
+            checked += 1
+    assert checked and any(a["dns"] for a in mine), (len(mine), sorted(before))
+    route = iphlp.best_route("1.1.1.1")
+    if route is not None:
+        assert iphlp.dns_servers(route["if_index"]) == next(a["dns"] for a in mine if a["if_index"] == route["if_index"])
 
 
 # ---------------------------------------------------------------- wlan ---

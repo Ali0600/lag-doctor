@@ -1008,7 +1008,14 @@ payload PID (a PID scope filter does not work for kernel providers, NE 4.5), com
 `EventHeader.TimeStamp` with a 2 s reorder buffer, classify the remote end against the local address set,
 and pick the server flow and gaps per NE 4.6. Until an elevated self-test (one UDP and one TCP DNS query for
 example.com to 1.1.1.1:53, sent once when the real session starts) proves which field is the remote address,
-`layout` is "unverified" and the report says so.
+`layout` is "unverified" and the report says so. A VPN may let DNS reach only its own servers, so when 1.1.1.1 does
+not answer both queries, the self-test asks in turn at most `MAX_FALLBACK_SERVERS` (2) of the DNS servers Windows
+lists for the interface toward it (`route_dns_servers`: `iphlp.best_route`, then `iphlp.dns_servers`, read from
+GetAdaptersAddresses' DNS server list), each off this PC (`selftest_fallbacks`: no loopback, link-local, site-local,
+multicast, unspecified or reserved address, none of the PC's own). A server that answered both decides, its events
+seen or not; one that did not is never waited on. Health's `selftest` keeps the deciding try in `traffic`, any before
+it in `earlier`, why the fallback list could not be read in `fallback_error`, and the reason "no answer to its DNS
+queries" (with how many servers it asked) when none answered.
 - Only UDP flows of the game's PIDs are timed; TCP counts toward per-process bytes, retransmits to health.
 - Gap kinds when several apply: local over delay over loss (local = our own send silence covers at least
   half of the receive gap). A packet delivered later than the reorder window cannot make a phantom gap: a gap

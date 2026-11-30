@@ -25,6 +25,7 @@ from __future__ import annotations
 import bisect
 import heapq
 import ipaddress
+import itertools
 import math
 import os
 import secrets
@@ -116,6 +117,11 @@ PIDS_EVERY_S, NAMES_EVERY_S, LOCAL_EVERY_S, HEALTH_EVERY_S = 1.0, 5.0, 10.0, 10.
 PUMP_EVERY_S = 1.0              # how often the consumer thread is checked, so its death is timed
 SELFTEST_WAIT_S = 4.0           # flush timer 1 s (NE 5.3) plus slack
 SELFTEST_SERVER = "1.1.1.1"     # the default internet anchor (DESIGN network); answers DNS on UDP and TCP
+# When SELFTEST_SERVER does not answer, at most this many of the DNS servers of the interface toward it are asked
+# instead: a VPN may let DNS reach only its own servers (one VPN's tunnel refused 1.1.1.1 on UDP and TCP, and its
+# own two servers answered both).
+MAX_FALLBACK_SERVERS = 2
+MAX_LISTED_SERVERS = 64         # how many listed servers are looked at for those, at most
 
 # When lag-doctor itself stops SESSION_NAME by name (closing the console window does, cli._ConsoleControl), it
 # says so first, so the tracker reads its consumer ending as a requested stop, never as one "by itself".
@@ -772,6 +778,35 @@ def selftest_traffic(server_ip: str, udp_port: int = 53, tcp_port: int = 53, tim
     return out
 
 
+def route_dns_servers(dest: str) -> list[str]:
+    """The DNS servers Windows lists for the interface traffic toward `dest` leaves through (iphlp.best_route,
+    iphlp.dns_servers), in its order; [] without a route. A VPN lists its own on its tunnel."""
+    best = iphlp.best_route(dest)
+    return iphlp.dns_servers(best["if_index"]) if best else []
+
+
+def selftest_fallbacks(servers: Iterable[Any], local: Iterable[Any], first: str) -> list[str]:
+    """The servers the self-test asks after `first` did not answer: each listed address a query reaches without a
+    zone and that is not this PC's own (no loopback, link-local, site-local, multicast, unspecified or reserved
+    address, none of `local`, not `first`), once each, in their order, at most MAX_FALLBACK_SERVERS. A query to the
+    PC itself would make events with both ends local, which prove no field."""
+    mine = {normalize_ip(x) for x in local if isinstance(x, str)}
+    skip = mine | {normalize_ip(first) if isinstance(first, str) else None}
+    out: list[str] = []
+    for text in itertools.islice(servers, MAX_LISTED_SERVERS):
+        ip = normalize_ip(text) if isinstance(text, str) else None     # a zone goes with a link-local address
+        if ip is None or ip in skip or ip in out:
+            continue
+        addr = ipaddress.ip_address(ip)
+        if (addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified or addr.is_reserved
+                or (addr.version == 6 and addr.is_site_local)):
+            continue
+        out.append(ip)
+        if len(out) >= MAX_FALLBACK_SERVERS:
+            break
+    return out
+
+
 SELFTEST_EVENTS = (("udp", "send"), ("udp", "recv"), ("tcp", "send"), ("tcp", "recv"))  # 42, 43, 10, 11
 
 
@@ -822,6 +857,7 @@ class FlowTracker(Collector):
     def __init__(self, game_pids: Iterable[int] | Callable[[], Iterable[int]], *,
                  names: Callable[[Iterable[int]], dict[int, str]] | None = None,
                  selftest: bool = True, selftest_server: str = SELFTEST_SERVER, selftest_port: int = 53,
+                 fallback_servers: Callable[[str], Iterable[str]] = route_dns_servers,
                  session_factory: Callable[..., Any] = etw.RealtimeSession,
                  local_addrs: Callable[[], Iterable[str]] = local_addresses,
                  relay: Any = None) -> None:
@@ -835,7 +871,8 @@ class FlowTracker(Collector):
         self._selftest_on = selftest
         self._selftest_server = normalize_ip(selftest_server) or selftest_server
         self._selftest_port = selftest_port
-        self.selftest_traffic: dict | None = None    # what the self-test sent, once it has
+        self._fallback_fn = fallback_servers
+        self.selftest_traffic: dict | None = None    # what the self-test sent, once it has (its latest try)
         self._session_factory = session_factory
         self._local_fn = local_addrs
         self._lock = threading.Lock()
@@ -1147,25 +1184,56 @@ class FlowTracker(Collector):
         self.publish(server=f"{server.key[2]}:{server.key[3]}" if server else None,
                      server_ip=server.key[2] if server else None, server_pps=last, gaps=gaps)
 
+    def _judge(self, probe: deque[Packet], traffic: dict, server: str, wait_s: float) -> dict:
+        """judge_selftest over the probe's packets for one try, again until it verifies or `wait_s` has passed."""
+        deadline = clock.now() + wait_s
+        while True:
+            with self._lock:
+                packets = list(probe)
+            verdict = judge_selftest(packets, pid=self._own_pid, udp_port=traffic["udp_port"],
+                                     tcp_port=traffic["tcp_port"], remote_ip=server, remote_port=self._selftest_port)
+            if verdict["verified"] or clock.now() >= deadline or self.stopping:
+                return verdict
+            self._stop_event.wait(0.2)
+
+    def _fallbacks(self) -> tuple[list[str], str | None]:
+        """The servers to ask once SELFTEST_SERVER did not answer (selftest_fallbacks of the DNS servers on the route
+        toward it), and why none could be read, if so: then the self-test ends with the one server, as before."""
+        try:
+            return selftest_fallbacks(self._fallback_fn(self._selftest_server), self._local_fn(),
+                                      self._selftest_server), None
+        except Exception as exc:  # noqa: BLE001 - no fallback leaves the first try's verdict, unverified
+            return [], f"{type(exc).__name__}: {exc}"
+
     def _run_selftest(self) -> None:
         probe: deque[Packet] = deque(maxlen=MAX_PROBE)
         with self._lock:
             self._probe = probe
         try:
-            traffic = selftest_traffic(self._selftest_server, self._selftest_port, self._selftest_port)
-            self.selftest_traffic = traffic
+            servers, earlier, asked = [self._selftest_server], [], 0
             verdict: dict = {"verified": False, "reason": "no events seen"}
-            deadline = clock.now() + SELFTEST_WAIT_S
-            while not self.stopping:
-                with self._lock:
-                    packets = list(probe)
-                verdict = judge_selftest(packets, pid=self._own_pid, udp_port=traffic["udp_port"],
-                                         tcp_port=traffic["tcp_port"], remote_ip=self._selftest_server,
-                                         remote_port=self._selftest_port)
-                if verdict["verified"] or clock.now() >= deadline:
-                    break
-                self._stop_event.wait(0.2)
-            verdict["traffic"] = traffic
+            fallback_error = None
+            while servers and not self.stopping:
+                server = servers.pop(0)
+                asked += 1
+                traffic = selftest_traffic(server, self._selftest_port, self._selftest_port)
+                self.selftest_traffic = traffic
+                answered = bool(traffic["udp_reply"] and traffic["tcp_reply"])
+                verdict = self._judge(probe, traffic, server, SELFTEST_WAIT_S if answered else 0.0)
+                verdict["traffic"] = traffic
+                if verdict["verified"] or answered:
+                    break        # a server that answered both decides: its events show whether the trace sees them
+                if asked == 1:   # the first did not answer: a VPN may let DNS reach only its own servers
+                    servers, fallback_error = self._fallbacks()
+                if servers:
+                    earlier.append(traffic)
+                else:
+                    verdict["reason"] = ("no answer to its DNS queries" if asked == 1 else
+                                         f"no answer to its DNS queries from any of the {asked} servers it asked")
+            if earlier:
+                verdict["earlier"] = earlier
+            if fallback_error:
+                verdict["fallback_error"] = fallback_error
             self._selftest = verdict
         except Exception as exc:  # noqa: BLE001 - a broken self-test leaves the layout unverified
             self._selftest = {"verified": False, "reason": f"self-test failed: {type(exc).__name__}: {exc}"}
