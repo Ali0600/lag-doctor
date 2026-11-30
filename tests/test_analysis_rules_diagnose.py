@@ -350,7 +350,7 @@ def test_when_the_drops_claimer_outranks_the_steady_limit_the_headline_still_nam
     assert "most likely GPU at its limit; likely: background programs" in d.headline, d.headline
 
 
-def held_two_or_three(seed=5, n=1700):
+def held_two_or_three(seed=5, n=1700, weights=(3, 52, 43, 2)):
     """A GPU-bound game under VSync on the 144 Hz panel (a made-up shape): frames stay up two or three refreshes (now
     and then one or four) in runs, each presented that hold plus up to 1.5 ms of jitter; GPU busy 16.5 ms a frame."""
     import random
@@ -358,7 +358,7 @@ def held_two_or_three(seed=5, n=1700):
     p = 1000.0 / synth.REFRESH_HZ
     holds = [2]
     while len(holds) < n:
-        holds.append(holds[-1] if rng.random() < 0.5 else rng.choices([1, 2, 3, 4], [3, 52, 43, 2])[0])
+        holds.append(holds[-1] if rng.random() < 0.5 else rng.choices([1, 2, 3, 4], weights)[0])
     ms = [h * p + rng.uniform(-1.5, 1.5) for h in holds]
     fr = synth.frames_table(ms, gpu_ms=16.5, display_ms=[h * p for h in holds], displayed=1)
     cap = synth.capture(fr, hz=synth.REFRESH_HZ, duration=1.0 + sum(ms) / 1000.0)
@@ -379,6 +379,49 @@ def test_a_game_vsync_holds_two_and_three_refreshes_is_named_vsync_judder_with_t
     assert set(judder[0].event_ids) == {e.id for e in pace}
     assert "uneven_pacing" not in causes(d) and "uneven_pacing" not in d.cleared
     assert "the game itself hands over its frames at uneven intervals" not in d.headline
+
+
+def test_a_game_held_near_60_fps_on_a_144_hz_screen_is_offered_first_the_120_hz_its_rate_divides():
+    cap = held_two_or_three(weights=(3, 56, 39, 2))           # about 59.5 FPS
+    cap.inventory["displays"][0].update(name="Internal panel", max_hz=144, modes_hz=[60, 120, 144])
+    d = diagnose(cap)
+    assert 58.9 < d.stats["steady_fps"] < 61.1
+    judder = next(f for f in d.findings if f.cause == "vsync_judder")
+    assert judder.fixes[0].title == "Set Internal panel to 120 Hz" and judder.fixes[0].params["hz"] == 120
+
+
+def even_at_120(seed=7, n=1800):
+    """A GPU-bound game on a 144 Hz screen set to 120 Hz (a made-up shape of a real recording): 95 % of its frames stay
+    up two refreshes (now and then one or three) while its presents swing 4.5 ms each way and so does its animation
+    error, by 4 ms."""
+    import random
+    rng = random.Random(seed)
+    p = 1000.0 / 120.0
+    holds = [rng.choices([1, 2, 3], [2, 95, 3])[0] for _ in range(n)]
+    ms = [2 * p + (4.5 if i % 2 else -4.5) for i in range(n)]
+    fr = synth.frames_table(ms, gpu_ms=16.2, display_ms=[h * p for h in holds], displayed=1)
+    fr[F.ANIM_ERROR_MS] = [4.0 if i % 2 else -4.0 for i in range(n)]
+    cap = synth.capture(fr, hz=120.0, duration=1.0 + sum(ms) / 1000.0)
+    cap.inventory["displays"][0].update(name="Internal panel", max_hz=144, modes_hz=[60, 120, 144])
+    cap.sources = synth.sources(("frames",))
+    return cap
+
+
+def test_presents_that_swing_on_a_screen_showing_the_game_evenly_are_no_pacing_finding_and_no_offer_of_144_hz():
+    # The real recording behind it: uneven_pacing said "frame times keep swinging", the headline "uneven frame pacing",
+    # and refresh_rate offered 144 Hz back; its player saw it smoother than the same game at 144 Hz
+    d = diagnose(even_at_120())
+    pace = [e for e in d.events if e.kind == "pacing"]
+    assert d.stats["bound"] == "gpu" and pace
+    assert max(e.detail["present_swing_pct"] for e in pace) > 10.0        # the presents swing
+    assert not {"uneven_pacing", "vsync_judder", "refresh_rate"} & causes(d)
+    assert d.cleared["refresh_rate"].startswith("Internal panel runs at 120 Hz, below its 144 Hz maximum, but there ")
+    assert "which 144 Hz can show evenly only at 48 FPS" in d.cleared["refresh_rate"]
+    assert "Uneven frame pacing" not in d.headline
+    # A11: the animation error's pacing events stay unexplained, so the pacing causes stay open, never "fine", and
+    # the note says the screen was even and what is left
+    assert d.unchecked["uneven_pacing"].startswith("the screen showed ")
+    assert "but the game's animation error reached 4.0 ms (p95) over " in d.unchecked["uneven_pacing"]
 
 
 def test_every_frame_rate_rule_is_sorted_into_a_steady_lead_or_left_out_on_purpose():
