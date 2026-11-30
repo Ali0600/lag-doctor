@@ -2,6 +2,10 @@
 
 ## Backlog: alternatives worth trying later
 
+- **Let short gaps in the GPU readings still clear Game Bar** (a few missing seconds in a long part), as a review
+  suggested: Game Bar's recording runs without a break while the game runs, so a gap of a few seconds cannot hide it.
+  Worth it if recordings with missing GPU readings turn up; none of the owner's 51 had one (2026-11-30). Revisit hook:
+  `rules._game_dvr`'s `enc[0] == ticks` test.
 - **The even refresh rate for a frame-rate cap that does not divide the refresh** (a 60 FPS cap on a 144 Hz
   screen), as `vsync_judder` offers it for a game held near 60 FPS: `frame_cap` offers only to raise the cap or cap
   at half the refresh, and says nothing where the GPU is already busy most of each frame (2026-11-30). Revisit hook:
@@ -252,6 +256,75 @@
   after "Keep the MSI", with `id-token` and `attestations` rights), so anyone can check which workflow and commit built
   the file; worth trying with signing. Release immutability, a repository setting that is the owner's, would attest
   each published release on its own (2026-11-26, Stage 5). Revisit hook: ci.yml's msi job.
+
+---
+
+## 2026-11-30: Game Bar's background recording, read from the GPU's video encoder
+
+Every recording read "Game Bar may be recording in the background ... check it": `HistoricalCaptureEnabled` is absent
+until the setting is first changed, and no Microsoft source says what absent means. The owner turned "Record what
+happened" on and played a game while a read-only logger read the GPU engine counters once a second:
+`svchost.exe` running `BcastDVRUserService_<suffix>` (Windows' GameDVR and Broadcast User Service) held the NVIDIA
+GPU's VideoEncode engine at 6-27 % from 8 s after the game began drawing until it closed. The owner turned the setting
+off mid-game; the value read 0 at once, and the encoder stayed busy for 1.5 minutes more, until the game exited. 90
+minutes of the logger with no game read no video engine use at all; Windows itself (System) read 0.01 % in single
+samples, only as the recording started, the setting changed and the game exited. The owner asked "what do you need"
+and did the check; the design was the one ROADMAP recommended on 2026-11-29 (not chosen by the owner).
+
+Where the encoding is recorded:
+- **A: an S column for everyone but the game, and the encoders in the others row (chosen by the agent)**:
+  `other_encode_pct` says per reading whether anybody used one, so a clear needs every reading of the part under
+  `rules.ENCODE_PCT` (0.5 %, a 1 s mean, which Windows' own 0.01 % moments stay under), and
+  the row's 13th field names who, listed whatever their CPU (Game Bar's service has almost none).
+- **B: the others row alone (rejected)**: a row lists processes, so "nobody encoded" could not be told from "not
+  read".
+- **C: a capture table of its own (rejected)**: a new Capture field with its own crop, save and load, for what the
+  S table and the others row already carry by time.
+
+How a service host is named:
+- **A: the SCM's list of running services by process (chosen by the agent)**: `EnumServicesStatusExW` opens no
+  process, and on this PC it agreed with Windows' own list on all 147 processes; read only for a process not seen yet.
+- **B: by program name and session (rejected)**: every Windows service runs in a `svchost.exe`, and Remote Desktop,
+  screen mirroring and Game Bar would read alike.
+
+How the setting and the encoder are weighed:
+- **A: the encoder decides wherever it was read, and its key family is `gpu_engine` (chosen by the agent)**: the
+  setting read off while Game Bar went on recording, so it never clears what the encoder shows, and a setting that
+  reads on clears where nothing encoded (Windows records only a game it recognises).
+- **B: the setting first, the encoder as support (rejected)**: it cleared the recording the owner switched off
+  mid-game.
+
+Which engines count:
+- **VideoEncode, and VideoDecode or VideoCodec only on an adapter that lists no VideoEncode (chosen by the agent)**:
+  Intel encodes on the engines Windows labels VideoDecode, AMD on one VideoCodec engine. There use may be video
+  playing, so a program other than Game Bar's service on such an engine decides nothing, and the settings do.
+- **Any video engine (rejected)**: a browser playing a video on the NVIDIA GPU's decoder is no recording.
+
+How an encoder is kept from reading as the game's GPU competitor (the table now lists it, with its busiest engine,
+the encoder):
+- **Leave the engines able to encode out of its figure on the game's GPU, when it is recorded (chosen by the agent,
+  on a second review's find)**: Game Bar's service host reads 0 there, and a recorder composing on the 3D engine
+  reads that use.
+- **Count an entry as 0 in the analysis where its encoding is at least as busy as that figure (rejected)**: the
+  first fix, a guess; it zeroed a recorder's real 3D use too, and then named another program or none.
+
+Who leads when several programs encoded:
+- **The one that encoded in the most readings, Game Bar's service on a tie, the others named beside it (chosen by
+  the agent, on a review's find)**: Game Bar first whatever its share blamed it for a moment's encoding beside a
+  recorder that ran all along, and left that recorder unnamed.
+- **Game Bar's service always first (rejected)**: as above.
+
+What a missing reading does:
+- **Strict: every reading of the part, or the settings decide with a note (chosen by the agent)**: a review asked
+  whether one missing second of thousands should block the clear. In the owner's 51 recordings no 1 s GPU reading was
+  ever missing (two had one failed 0.25 s sample), so the strict rule costs nothing there and never clears on a gap.
+- **Gaps up to a few seconds (deferred, worth trying)**: Backlog, if recordings with missing readings turn up.
+
+The encoder reading cannot tell Game Bar's background recording from a recording the player started with it
+(Windows key + Alt + R), so the finding says "Game Bar recorded the screen while you played" and names both. Revisit
+hook: `rules._game_dvr_measured`, `rules.ENCODE_PCT` and `ENCODE_SHARE` (10 %, inferred), and `sysmon.encode_kind`.
+Not measured: whether a restart with the setting off stops the recording for good (the next recording of a game will
+show it).
 
 ---
 

@@ -1,0 +1,661 @@
+[
+ {
+  "name": "encode: a VideoEncode engine is one",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    if \"encode\" in t:\n        return \"encode\"",
+  "new": "    if False:\n        return \"encode\"",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_read_gives_each_other_programs_use_of_an_engine_able_to_encode"
+  ]
+ },
+ {
+  "name": "encode: a decoder is the codec only where no encoder is listed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    if luid not in encoders and (\"decode\" in t or \"codec\" in t):",
+  "new": "    if (\"decode\" in t or \"codec\" in t):",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_read_gives_each_other_programs_use_of_an_engine_able_to_encode"
+  ]
+ },
+ {
+  "name": "encode: the game's own encoding is never counted",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        if kind is not None and pid not in own:",
+  "new": "        if kind is not None:",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_read_gives_each_other_programs_use_of_an_engine_able_to_encode",
+   "tests/test_sysmon_sampler.py::test_the_games_child_processes_never_count_in_the_encoding_column"
+  ]
+ },
+ {
+  "name": "encode: nor its child processes'",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    own = {game_pid, *game_pids}",
+  "new": "    own = {game_pid}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_games_child_processes_never_count_in_the_encoding_column"
+  ]
+ },
+ {
+  "name": "encode: the sampler names the game's processes",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        sample = gpu_sample(engine, self.pid, self._engine_names, self._pids_seen)",
+  "new": "        sample = gpu_sample(engine, self.pid, self._engine_names)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_sampler_leaves_the_games_child_processes_out_of_the_encoding_column"
+  ]
+ },
+ {
+  "name": "encode: a read with no engine able to encode is no reading of one",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    encode_other = max((eng_enc.get(k, 0.0) for k in able), default=None)",
+  "new": "    encode_other = max((eng_enc.get(k, 0.0) for k in able), default=0.0)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_read_that_lists_no_engine_able_to_encode_is_no_reading_of_one"
+  ]
+ },
+ {
+  "name": "encode: an adapter's encoder counts though its readings failed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    encoders = {p[1] for p in names.values() if p is not None and \"encode\" in p[4].casefold()}",
+  "new": "    encoders = {p[1] for i, p in names.items() if p is not None and engine[i] is not None and \"encode\" in p[4].casefold()}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_read_that_lists_no_engine_able_to_encode_is_no_reading_of_one"
+  ]
+ },
+ {
+  "name": "encode: a VideoEncode reading before a codec one, then the busier",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "            if kind is not None and v > 0 and (old is None or (kind == \"encode\", v) > (old[1] == \"encode\", old[0])):",
+  "new": "            if kind is not None and v > 0 and (old is None or v > old[0]):",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_read_gives_each_other_programs_use_of_an_engine_able_to_encode",
+   "tests/test_sysmon_sampler.py::test_a_programs_video_encode_reading_counts_before_its_codec_one"
+  ]
+ },
+ {
+  "name": "encode: an idle engine is no use",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "            if kind is not None and v > 0 and (old is None or (kind == \"encode\", v) > (old[1] == \"encode\", old[0])):",
+  "new": "            if kind is not None and (old is None or (kind == \"encode\", v) > (old[1] == \"encode\", old[0])):",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_programs_video_encode_reading_counts_before_its_codec_one"
+  ]
+ },
+ {
+  "name": "encode: a program's figure on the game's GPU leaves out encoders",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        if kind is None:\n            per_pid_adapter[(pid, luid)] = max(",
+  "new": "        if True:\n            per_pid_adapter[(pid, luid)] = max(",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_programs_figure_on_the_games_gpu_leaves_out_the_engines_able_to_encode"
+  ]
+ },
+ {
+  "name": "encode: a program that used none is no encoder",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    if not got:\n        return None\n    kind = \"encode\"",
+  "new": "    if False:\n        return None\n    kind = \"encode\"",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_column_and_a_programs_share_are_means_over_the_window"
+  ]
+ },
+ {
+  "name": "encode: a read not reduced for it is not 0",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    got = [s.encode_other for s in window if s is not None and s.encode_other is not None]",
+  "new": "    got = [s.encode_other or 0.0 for s in window if s is not None]",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_column_and_a_programs_share_are_means_over_the_window"
+  ]
+ },
+ {
+  "name": "encode: a failed read is left out of the mean",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    return {S.OTHER_ENCODE_PCT: min(100.0, sum(got) / len(got)) if got else None}",
+  "new": "    return {S.OTHER_ENCODE_PCT: min(100.0, sum(got) / len(window)) if got else None}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_column_and_a_programs_share_are_means_over_the_window"
+  ]
+ },
+ {
+  "name": "encode: the column's mean is clamped",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    return {S.OTHER_ENCODE_PCT: min(100.0, sum(got) / len(got)) if got else None}",
+  "new": "    return {S.OTHER_ENCODE_PCT: sum(got) / len(got) if got else None}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_figures_clamp_the_mean_never_a_sample"
+  ]
+ },
+ {
+  "name": "encode: the column never clamps a sample",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    return {S.OTHER_ENCODE_PCT: min(100.0, sum(got) / len(got)) if got else None}",
+  "new": "    return {S.OTHER_ENCODE_PCT: min(100.0, sum(min(100.0, v) for v in got) / len(got)) if got else None}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_figures_clamp_the_mean_never_a_sample"
+  ]
+ },
+ {
+  "name": "encode: a read a process used none in counts as 0",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    return min(100.0, sum(v for v, _ in got) / len(valid)), kind",
+  "new": "    return min(100.0, sum(v for v, _ in got) / len(got)), kind",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_column_and_a_programs_share_are_means_over_the_window"
+  ]
+ },
+ {
+  "name": "encode: a program's mean is clamped",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    return min(100.0, sum(v for v, _ in got) / len(valid)), kind",
+  "new": "    return sum(v for v, _ in got) / len(valid), kind",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_figures_clamp_the_mean_never_a_sample"
+  ]
+ },
+ {
+  "name": "encode: a program's mean never clamps a sample",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    return min(100.0, sum(v for v, _ in got) / len(valid)), kind",
+  "new": "    return min(100.0, sum(min(100.0, v) for v, _ in got) / len(valid)), kind",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_figures_clamp_the_mean_never_a_sample"
+  ]
+ },
+ {
+  "name": "encode: one VideoEncode reading makes it an encoder",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    kind = \"encode\" if any(k == \"encode\" for _, k in got) else \"codec\"",
+  "new": "    kind = \"codec\"",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_encoding_column_and_a_programs_share_are_means_over_the_window"
+  ]
+ },
+ {
+  "name": "encode: every program that encoded is listed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    add(n_encode, (r for r in rows if r[12] is not None), lambda r: (r[12][0], -r[3]))",
+  "new": "    add(0, (r for r in rows if r[12] is not None), lambda r: (r[12][0], -r[3]))",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_top_others_lists_every_program_that_encoded_with_the_services_it_runs"
+  ]
+ },
+ {
+  "name": "encode: a trickle under the list floor is no encoder",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "enc if enc is not None and enc[0] >= ENCODE_LIST_PCT else None))",
+  "new": "enc))",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_top_others_lists_every_program_that_encoded_with_the_services_it_runs"
+  ]
+ },
+ {
+  "name": "encode: the services an encoder runs ride along",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "[round(enc[0], 2), enc[1], _listed(services(pid, created, name))]",
+  "new": "[round(enc[0], 2), enc[1], None]",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_top_others_lists_every_program_that_encoded_with_the_services_it_runs"
+  ]
+ },
+ {
+  "name": "services: an answer is kept while listed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        if key in self._seen:\n            return self._seen[key]\n        now = self._clock()",
+  "new": "        if False:\n            return self._seen[key]\n        now = self._clock()",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_service_names_reads_the_list_once_per_process_keeps_it_while_listed_and_retries_a_refusal_later"
+  ]
+ },
+ {
+  "name": "services: one list answers every process of a row",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        if self._listing is not None:\n            listed = self._listing",
+  "new": "        if False:\n            listed = self._listing",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_service_names_reads_the_list_once_per_process_keeps_it_while_listed_and_retries_a_refusal_later"
+  ]
+ },
+ {
+  "name": "services: a row's list never answers the next row",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        self._listing = None\n        listed = {(p[0], p[5]) for p in row}",
+  "new": "        listed = {(p[0], p[5]) for p in row}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_list_read_for_one_row_never_answers_a_process_of_the_next"
+  ]
+ },
+ {
+  "name": "services: a refusal waits before asking again",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "            if self._refused_at is not None and now - self._refused_at < SERVICES_RETRY_S:",
+  "new": "            if False:",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_service_names_reads_the_list_once_per_process_keeps_it_while_listed_and_retries_a_refusal_later"
+  ]
+ },
+ {
+  "name": "services: a refusal is never kept",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "                self._refused_at = now\n                self.problem",
+  "new": "                self._refused_at = now\n                self._seen[key] = None\n                self.problem",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_service_names_reads_the_list_once_per_process_keeps_it_while_listed_and_retries_a_refusal_later"
+  ]
+ },
+ {
+  "name": "services: forgotten once unlisted",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "            self._services.keep(listed + self._mem_listed)",
+  "new": "            pass",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_sampler_forgets_a_programs_services_once_it_is_no_longer_listed"
+  ]
+ },
+ {
+  "name": "services: kept for an encoder the memory picks list",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "            self._services.keep(listed + self._mem_listed)",
+  "new": "            self._services.keep(listed)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_sampler_keeps_the_services_of_an_encoder_the_memory_picks_list_between_memory_readings"
+  ]
+ },
+ {
+  "name": "services: an unread list is said in the status",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        notes = list(self.problems) + [p for p in (self._system.problem, self._services.problem) if p]",
+  "new": "        notes = list(self.problems) + [p for p in (self._system.problem,) if p]",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_an_unread_service_list_is_said_in_the_status"
+  ]
+ },
+ {
+  "name": "services: the sampler names what an encoder runs",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "vram=vram, memory=memory, services=self._services)",
+  "new": "vram=vram, memory=memory)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_sampler_records_other_programs_video_encoding_and_names_game_bars_service"
+  ]
+ },
+ {
+  "name": "services: the sampler records the column",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        row.update(encode_columns(window))\n",
+  "new": "",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_sampler_records_other_programs_video_encoding_and_names_game_bars_service"
+  ]
+ },
+ {
+  "name": "scm: every page of the list is read",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "                if err != ERROR_MORE_DATA:",
+  "new": "                if True:",
+  "tests": [
+   "tests/test_service.py::test_running_by_pid_reads_every_page_of_the_list_and_groups_the_names_by_process"
+  ]
+ },
+ {
+  "name": "scm: a service with no process is left out",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "                if pid and entry.lpServiceName:",
+  "new": "                if entry.lpServiceName:",
+  "tests": [
+   "tests/test_service.py::test_running_by_pid_reads_every_page_of_the_list_and_groups_the_names_by_process"
+  ]
+ },
+ {
+  "name": "scm: a count past the buffer is refused",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "            if n * ctypes.sizeof(ENUM_SERVICE_STATUS_PROCESSW) > ctypes.sizeof(buf):",
+  "new": "            if False:",
+  "tests": [
+   "tests/test_service.py::test_running_by_pid_refuses_a_count_past_its_buffer"
+  ]
+ },
+ {
+  "name": "scm: a list that never ends is refused",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "        for _ in range(ENUM_READS):",
+  "new": "        for _ in range(ENUM_READS * 2):",
+  "tests": [
+   "tests/test_service.py::test_running_by_pid_says_a_refusal_or_a_list_that_never_ends"
+  ]
+ },
+ {
+  "name": "scm: a refused list raises",
+  "file": "lagdoctor/winapi/service.py",
+  "old": "                if err != ERROR_MORE_DATA:\n                    raise ctypes.WinError(err)",
+  "new": "                if err != ERROR_MORE_DATA:\n                    return {}",
+  "tests": [
+   "tests/test_service.py::test_running_by_pid_says_a_refusal_or_a_list_that_never_ends"
+  ]
+ },
+ {
+  "name": "guard: a test never reads the real service list",
+  "file": "tests/conftest.py",
+  "old": "    if not allowed:\n        def refuse():",
+  "new": "    if False:\n        def refuse():",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_guard_keeps_a_samplers_default_from_the_real_service_list"
+  ]
+ },
+ {
+  "name": "rule: no encoding in any reading clears it",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if not busy:\n        c.against(\"gpu_engine\"",
+  "new": "    if False:\n        c.against(\"gpu_engine\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_no_encoding_in_any_reading_clears_it_whatever_the_settings_say"
+  ]
+ },
+ {
+  "name": "rule: the encoder is the key family where it was read",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    c.family = \"gpu_engine\"\n",
+  "new": "",
+  "tests": [
+   "tests/test_analysis_rules.py::test_no_encoding_in_any_reading_clears_it_whatever_the_settings_say"
+  ]
+ },
+ {
+  "name": "rule: an encoder that cannot tell gives the key back to the settings",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        c.family = c.rule.family\n",
+  "new": "",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_codec_engine_alone_cannot_say_and_leaves_it_to_the_settings"
+  ]
+ },
+ {
+  "name": "rule: a reading under the floor is no encoding",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                e.memo[\"encoding\"] = (len(read), sum(1 for v in read if v >= ENCODE_PCT), ranked)",
+  "new": "                e.memo[\"encoding\"] = (len(read), sum(1 for v in read if v > 0), ranked)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_no_encoding_in_any_reading_clears_it_whatever_the_settings_say"
+  ]
+ },
+ {
+  "name": "rule: a process takes the services another reading read",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                    if services is None:\n                        services = read_as.get(",
+  "new": "                    if False:\n                        services = read_as.get(",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_process_whose_services_one_reading_missed_takes_those_another_read"
+  ]
+ },
+ {
+  "name": "rule: at most ENCODERS_SHOWN others are named",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "[u for u in named if u is not lead][:ENCODERS_SHOWN]",
+  "new": "[u for u in named if u is not lead]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_at_most_encoders_shown_others_are_named_beside_the_lead"
+  ]
+ },
+ {
+  "name": "rule: a missing reading is said",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    elif enc is not None:",
+  "new": "    elif False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_one_unread_reading_leaves_it_to_the_settings_and_says_so"
+  ]
+ },
+ {
+  "name": "rule: a read service host is named by its services",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if services:\n        return f\"{name} (running",
+  "new": "    if False:\n        return f\"{name} (running",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: a program under the floor is no encoder",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if pct is None or pct < ENCODE_PCT or kind not in",
+  "new": "    if pct is None or kind not in",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_program_under_the_floor_is_no_encoder_beside_one_over_it"
+  ]
+ },
+ {
+  "name": "rule: a program counts once a reading",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                    if (name, services) not in in_row:",
+  "new": "                    if True:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_one_program_in_several_processes_counts_once_a_reading"
+  ]
+ },
+ {
+  "name": "rule: never the game's own processes or lag-doctor's",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                    if got is None or q[0] in game or q[0] in tool_pids or got[0].casefold() in tool_names:",
+  "new": "                    if got is None:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_games_own_processes_and_lag_doctors_never_count_as_another_program"
+  ]
+ },
+ {
+  "name": "rule: one unread reading leaves it to the settings",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if enc is not None and (enc[1] or enc[0] == ticks):",
+  "new": "    if enc is not None:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_one_unread_reading_leaves_it_to_the_settings_and_says_so"
+  ]
+ },
+ {
+  "name": "rule: encoding nobody listed reached is said",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if users:\n            name, services, ticks, top, _kind = users[0]",
+  "new": "        if True:\n            name, services, ticks, top, _kind = users[0]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_encoding_no_listed_program_reached_leaves_it_to_the_settings_and_says_so"
+  ]
+ },
+ {
+  "name": "rule: Game Bar's service by its name's start",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "any(s.casefold().startswith(GAME_BAR_SERVICE) for s in services)",
+  "new": "any(s.casefold() == GAME_BAR_SERVICE for s in services)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_game_bars_own_service_on_the_encoder_is_a_finding_that_names_it"
+  ]
+ },
+ {
+  "name": "rule: a codec engine alone cannot say",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    named = [u for u in users if u[4] == \"encode\" or _game_bar(u[1])]",
+  "new": "    named = list(users)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_codec_engine_alone_cannot_say_and_leaves_it_to_the_settings"
+  ]
+ },
+ {
+  "name": "rule: the program that encoded most leads",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    lead = gb if gb is not None and gb[2] >= named[0][2] else named[0]",
+  "new": "    lead = gb or named[0]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_program_that_encoded_most_leads_and_game_bar_beside_it_is_named_too"
+  ]
+ },
+ {
+  "name": "rule: the others that encoded are named too",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    for u in [lead] + [u for u in named if u is not lead][:ENCODERS_SHOWN]:",
+  "new": "    for u in [lead]:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_program_that_encoded_most_leads_and_game_bar_beside_it_is_named_too"
+  ]
+ },
+ {
+  "name": "rule: Game Bar beside another is offered its fix",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if gb is not None and off not in fixes:",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_program_that_encoded_most_leads_and_game_bar_beside_it_is_named_too"
+  ]
+ },
+ {
+  "name": "rule: a moment of encoding weighs little",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        c.support(\"gpu_engine\", W_DIRECT if share >= ENCODE_SHARE else W_STATIC,",
+  "new": "        c.support(\"gpu_engine\", W_DIRECT,",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_moment_of_encoding_weighs_little_and_reads_as_more_than_none"
+  ]
+ },
+ {
+  "name": "rule: a share under 1% never reads 0%",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "f\"{_share_text(share)} of {e.part}, up to {_pct_text(u[3])}\", u[3], \"%\", ENCODE_PCT)",
+  "new": "f\"{100 * share:.0f}% of {e.part}, up to {_pct_text(u[3])}\", u[3], \"%\", ENCODE_PCT)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_moment_of_encoding_weighs_little_and_reads_as_more_than_none"
+  ]
+ },
+ {
+  "name": "rule: a reading at the floor never reads 0%",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return f\"{v:.0f}%\" if v >= 10 else f\"{v:.1f}%\"",
+  "new": "    return f\"{v:.0f}%\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_moment_of_encoding_weighs_little_and_reads_as_more_than_none"
+  ]
+ },
+ {
+  "name": "rule: switched off mid-game is told to stop or restart",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if background is False:\n        c.neutral(\"static\", \"background recording read off",
+  "new": "    if False:\n        c.neutral(\"static\", \"background recording read off",
+  "tests": [
+   "tests/test_analysis_rules.py::test_game_bar_still_recording_after_its_setting_went_off_mid_game_is_told_to_restart_the_game"
+  ]
+ },
+ {
+  "name": "rule: Game Bar's fix only for Game Bar",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if lead is not gb:",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: only an unread service host may be Game Bar",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if host and services is None:",
+  "new": "        if services is None:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: a read service host's finding names its services",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        elif host and services:",
+  "new": "        elif False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: a host read as running none is named as any program",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        elif host and services:",
+  "new": "        elif host:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: an unread host with the setting unread is never changed for you",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            if background is True:\n                fixes = [off]",
+  "new": "            if background is not False:\n                fixes = [off]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_an_unread_service_host_with_the_setting_unread_is_told_to_check_it_never_changed_for_you"
+  ]
+ },
+ {
+  "name": "rule: a process is its PID and create time",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return q[0], q[5] if isinstance(q[5], int) and not isinstance(q[5], bool) else None",
+  "new": "    return q[0], None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_reused_process_id_never_takes_another_processs_services"
+  ]
+ },
+ {
+  "name": "rule: only a reading that read services lends them",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                       if (got := _encoder(q)) is not None and got[1] is not None}",
+  "new": "                       if (got := _encoder(q)) is not None}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_process_read_first_and_unread_later_keeps_what_was_read"
+  ]
+ },
+ {
+  "name": "rule: beside Game Bar an unread host leaves Game Bar's one fix",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            elif gb is not None:\n                fixes = []",
+  "new": "            elif False:\n                fixes = []",
+  "tests": [
+   "tests/test_analysis_rules.py::test_an_unread_service_host_beside_game_bar_gets_game_bars_one_fix"
+  ]
+ },
+ {
+  "name": "rule: the setting read off gives no advice to turn it off",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            elif background is False:\n                fixes = [_advice(\"If Game Bar is recording",
+  "new": "            elif False:\n                fixes = [_advice(\"If Game Bar is recording",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: an unread service host says so",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if services is None and name.casefold() == \"svchost.exe\":",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: an unread service host with the setting on is offered the fix",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            if background is True:\n                fixes = [off]",
+  "new": "            if False:\n                fixes = [off]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_an_unread_service_host_with_background_recording_on_is_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: the setting on supports an unread service host",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            if background is True:\n                c.support(*on)\n            title = \"A Windows",
+  "new": "            if False:\n                c.support(*on)\n            title = \"A Windows",
+  "tests": [
+   "tests/test_analysis_rules.py::test_an_unread_service_host_with_background_recording_on_is_offered_game_bars_fix"
+  ]
+ },
+ {
+  "name": "rule: the setting on supports only Game Bar's branches",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    name, services = lead[0], lead[1]\n    if lead is not gb:",
+  "new": "    name, services = lead[0], lead[1]\n    if background is True:\n        c.support(*on)\n    if lead is not gb:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_program_that_encoded_most_leads_and_game_bar_beside_it_is_named_too"
+  ]
+ }
+]

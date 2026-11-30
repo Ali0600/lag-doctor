@@ -17,6 +17,11 @@ explorer.exe in the Windows folder itself).
 - GPU Engine values stay unclamped per sample, are averaged over the trailing 1 s, and only the average is
   clamped (single samples reached 3,652 %, WT verify log 13). An others row gives each process's busiest
   engine on any adapter (field 4) and on the game's adapter (field 6, None if it has no engine there).
+- Video encoding by other programs: other_encode_pct, and in the others row every process that used an engine able to
+  encode (field 12, with the Windows services it hosts, so the svchost.exe that runs Game Bar's background recording
+  is named as that). Measured 2026-11-30 on a hybrid laptop: with "Record what happened" on, Game Bar's service
+  (BcastDVRUserService, in svchost.exe) held the game GPU's VideoEncode engine at 6-27 % for as long as the game ran,
+  and turning the setting off mid-game did not stop it until the game closed.
 - A failed read is None in the row, never 0. Nothing here opens a handle to any process.
 """
 from __future__ import annotations
@@ -34,6 +39,7 @@ from lagdoctor.capture.base import Collector
 from lagdoctor.model import S, SeriesBuilder
 from lagdoctor.winapi import folders as winfolders
 from lagdoctor.winapi import ntquery, windows
+from lagdoctor.winapi import service as winservice
 from lagdoctor.winapi.ntquery import ProcInfo
 from lagdoctor.winapi.pdh import PdhQuery, status_name
 
@@ -44,6 +50,10 @@ TOP_OTHERS_IO = 4            # besides the 8 by CPU, the 4 busiest by reads and 
 TOP_OTHERS_MEM = 4           # then the 4 of the rest holding the most RAM, the 4 with the most memory committed and the
                              # 4 with the most video memory on the game's GPU: a program can hold memory while idle
 MEMORY_EVERY_S = 1.0         # ... read once a second: memory moves slowly, and 12 more entries a tick cost RAM
+TOP_OTHERS_ENCODE = 4        # ... and every tick, of the rest, the 4 using the most of an engine able to encode video
+ENCODE_LIST_PCT = 0.1        # a process listed for its encoding used at least this (1 s mean): at or under the analysis'
+                             # floor (rules.ENCODE_PCT, a test holds it so), so each one it counts is named
+SERVICES_RETRY_S = 5.0       # after the SCM refused its list, ask again no sooner than this
 MAX_GAME_PIDS = 4096
 MIB = float(1 << 20)
 TOOL = "PDH + NtQuerySystemInformation"
@@ -175,43 +185,83 @@ class GpuSample:
     total: dict[tuple[str, str], float]     # the busiest engine of each type, summed over all processes
     other: dict[tuple[str, str], float]     # the same without the game
     per_pid: dict[int, float]               # each process's busiest engine on any adapter
-    # each process's busiest engine on each adapter it has an engine on, keyed (pid, luid)
+    # each process's busiest engine on each adapter it has an engine on, keyed (pid, luid), leaving out the engines able
+    # to encode (encode_kind), which the game never shares: Game Bar's recording reads 0 here, not its encoder's use
     per_pid_adapter: dict[tuple[int, str], float] = field(default_factory=dict)
+    # each other process's busiest engine able to encode (encode_kind), as (value, its kind), only where it used one; a
+    # VideoEncode engine counts before a codec one
+    encode: dict[int, tuple[float, str]] = field(default_factory=dict)
+    # the busiest such engine, summed over every process but the game's own; None where none was read
+    encode_other: float | None = None
+
+
+def encode_kind(typ: str, luid: str, encoders: set[str] | frozenset[str]) -> str | None:
+    """Whether an engine can encode video: "encode" for a VideoEncode engine; "codec" for a VideoDecode or VideoCodec
+    engine on an adapter whose engines include no VideoEncode (`encoders`: the adapters that list one), where it is
+    the codec: Intel encodes on the engines Windows labels VideoDecode (Intel's support article on Task Manager's
+    encode graph; this laptop's UHD lists VideoDecode and VideoProcessing and no VideoEncode), and AMD lists one
+    VideoCodec. Use there may be video playing instead. None for any other engine."""
+    t = typ.casefold()
+    if "encode" in t:
+        return "encode"
+    if luid not in encoders and ("decode" in t or "codec" in t):
+        return "codec"
+    return None
 
 
 def gpu_sample(engine: dict[str, float | None], game_pid: int,
-               parsed: dict[str, tuple[int, str, int, int, str] | None] | None = None) -> GpuSample | None:
+               parsed: dict[str, tuple[int, str, int, int, str] | None] | None = None,
+               game_pids: Iterable[int] = ()) -> GpuSample | None:
     """Reduce one \\GPU Engine(*) read as Task Manager does (WT 2.3): an engine is time-shared, so sum it
-    over processes; across engines take the busiest, never a sum or an average. None for a failed read."""
+    over processes; across engines take the busiest, never a sum or an average. None for a failed read.
+    Every process holding a context on an adapter has an instance for each of its engines (measured 2026-11-30:
+    26 processes each listed all 9 of the NVIDIA GPU's, at 0), so one read lists the engines each adapter has: which
+    adapters have a VideoEncode engine is taken from every instance, read or not, before anything is summed.
+    encode_other leaves out the game and `game_pids` (its child processes, as the analysis does), and is None where
+    no engine able to encode was read (a read whose items all failed, a driver that names no video engine): never 0."""
     if not engine:
         return None
+    names = {inst: parsed.get(inst) if parsed is not None else tgt.parse_engine(inst) for inst in engine}
+    encoders = {p[1] for p in names.values() if p is not None and "encode" in p[4].casefold()}
+    own = {game_pid, *game_pids}
     eng_all: dict[tuple[str, int, int, str], float] = {}
     eng_other: dict[tuple[str, int, int, str], float] = {}
+    eng_enc: dict[tuple[str, int, int, str], float] = {}     # engines able to encode, every process but the game's
     game: dict[tuple[str, str], float] = {}
     per_pid: dict[int, float] = {}
     per_pid_adapter: dict[tuple[int, str], float] = {}
+    encode: dict[int, tuple[float, str]] = {}
     for inst, v in engine.items():
-        if v is None:
-            continue
-        p = parsed.get(inst) if parsed is not None else tgt.parse_engine(inst)
-        if p is None:
+        p = names[inst]
+        if p is None or v is None:
             continue
         pid, luid, phys, eng, typ = p
         key = (luid, phys, eng, typ)
+        kind = encode_kind(typ, luid, encoders)
         eng_all[key] = eng_all.get(key, 0.0) + v
         if pid == game_pid:
             game[(luid, typ)] = max(game.get((luid, typ), 0.0), v)
         else:
             eng_other[key] = eng_other.get(key, 0.0) + v
+            old = encode.get(pid)
+            # an idle engine is no use; a VideoEncode reading wins over a codec one (which may be playback), then
+            # the busier
+            if kind is not None and v > 0 and (old is None or (kind == "encode", v) > (old[1] == "encode", old[0])):
+                encode[pid] = (v, kind)
+        if kind is not None and pid not in own:
+            eng_enc[key] = eng_enc.get(key, 0.0) + v
         per_pid[pid] = max(per_pid.get(pid, 0.0), v)
-        per_pid_adapter[(pid, luid)] = max(per_pid_adapter.get((pid, luid), 0.0), v)
+        if kind is None:
+            per_pid_adapter[(pid, luid)] = max(per_pid_adapter.get((pid, luid), 0.0), v)
     total: dict[tuple[str, str], float] = {}
     for (luid, _phys, _eng, typ), v in eng_all.items():
         total[(luid, typ)] = max(total.get((luid, typ), 0.0), v)
     other: dict[tuple[str, str], float] = {}
     for (luid, _phys, _eng, typ), v in eng_other.items():
         other[(luid, typ)] = max(other.get((luid, typ), 0.0), v)
-    return GpuSample(game, total, other, per_pid, per_pid_adapter)
+    able = [k for k in eng_all if encode_kind(k[3], k[0], encoders) is not None]
+    encode_other = max((eng_enc.get(k, 0.0) for k in able), default=None)
+    return GpuSample(game, total, other, per_pid, per_pid_adapter, encode, encode_other)
 
 
 def choose_adapter(luid_3d_use: dict[str, float], fallback: str | None, window: list[GpuSample | None]) -> str | None:
@@ -256,13 +306,34 @@ def pid_gpu_pct(window: list[GpuSample | None], pid: int) -> float | None:
 
 
 def pid_gpu_pct_on(window: list[GpuSample | None], pid: int, adapter: str | None) -> float | None:
-    """A process's busiest engine on `adapter` (the game's), averaged like game_gpu_pct: unclamped samples
+    """A process's busiest engine on `adapter` (the game's), the engines able to encode left out
+    (GpuSample.per_pid_adapter), averaged like game_gpu_pct: unclamped samples
     over the trailing window, then the mean clamped to 100. None when the adapter is unknown, or when the
     process has no engine on it in the window (it may use another GPU: that is not this GPU's load)."""
     valid = [s for s in window if s is not None]
     if adapter is None or not any((pid, adapter) in s.per_pid_adapter for s in valid):
         return None
     return min(100.0, sum(s.per_pid_adapter.get((pid, adapter), 0.0) for s in valid) / len(valid))
+
+
+def encode_columns(window: list[GpuSample | None]) -> Values:
+    """other_encode_pct: the mean over the trailing window of each read's busiest engine able to encode, summed over
+    every process but the game and its child processes (GpuSample.encode_other, gpu_sample's game_pids), clamped to
+    100 like the other GPU columns; None when no read
+    in the window was reduced for it."""
+    got = [s.encode_other for s in window if s is not None and s.encode_other is not None]
+    return {S.OTHER_ENCODE_PCT: min(100.0, sum(got) / len(got)) if got else None}
+
+
+def pid_encode(window: list[GpuSample | None], pid: int) -> tuple[float, str] | None:
+    """A process's busiest engine able to encode, averaged like pid_gpu_pct (a read it did not use one in counts as
+    0), with "encode" if any of its readings was on a VideoEncode engine, else "codec"; None when it used none."""
+    valid = [s for s in window if s is not None]
+    got = [s.encode[pid] for s in valid if pid in s.encode]
+    if not got:
+        return None
+    kind = "encode" if any(k == "encode" for _, k in got) else "codec"
+    return min(100.0, sum(v for v, _ in got) / len(valid)), kind
 
 
 def _sum_matching(values: dict[str, float | None], match: Callable[[str], bool]) -> float | None:
@@ -438,12 +509,19 @@ def top_others(rates: list[tuple], gpu_window: list[GpuSample | None], adapter: 
                n: int = TOP_OTHERS, n_io: int = TOP_OTHERS_IO,
                in_system: Callable[[int, int, str], bool | None] = lambda pid, created, name: None,
                vram: dict[int, float | None] | None = None, n_mem: int = TOP_OTHERS_MEM,
-               memory: bool = True) -> list[list]:
+               memory: bool = True, n_encode: int = TOP_OTHERS_ENCODE,
+               services: Callable[[int, int, str], tuple[str, ...] | None] = lambda pid, created, name: None
+               ) -> list[list]:
     """The others row: the top `n` by CPU among processes that did anything, then the top `n_io` of the rest by
-    reads and writes (a program that loads the disk with little CPU), then of the rest the top `n_mem` by RAM, by
-    memory committed and by video memory on the game's GPU (a program can hold memory while idle), as [pid, name,
-    cpu, io, gpu, create_time, gpu_game, session, system_folder, ram_mb, commit_mb, vram_mb]. gpu is the busiest
-    engine on any adapter; gpu_game the busiest on `adapter`, the game's (pid_gpu_pct_on: None when that adapter is
+    reads and writes (a program that loads the disk with little CPU), then the top `n_encode` of the rest by their use
+    of an engine able to encode video (ENCODE_LIST_PCT or more: background recording with little CPU), then of the rest
+    the top `n_mem` by RAM, by memory committed and by video memory on the game's GPU (a program can hold memory while
+    idle), as [pid, name, cpu, io, gpu, create_time, gpu_game, session, system_folder, ram_mb, commit_mb, vram_mb,
+    encode]. encode is [%, kind, services] for a process that used an engine able to encode at ENCODE_LIST_PCT or
+    more (pid_encode; kind "encode" or "codec", encode_kind), services the Windows services it hosts
+    (`services(pid, create_time, name)`: () for none, None unread), else None. gpu is the busiest
+    engine on any adapter; gpu_game the busiest on `adapter`, the game's, leaving out the engines able to encode
+    (GpuSample.per_pid_adapter; pid_gpu_pct_on: None when that adapter is
     unknown or the process has no engine there). The create time (raw FILETIME ticks) lets a fix on that process prove
     later that the PID was not reused. session is its Windows session (0: services and Windows' own); system_folder
     is `in_system(pid, create_time, name)` for the listed processes only: True when its program sits in Windows' own
@@ -456,8 +534,9 @@ def top_others(rates: list[tuple], gpu_window: list[GpuSample | None], adapter: 
     for pid, name, cpu, io, created, session, ram, commit in rates:
         gpu = pid_gpu_pct(gpu_window, pid)
         held = None if vram is None else vram.get(pid, 0.0)
+        enc = pid_encode(gpu_window, pid)
         rows.append((cpu, io, gpu or 0.0, pid, name, gpu, created, session, ram, commit, held,
-                     cpu > 0 or io > 0 or (gpu or 0) > 0))
+                     cpu > 0 or io > 0 or (gpu or 0) > 0, enc if enc is not None and enc[0] >= ENCODE_LIST_PCT else None))
     active = [r for r in rows if r[11]]
     best = heapq.nlargest(n, active, key=lambda r: (r[0], r[1], r[2], -r[3]))
     listed = {r[3] for r in best}
@@ -468,17 +547,73 @@ def top_others(rates: list[tuple], gpu_window: list[GpuSample | None], adapter: 
         listed.update(r[3] for r in got)
 
     add(n_io, (r for r in active if r[1] > 0), lambda r: (r[1], r[0], -r[3]))
+    add(n_encode, (r for r in rows if r[12] is not None), lambda r: (r[12][0], -r[3]))
     if memory:
         for i in (8, 9, 10):            # RAM, committed memory, video memory: whoever holds some, busy or not
             add(n_mem, (r for r in rows if (r[i] or 0) > 0), lambda r, i=i: (r[i], -r[3]))
     out = []
-    for cpu, io, _g, pid, name, gpu, created, session, ram, commit, held, _a in best:
+    for cpu, io, _g, pid, name, gpu, created, session, ram, commit, held, _a, enc in best:
         game_gpu = pid_gpu_pct_on(gpu_window, pid, adapter)
         held_mb = [_mb(ram), _mb(commit), _mb(held)] if memory else [None, None, None]
         out.append([pid, name, round(cpu, 2), round(io, 1), None if gpu is None else round(gpu, 2), created,
                     None if game_gpu is None else round(game_gpu, 2), session, in_system(pid, created, name),
-                    *held_mb])
+                    *held_mb, None if enc is None else [round(enc[0], 2), enc[1], _listed(services(pid, created, name))]])
     return out
+
+
+def _listed(names: Iterable[str] | None) -> list[str] | None:
+    return None if names is None else list(names)
+
+
+class ServiceNames:
+    """services for top_others: the running Windows services a process hosts, so a service host (svchost.exe) that
+    used a video encoder is named by what it runs (Game Bar's background recording is BcastDVRUserService_<suffix>,
+    measured 2026-11-30). One SCM list (`list_services`, winapi.service.running_by_pid, which opens no process) is
+    read when a process not seen yet is asked for, so a tick with no encoder reads nothing, and it answers every
+    process of the same others row (until `keep`, which the sampler calls once a row): all of them were in the
+    snapshot taken before it, so none started after the list. An answer is kept only while the process stays listed.
+    After the SCM refused its list, None (unread) until SERVICES_RETRY_S has passed by `clock`, and `problem` says why;
+    a refusal is never kept. The list names a process by its id alone, read a moment after the snapshot that named the
+    process: a PID reused in between would lend it another's services."""
+
+    def __init__(self, list_services: Callable[[], dict[int, tuple[str, ...]]] | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        # looked up when called, so a test's guard on winapi.service (tests/conftest.py) covers the default too
+        self._list = list_services if list_services is not None else lambda: winservice.running_by_pid()
+        self._clock = clock
+        self._seen: dict[tuple[int, int], tuple[str, ...]] = {}
+        self._listing: dict[int, tuple[str, ...]] | None = None      # the list this row read, until keep()
+        self._refused_at: float | None = None
+        self.problem = ""
+
+    def __call__(self, pid: int, created: int, name: str | None = None) -> tuple[str, ...] | None:
+        key = (pid, created)
+        if key in self._seen:
+            return self._seen[key]
+        now = self._clock()
+        if self._listing is not None:
+            listed = self._listing
+        else:
+            if self._refused_at is not None and now - self._refused_at < SERVICES_RETRY_S:
+                return None
+            try:
+                listed = self._list()
+            except OSError as exc:
+                self._refused_at = now
+                self.problem = f"the list of Windows services could not be read ({exc}), so a program that used a " \
+                               "video encoder may be named by its program alone"
+                return None
+            self._refused_at = None
+            self._listing = listed
+        self._seen[key] = tuple(listed.get(pid, ()))
+        return self._seen[key]
+
+    def keep(self, row: list[list]) -> None:
+        """Forget every process this others row does not list, and the list this row read: the next row's new
+        processes may have started since."""
+        self._listing = None
+        listed = {(p[0], p[5]) for p in row}
+        self._seen = {k: v for k, v in self._seen.items() if k in listed}
 
 
 # The programs Windows runs from the Windows folder itself rather than System32, which SystemFolders counts there:
@@ -598,7 +733,8 @@ class SystemSampler(Collector):
                  snapshotter: Any = None,
                  foreground: Callable[[], int | None] = windows.foreground_pid,
                  layout_check: Callable[[Any], None] = ntquery.self_check,
-                 system_folders: SystemFolders | None = None, memory_every_s: float = MEMORY_EVERY_S) -> None:
+                 system_folders: SystemFolders | None = None, memory_every_s: float = MEMORY_EVERY_S,
+                 service_names: ServiceNames | None = None) -> None:
         super().__init__()
         pid, create_time = target.get("pid"), target.get("create_time")
         tgt._check_identity(pid, create_time)
@@ -626,6 +762,7 @@ class SystemSampler(Collector):
         self._gpu_window: deque = deque(maxlen=WINDOW_SAMPLES)
         self._rates = ProcessRates(pid, create_time)
         self._system = system_folders if system_folders is not None else SystemFolders()
+        self._services = service_names if service_names is not None else ServiceNames()
         self._read_failures: dict[str, int] = {}
         self._snapshot_failures = 0
         self._last_snapshot_error = ""
@@ -726,7 +863,7 @@ class SystemSampler(Collector):
         if engine:       # parsed names of the processes alive now: the cache never grows without bound
             self._engine_names = {n: self._engine_names[n] if n in self._engine_names else tgt.parse_engine(n)
                                   for n in engine}
-        sample = gpu_sample(engine, self.pid, self._engine_names)
+        sample = gpu_sample(engine, self.pid, self._engine_names, self._pids_seen)
         self._gpu_window.append(sample)
         if sample is not None:
             for (luid, typ), val in sample.game.items():
@@ -762,6 +899,7 @@ class SystemSampler(Collector):
         row.update(cpu_state_columns(get(P_PERF), get(P_LIMIT), get(T_PASSIVE), get(P_DPC), get(P_ISR)))
         row.update(game_cols)
         row.update(gpu_engine_columns(window, adapter))
+        row.update(encode_columns(window))
         row.update(gpu_memory_columns(get(G_ADAPTER_DED), get(G_PROC_DED), get(G_PROC_SHARED), self.pid, adapter))
         row.update(memory_columns(get(M_AVAIL), get(M_COMMITTED), get(M_LIMIT), get(M_PAGES_IN)))
         row.update(disk_columns(get(D_IDLE), get(D_READ_S), get(D_READ_BPS), get(D_QUEUE)))
@@ -779,10 +917,11 @@ class SystemSampler(Collector):
                                        for n in proc_ded}
                 vram = pid_vram(proc_ded, adapter, self._mem_names.__getitem__)
             listed = top_others(rates, window, adapter, in_system=self._system,
-                                vram=vram, memory=memory)
+                                vram=vram, memory=memory, services=self._services)
             if memory:
                 self._mem_listed = listed
             self._system.keep(listed + self._mem_listed)
+            self._services.keep(listed + self._mem_listed)
             self.others.append([t, listed])
         temps = [k for k in get(T_TEMP).values() if k is not None]
         self.publish(t=t, cpu_total_pct=row[S.CPU_TOTAL_PCT], cpu_max_core_pct=row[S.CPU_MAX_CORE_PCT],
@@ -793,7 +932,7 @@ class SystemSampler(Collector):
                      perf_limit_flags=single(get(P_LIMIT_FLAGS)), adapter_luid=adapter)
 
     def _final_status(self) -> None:
-        notes = list(self.problems) + ([self._system.problem] if self._system.problem else [])
+        notes = list(self.problems) + [p for p in (self._system.problem, self._services.problem) if p]
         med = self.cost.median_ms()
         cost = (f"{self._rows} rows at {1 / self._period:g} Hz; median {med:.1f} ms per tick "
                 f"(max {self.cost.max_ms:.1f} ms)" if med is not None else "no ticks ran")

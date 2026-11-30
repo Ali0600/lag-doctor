@@ -64,6 +64,16 @@ NV_UTIL_PCT = 95.0           # LC 4.1: utilization.gpu >= 95 %
 THREAD_WAITING = 0.60        # LC 3.2: "Neither" (waiting) needs the busiest thread below 0.6 of a CPU; from here to
                              # frames.THREAD_BOUND (0.85) is a grey zone where the CPU is not ruled out (A6)
 OTHER_GPU_PCT = fa.SHARED_GPU_PCT             # LC 4.6, 10 row 4.6: another process on the game adapter's engine >= 10 %
+# [measured 2026-11-30, this laptop] with "Record what happened" on, Game Bar's service held the game GPU's VideoEncode
+# engine at 6-27 % (1 s means) for as long as the game ran; Windows itself (System) read 0.01 % in single samples,
+# only as a recording started or stopped, which a 1 s mean keeps under this. Video encoding by another program counts
+# from here (sysmon.ENCODE_LIST_PCT lists every one that does)
+ENCODE_PCT = 0.5
+ENCODE_SHARE = 0.1            # [inferred] encoding in this share of the part or more is steady recording, not a moment
+ENCODERS_SHOWN = 3            # besides the program that encoded most, the others a finding names
+GAME_BAR_SERVICE = "bcastdvruserservice"     # "GameDVR and Broadcast User Service", a per-user service whose running
+                                             # instance is BcastDVRUserService_<suffix> [measured: this PC's SCM]
+_SETTINGS = object()          # _game_dvr_measured's "the encoder cannot tell: let the settings decide"
 # ---- headroom (frames.headroom; DESIGN, Headroom) -------------------------------------------------
 HEADROOM_CAUSES = ("gpu_limit", "cpu_limit")  # the findings whose evidence carries the headroom sentence
 POWER_AT_LIMIT = 0.95        # [inferred] a GPU drawing 95 % of its power limit or more draws at it
@@ -429,6 +439,9 @@ class _Case:
         self.env = _env(cap, ctx)
         self.cause = cause
         self.rule = RULE_BY_CAUSE[cause]
+        # the key family: the rule's, unless a rule that reads its cause directly on some captures names another for
+        # those (game_dvr: "gpu_engine" where the capture recorded video encoding)
+        self.family = self.rule.family
         self.items: list[_Item] = []
         self.missing: dict[str, tuple[float, str]] = {}
 
@@ -471,14 +484,14 @@ class _Case:
                  event_ids: Iterable[int] = ()) -> Any:
         s, coverage, fams = self.score()
         rule = self.rule
-        key_measured = rule.family in fams or any(i.sign > 0 for f in rule.alt for i in fams.get(f, []))
+        key_measured = self.family in fams or any(i.sign > 0 for f in rule.alt for i in fams.get(f, []))
         if not key_measured:
-            why = next((self.missing[f][1] for f in (rule.family,) + rule.alt if f in self.missing), None)
+            why = next((self.missing[f][1] for f in (self.family,) + rule.alt if f in self.missing), None)
             return Unchecked(self.cause, why or "not measured")
         if coverage < MIN_COVERAGE:
             gaps = "; ".join(w for f, (_, w) in self.missing.items() if f not in fams)
             return Unchecked(self.cause, f"not enough data: {gaps}")
-        key_supports = any(i.sign > 0 for i in fams.get(rule.family, []))
+        key_supports = any(i.sign > 0 for i in fams.get(self.family, []))
         if s >= LIKELY_S and key_supports and coverage >= LIKELY_COVERAGE:
             conf = "high"
         elif s >= POSSIBLE_S:
@@ -2470,19 +2483,198 @@ def _windowed_composition(cap: Capture, ctx: dict) -> Any:
                                                               "desktop, which adds delay and costs frame rate.", fixes)
 
 
+def _encoding(e: _Env) -> tuple[int, int, list[tuple[str, tuple[str, ...] | None, int, float, str]]] | None:
+    """Video encoding by programs other than the game (S.OTHER_ENCODE_PCT and the others table's field 12, both
+    recorded since 2026-11-30): (ticks read, ticks of those at ENCODE_PCT or more, the programs listed at ENCODE_PCT or
+    more as (name, services or None unread, ticks, highest %, "encode" if any reading was on a VideoEncode engine else
+    "codec"), most ticks first). A program counts once a row however many of its processes the row lists, and never
+    the game's own processes or lag-doctor's (A10). None for a capture without the column (older), or not one tick
+    read."""
+    if "encoding" not in e.memo:
+        e.memo["encoding"] = None
+        if S.OTHER_ENCODE_PCT in (e.cap.system if isinstance(e.cap.system, dict) else {}):
+            read = e.sys(S.OTHER_ENCODE_PCT)
+            game = attribute.game_pids(e.cap)
+            tool_pids, tool_names = attribute.tool_processes(e.cap)
+            rows = [row[1] for row in (e.cap.others if isinstance(e.cap.others, list) else [])
+                    if isinstance(row, (list, tuple)) and len(row) == 2 and fa._bounded(row[0]) is not None
+                    and isinstance(row[1], (list, tuple))]
+            # the services each process (pid, create time) was read to run, for its rows that could not read them
+            read_as = {_process_key(q): got[1] for entries in rows for q in entries
+                       if (got := _encoder(q)) is not None and got[1] is not None}
+            users: dict[tuple[str, tuple[str, ...] | None], list] = {}
+            for entries in rows:
+                in_row: set[tuple[str, tuple[str, ...] | None]] = set()
+                for q in entries:
+                    got = _encoder(q)
+                    if got is None or q[0] in game or q[0] in tool_pids or got[0].casefold() in tool_names:
+                        continue
+                    name, services, pct, kind = got
+                    if services is None:
+                        services = read_as.get(_process_key(q))
+                    u = users.setdefault((name, services), [0, 0.0, "codec"])
+                    if (name, services) not in in_row:
+                        in_row.add((name, services))
+                        u[0] += 1
+                    u[1] = max(u[1], pct)
+                    u[2] = "encode" if kind == "encode" else u[2]
+            ranked = sorted(((n, s, u[0], u[1], u[2]) for (n, s), u in users.items()),
+                            key=lambda x: (-x[2], -x[3], x[0]))
+            if read:
+                e.memo["encoding"] = (len(read), sum(1 for v in read if v >= ENCODE_PCT), ranked)
+    return e.memo["encoding"]
+
+
+def _process_key(q: Any) -> tuple[Any, int | None]:
+    """An others entry's process: its PID and create time (a reused PID is another process)."""
+    return q[0], q[5] if isinstance(q[5], int) and not isinstance(q[5], bool) else None
+
+
+def _encoder(q: Any) -> tuple[str, tuple[str, ...] | None, float, str] | None:
+    """One others entry's video encoding (field 12: [%, kind, services]) as (name, services, %, kind), where it
+    reached ENCODE_PCT; else None."""
+    if not (isinstance(q, (list, tuple)) and len(q) >= 13 and attribute._is_pid(q[0]) and isinstance(q[1], str)
+            and isinstance(q[12], (list, tuple)) and len(q[12]) == 3):
+        return None
+    pct, kind, services = fa._bounded(q[12][0]), q[12][1], q[12][2]
+    if pct is None or pct < ENCODE_PCT or kind not in ("encode", "codec"):
+        return None
+    names = tuple(n for n in (_text(s, 80) for s in services) if n) if isinstance(services, (list, tuple)) else None
+    return _text(q[1], 80) or "an unnamed program", names, float(pct), kind
+
+
+def _game_bar(services: tuple[str, ...] | None) -> bool:
+    return services is not None and any(s.casefold().startswith(GAME_BAR_SERVICE) for s in services)
+
+
+def _encoder_text(name: str, services: tuple[str, ...] | None) -> str:
+    """How a program that encoded video is named: Game Bar's recording service by what it is, any other service host
+    with the services it ran."""
+    if _game_bar(services):
+        return f"Game Bar's recording service (Windows' GameDVR and Broadcast User Service, in {name})"
+    if services:
+        return f"{name} (running the Windows service{'s' if len(services) > 1 else ''} {', '.join(services)})"
+    if services is None and name.casefold() == "svchost.exe":
+        return f"{name} (a Windows service host; which service it ran could not be read)"
+    return name
+
+
+def _pct_text(v: float) -> str:
+    """A percentage a player reads: whole from 10 up, one decimal below, so one at ENCODE_PCT never reads 0%."""
+    return f"{v:.0f}%" if v >= 10 else f"{v:.1f}%"
+
+
+def _game_dvr_measured(c: _Case, enc: tuple, background: bool | None, others: FixSuggestion) -> Any:
+    """game_dvr where the capture recorded video encoding (_encoding): the encoding decides, and the settings only add
+    to it. Game Bar's recording went on after its setting was turned off mid-game until the game closed (measured
+    2026-11-30), so the setting never clears what the encoder shows. The program that encoded in the most readings
+    leads (Game Bar's service on a tie); up to ENCODERS_SHOWN others are named beside it."""
+    e = c.env
+    read, busy, users = enc
+    c.family = "gpu_engine"
+    if not busy:
+        c.against("gpu_engine", W_DIRECT, f"no other program used a GPU's video encoder during {e.part} (read 4 "
+                                          "times a second)")
+        return c.conclude()
+    named = [u for u in users if u[4] == "encode" or _game_bar(u[1])]
+    if not named:
+        # only engines that play video as well as encode it (encode_kind's "codec"), or nobody the table names: the
+        # encoder cannot tell, so the settings decide as on a capture without it
+        c.family = c.rule.family
+        if users:
+            name, services, ticks, top, _kind = users[0]
+            c.neutral("gpu_engine", f"{_encoder_text(name, services)} used a GPU video engine that plays video as "
+                                    f"well as encoding it, in {_share_text(ticks / read)} of {e.part} (up to "
+                                    f"{_pct_text(top)}), so whether it recorded the screen is unknown",
+                      top, "%", ENCODE_PCT)
+        else:
+            c.neutral("gpu_engine", f"a GPU engine able to encode video was busy in {_share_text(busy / read)} of "
+                                    f"{e.part}, though no one program the process table lists used one at "
+                                    f"{_pct_text(ENCODE_PCT)} or more, so whether anything recorded the screen is "
+                                    "unknown")
+        return _SETTINGS
+    gb = next((u for u in named if _game_bar(u[1])), None)
+    lead = gb if gb is not None and gb[2] >= named[0][2] else named[0]
+    for u in [lead] + [u for u in named if u is not lead][:ENCODERS_SHOWN]:
+        share = u[2] / read
+        c.support("gpu_engine", W_DIRECT if share >= ENCODE_SHARE else W_STATIC,
+                  f"{_encoder_text(u[0], u[1])} {'' if u is lead else 'also '}used the GPU's video encoder in "
+                  f"{_share_text(share)} of {e.part}, up to {_pct_text(u[3])}", u[3], "%", ENCODE_PCT)
+    off = FixSuggestion(title="Turn off Game Bar capture and background recording",
+                        detail="Changes two of your own Windows settings; the registry meaning is community-"
+                               "documented. A recording Game Bar already started goes on until the game closes.",  # WT 8
+                        fix_id="game_dvr_off", needs_restart="game")
+    stop = _advice("Stop Game Bar's recording, or restart the game",
+                   "Windows key + Alt + R stops a recording you started. Background recording is off now, but Game "
+                   "Bar goes on recording a game it began recording until that game closes.")
+    on = ("static", W_STEADY, "background recording (\"record what happened\") is on")
+    name, services = lead[0], lead[1]
+    if lead is not gb:
+        host = name.casefold() == "svchost.exe"
+        if host and services is None:                   # unread: it may be Game Bar's own
+            if background is True:
+                c.support(*on)
+            title = "A Windows service host encoded video while you played"
+            if background is True:
+                fixes = [off]
+            elif gb is not None:
+                fixes = []                              # Game Bar's own fix follows
+            elif background is False:
+                fixes = [_advice("If Game Bar is recording, stop it or restart the game",
+                                 "Background recording reads off, but a recording started with Windows key + Alt + R, "
+                                 "or one Game Bar began before the setting went off, goes on until the game closes.")]
+            else:
+                fixes = [_advice("If Game Bar's \"Record what happened\" is on, turn it off and restart the game",
+                                 "Game Bar records through a Windows service host like this one.")]
+        elif host and services:                         # read, and not Game Bar's
+            title = f"A Windows service encoded video while you played: {', '.join(services)}"
+            fixes = [_advice("Stop what uses it while you play, if you do not need it",
+                             "Remote Desktop, screen mirroring and casting run as Windows services like this one.")]
+        else:
+            title = f"Another program encoded video while you played: {name}"
+            fixes = [_advice(f"Stop recording or streaming in {name} while you play, if you do not need it",
+                             "Game Bar, NVIDIA Instant Replay, OBS and Discord all encode the screen this way.")]
+        if gb is not None and off not in fixes:          # Game Bar encoded too, in fewer readings
+            fixes.append(stop if background is False else off)
+        return c.conclude(title, "Recording or streaming the screen uses GPU time the game could have.", fixes)
+    if background is False:
+        c.neutral("static", "background recording read off when lag-doctor read it: this was a recording started with "
+                            "Game Bar (Windows key + Alt + R), or one it began before the setting went off, which goes "
+                            "on until the game closes", weight=W_STATIC)
+        fixes = [stop, others]
+    else:
+        if background is True:
+            c.support(*on)
+        fixes = [off, others]
+    return c.conclude("Game Bar recorded the screen while you played",
+                      "Windows' Game Bar encoded the screen while you played, for its background recording or a "
+                      "recording started with it. That uses GPU time the game could have.", fixes)
+
+
 def _game_dvr(cap: Capture, ctx: dict) -> Any:
     c = _Case(cap, ctx, "game_dvr")
     e = c.env
     dvr, background = e.settings.get("game_dvr"), e.settings.get("background_recording")
+    others = _advice("Also check NVIDIA Instant Replay or other recorders", "They cost the same kind of GPU time.")
+    enc = _encoding(e)
+    ticks = sum(1 for t in fa._col(e.cap.system, S.T) if fa._bounded(t) is not None)
+    if enc is not None and (enc[1] or enc[0] == ticks):
+        # some tick read encoding, or every tick of the part read and none did: the encoder decides
+        got = _game_dvr_measured(c, enc, background, others)
+        if got is not _SETTINGS:
+            return got
+    elif enc is not None:
+        c.neutral("gpu_engine", f"the GPU's video engines could not be read in {ticks - enc[0]} of the {ticks} "
+                                f"readings of {e.part}, so another program's video encoding then cannot be ruled out "
+                                "(the other readings showed none)")
     if dvr is None and background is None:
         c.lack("static", W_DIRECT, "the Game Bar capture settings were not read")
         return c.conclude()
-    others = _advice("Also check NVIDIA Instant Replay or other recorders", "They cost the same kind of GPU time.")
     if background is True:
         c.support("static", W_STEADY, "background recording (\"record what happened\") is on, so Windows keeps "
                                       "encoding the screen while you play")
-        # CC-6: the automatic change only where background recording is known to be on (a measured non-game
-        # VideoEncode use would do too, but no collector records it yet)
+        # CC-6: the automatic change only where background recording is known to be on, here by its setting; where
+        # the capture recorded Game Bar's own service encoding, _game_dvr_measured offers it on that
         fixes = [FixSuggestion(title="Turn off Game Bar capture and background recording",
                                detail="Changes two of your own Windows settings; the registry meaning is community-"
                                       "documented.",   # WT 8

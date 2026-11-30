@@ -324,9 +324,35 @@ def fixes_guard(monkeypatch):
     assert caught == [], " and ".join(caught)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_service_list(request, monkeypatch):
+    """No test reads this PC's real list of running services (winapi/service.running_by_pid, which the system sampler's
+    ServiceNames asks when a process used a video encoder) unless it is marked real_service_list: the sampler tests
+    that build a process table by hand use made-up PIDs, to which a real list would lend the services of the real
+    process that has the same number, and a live sampler test passes a stand-in so it reads the same whatever else
+    this PC runs. One that reaches it reads a refusal, and fails at its end. A test's own patch overrides this."""
+    yield from service_list_guard(monkeypatch, request.node.get_closest_marker("real_service_list") is not None)
+
+
+def service_list_guard(monkeypatch, allowed: bool):
+    """_no_real_service_list's body: yields the list of reaches, and raises AssertionError at its end if anything
+    reached while not `allowed`."""
+    from lagdoctor.winapi import service
+    caught = []
+    if not allowed:
+        def refuse():
+            caught.append("a test read this PC's real list of running services")
+            raise OSError(None, "refused by the test guard")
+        monkeypatch.setattr(service, "running_by_pid", refuse)
+    yield caught
+    assert caught == [], " and ".join(caught)
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "needs(*names): what the test needs from the machine; it skips when "
                             f"{capabilities.ABSENT_ENV} lists one of them (tests/capabilities.py)")
+    config.addinivalue_line("markers", "real_service_list: the test reads this PC's real list of running services "
+                            "(tests/conftest.py, _no_real_service_list)")
     config.addinivalue_line("markers", "real_trace_lock: on GitHub's throwaway runner only, the test keeps this PC's "
                             "real trace lock name, unguarded (tests/conftest.py, real_trace_lock_left)")
     downloads.required(os.environ)                  # a misspelt LAGDOCTOR_REQUIRE stops the run before it starts

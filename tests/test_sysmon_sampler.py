@@ -320,14 +320,14 @@ def test_top_others_keeps_the_8_busiest_that_did_anything():
     rows = sysmon.top_others(rates, [], NV)
     assert [r[0] for r in rows] == [12, 11, 10, 9, 8, 7, 6, 5]        # none used the disk: no more than the 8
     # the create time and session ride along; memory not read, video memory not read (no `vram`)
-    assert rows[0] == [12, "p12.exe", 12.0, 0.0, None, 1012, None, 1, None, None, None, None]
+    assert rows[0] == [12, "p12.exe", 12.0, 0.0, None, 1012, None, 1, None, None, None, None, None]
     gpu = [GpuSample({}, {}, {}, {31: 5.0, 34: 9.0}, {(31, INTEL): 5.0, (34, NV): 9.0})]
     rows = sysmon.top_others([(30, "idle.exe", 0.0, 0.0, 7, 1, None, None), (31, "enc.exe", 0.0, 0.0, 8, 1, None, None),
                               (32, "io.exe", 0.0, 9e5, 9, 1, None, None), (33, "busy.exe", 50.0, 0.0, 10, 1, None, None),
                               (34, "gpu.exe", 0.0, 0.0, 11, 1, None, None)], gpu, NV)
     assert [r[0] for r in rows] == [33, 32, 34, 31]                   # fields 0-5 and the ranking as before
-    assert rows[2] == [34, "gpu.exe", 0.0, 0.0, 9.0, 11, 9.0, 1, None, None, None, None]     # busy on the game's GPU
-    assert rows[3] == [31, "enc.exe", 0.0, 0.0, 5.0, 8, None, 1, None, None, None, None]     # only on the other GPU
+    assert rows[2] == [34, "gpu.exe", 0.0, 0.0, 9.0, 11, 9.0, 1, None, None, None, None, None]     # busy on the game's GPU
+    assert rows[3] == [31, "enc.exe", 0.0, 0.0, 5.0, 8, None, 1, None, None, None, None, None]     # only on the other GPU
 
 
 def test_top_others_adds_the_4_busiest_of_the_rest_by_reads_and_writes():
@@ -340,7 +340,7 @@ def test_top_others_adds_the_4_busiest_of_the_rest_by_reads_and_writes():
     assert [r[0] for r in rows[:8]] == [10, 9, 8, 7, 6, 5, 4, 3]       # the 8 by CPU first, as before
     # then by I/O among the rest, a tie going to the lower PID; the two CPU users left out read only 1 kB/s
     assert [r[0] for r in rows[8:]] == [100, 101, 102, 103]
-    assert rows[8] == [100, "disk0.exe", 1.0, 9e7, None, 2000, None, 0, None, None, None, None]
+    assert rows[8] == [100, "disk0.exe", 1.0, 9e7, None, 2000, None, 0, None, None, None, None, None]
     assert len(rows) == 12 and len({r[0] for r in rows}) == 12        # nobody twice
     # a process that read and wrote nothing is never an I/O pick, whatever else it did
     idle = sysmon.top_others(cpu[:8] + [(200, "gpu.exe", 0.0, 0.0, 3000, 1, None, None),
@@ -388,11 +388,11 @@ def test_top_others_adds_the_4_of_the_rest_holding_the_most_ram_committed_memory
     assert [r[0] for r in full[12:16]] == [404, 100, 101, 102]         # disk4 holds the most RAM of the rest
     # a tick that reads no memory lists no memory picks, and says nothing of memory: not read, never 0
     bare = sysmon.top_others(cpu + ram + commit + gpu, [], NV, vram=held, memory=False)
-    assert [r[0] for r in bare] == [8, 7, 6, 5, 4, 3, 2, 1] and all(r[9:] == [None, None, None] for r in bare)
+    assert [r[0] for r in bare] == [8, 7, 6, 5, 4, 3, 2, 1] and all(r[9:12] == [None, None, None] for r in bare)
     by_pid = {r[0]: r for r in rows}
-    assert by_pid[100] == [100, "ram0.exe", 0.0, 0.0, None, 2000, None, 1, None, 3000, 1, 9999]   # whole MiB
-    assert by_pid[3][9:] == [10, 20, 4096] and by_pid[1][9:] == [10, 20, 0]   # a process the read did not list: 0
-    assert by_pid[300][9:] == [0, 0, 2048]
+    assert by_pid[100] == [100, "ram0.exe", 0.0, 0.0, None, 2000, None, 1, None, 3000, 1, 9999, None]   # whole MiB
+    assert by_pid[3][9:12] == [10, 20, 4096] and by_pid[1][9:12] == [10, 20, 0]   # a process the read did not list: 0
+    assert by_pid[300][9:12] == [0, 0, 2048]
     # memory nobody read is no pick, nor is a process holding none; a reading that failed is said as None
     unread = [(400, "a.exe", 0.0, 0.0, 1, 1, None, None), (401, "b.exe", 0.0, 0.0, 2, 1, 0, 0)]
     assert sysmon.top_others(cpu + unread, [], NV, vram=None) == sysmon.top_others(cpu, [], NV, vram=None)
@@ -720,6 +720,7 @@ class TwoGpuPdh(FakePdh):
         if path == sysmon.G_ENGINE:
             return {eng(GAME, 0x10C49, 0, "3D"): 30.0, eng(CHILD, 0x10C49, 0, "3D"): 10.0,
                     eng(300, 0x10F83, 0, "3D"): 80.0, eng(300, 0x10C49, 5, "VideoDecode"): 5.0,
+                    eng(300, 0x10C49, 0, "3D"): 0.0,     # every engine of an adapter it has a context on
                     eng(301, 0x10F83, 0, "Compute_0"): 40.0}
         return super().read(path)
 
@@ -738,18 +739,24 @@ def test_others_rows_say_how_busy_each_process_kept_the_games_own_gpu():
                       pdh_factory=lambda paths: TwoGpuPdh(paths), snapshotter=ThreeOthersSnap(),
                       foreground=lambda: GAME, layout_check=lambda snapshotter: None,
                       system_folders=sysmon.SystemFolders([SYS32], path_of=lambda pid: (
-                          rf"{SYS32}\other.exe" if pid == 300 else rf"C:\Games\{'trainer' if pid == 301 else 'x'}.exe")))
+                          rf"{SYS32}\other.exe" if pid == 300 else rf"C:\Games\{'trainer' if pid == 301 else 'x'}.exe")),
+                      service_names=sysmon.ServiceNames(lambda: {300: ("MadeUpSvc",)}))
     r = _run(s, 6, 0.05)
     assert r["game_adapter_luid"] == INTEL and r["columns"][S.GAME_GPU_PCT][-1] == pytest.approx(30.0)
     assert r["others"]
     for _t, row in r["others"]:
         by_pid = {o[0]: o for o in row}
-        assert set(by_pid) == {CHILD, 300, 301} and all(len(o) == 12 for o in row)
+        assert set(by_pid) == {CHILD, 300, 301} and all(len(o) == 13 for o in row)
         assert {pid: o[7] for pid, o in by_pid.items()} == {CHILD: 1, 300: 0, 301: 1}         # their session
         assert {pid: o[8] for pid, o in by_pid.items()} == {CHILD: False, 300: True, 301: False}   # System32?
         assert {pid: o[5] for pid, o in by_pid.items()} == {CHILD: 1200, 300: 1300, 301: 1301}   # create times
         assert [by_pid[pid][4] for pid in (CHILD, 300, 301)] == [10.0, 80.0, 40.0]     # any adapter, unchanged
-        assert [by_pid[pid][6] for pid in (CHILD, 300, 301)] == [10.0, 5.0, None]      # the game's adapter only
+        # the game's adapter only, its engines able to encode left out: other.exe's 5 % on the Intel GPU's codec
+        # (its VideoDecode, since that GPU lists no VideoEncode) is field 12, not its share of the game's engines
+        assert [by_pid[pid][6] for pid in (CHILD, 300, 301)] == [10.0, 0.0, None]
+        # the Intel GPU here lists no VideoEncode engine, so its VideoDecode is the codec: other.exe's use of it is
+        # field 12, with the service it runs; the others used none
+        assert [by_pid[pid][12] for pid in (CHILD, 300, 301)] == [None, [5.0, "codec", ["MadeUpSvc"]], None]
 
 
 class MemPdh(FakePdh):
@@ -788,10 +795,10 @@ def test_others_rows_list_an_idle_program_holding_memory_with_its_ram_committed_
     for k, (_t, row) in enumerate(r["others"]):
         by_pid = {o[0]: o for o in row}
         if k % 4:
-            assert set(by_pid) == {CHILD, 300} and all(o[9:] == [None, None, None] for o in row), (k, row)
+            assert set(by_pid) == {CHILD, 300} and all(o[9:12] == [None, None, None] for o in row), (k, row)
             continue
         assert set(by_pid) == {CHILD, 300, 302}, row          # the browser did nothing, and is listed for its memory
-        assert by_pid[302][2:4] == [0.0, 0.0] and by_pid[302][9:] == [3000, 3200, 700]
+        assert by_pid[302][2:4] == [0.0, 0.0] and by_pid[302][9:12] == [3000, 3200, 700]
         assert by_pid[CHILD][11] == 0            # its video memory is on the other GPU: none on the game's
         assert by_pid[300][9] is None            # the snapshot gave no private working set: not read, never 0
     assert len(s._mem_names) == 4, s._mem_names  # only the names of the last read: the one-tick process is forgotten
@@ -809,7 +816,8 @@ def test_others_rows_have_no_game_gpu_figure_while_the_games_adapter_is_unknown(
 
     s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05,
                       pdh_factory=lambda paths: NoGameGpu(paths), snapshotter=ThreeOthersSnap(),
-                      foreground=lambda: GAME, layout_check=lambda snapshotter: None)
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None,
+                      service_names=sysmon.ServiceNames(lambda: {}))
     r = _run(s, 5, 0.05)
     assert r["game_adapter_luid"] is None and r["others"]
     assert all(o[6] is None and o[4] is not None for _t, row in r["others"] for o in row)
@@ -898,7 +906,7 @@ def test_live_sampler_on_a_spinning_child_and_its_spinning_grandchild():
     try:
         target = tgt.find_target(pid=child.pid, sample_s=0)
         origin = clock.now()
-        sampler = SystemSampler(target)
+        sampler = SystemSampler(target, service_names=sysmon.ServiceNames(lambda: {}))   # real PIDs, no services
         sampler.start(origin)
         spins = {}
         for _ in range(2):
@@ -935,7 +943,7 @@ def test_live_sampler_on_a_spinning_child_and_its_spinning_grandchild():
     assert listed and all(o[7] == ntquery._own_session() and o[8] is False for o in listed), listed[:2]
     # ... with the RAM it alone holds and the memory committed to it, in whole MiB, once a second: a real reading,
     # never 0; the rows between say nothing of memory
-    held = [o for o in listed if o[9:] != [None, None, None]]
+    held = [o for o in listed if o[9:12] != [None, None, None]]
     assert held and all(type(o[9]) is int and o[9] > 0 and type(o[10]) is int and o[10] > 0 for o in held), held[:2]
     assert len(held) <= len(listed) // 2, listed[:6]
     assert {child.pid, gpid} <= set(r["game_pids"])
@@ -975,4 +983,319 @@ def test_the_sampler_keeps_where_each_process_runs_only_while_it_is_listed():
     assert len(churned) >= 6, asked                       # a new process listed at nearly every tick
     # CHILD, 300, this tick's and the last memory tick's (kept for the next memory tick): never every one seen
     assert len(folders._seen) <= 4, folders._seen
-    assert all(len(o) == 12 for _t, row in r["others"] for o in row)
+    assert all(len(o) == 13 for _t, row in r["others"] for o in row)
+
+
+# ---------------------------------------------------------------- video encoding by other programs ---
+
+# One read as this laptop's counters give it (measured 2026-11-30): every process with a context on an adapter has an
+# instance for each of its engines. The NVIDIA GPU lists a VideoEncode engine; the Intel one lists VideoDecode and
+# VideoProcessing and no VideoEncode, so its VideoDecode is the codec.
+RECORDING = {
+    eng(GAME, 0x10F83, 0, "3D"): 70.0, eng(GAME, 0x10F83, 6, "VideoEncode"): 30.0,    # the game's own: never counted
+    eng(50, 0x10F83, 0, "3D"): 0.0, eng(50, 0x10F83, 6, "VideoEncode"): 12.0,         # Game Bar's service host
+    eng(70, 0x10F83, 6, "VideoEncode"): 5.0,                                          # a second recorder, same engine
+    eng(4, 0x10F83, 6, "VideoEncode"): 0.0, eng(4, 0x10F83, 2, "VideoDecode"): 0.0,
+    eng(60, 0x10F83, 2, "VideoDecode"): 20.0,             # video playing on the NVIDIA GPU, which has an encoder
+    eng(61, 0x10C49, 1, "VideoDecode"): 7.0,              # ... and on the Intel GPU, which has none: the codec
+    eng(61, 0x10C49, 4, "VideoDecode"): 3.0,              # its second one: a process's busiest engine counts
+    eng(62, 0x10C49, 3, "VideoProcessing"): 9.0,          # never an engine that encodes
+}
+
+
+def test_a_read_gives_each_other_programs_use_of_an_engine_able_to_encode():
+    s = sysmon.gpu_sample(RECORDING, GAME)
+    assert s.encode == {50: (12.0, "encode"), 70: (5.0, "encode"), 61: (7.0, "codec")}
+    assert s.encode_other == 17.0          # both recorders share one engine: summed, as Task Manager does
+    assert sysmon.gpu_sample({eng(GAME, 0x10F83, 6, "VideoEncode"): 30.0}, GAME).encode_other == 0.0
+    assert sysmon.gpu_sample({}, GAME) is None
+    # the kinds, one at a time: VideoEncode anywhere; VideoDecode and VideoCodec only where no VideoEncode is listed
+    assert sysmon.encode_kind("VideoEncode", NV, {NV}) == "encode" and sysmon.encode_kind("VideoEncode", NV, set())
+    assert sysmon.encode_kind("VideoDecode", NV, {NV}) is None and sysmon.encode_kind("VideoCodec", NV, {NV}) is None
+    assert sysmon.encode_kind("VideoDecode", INTEL, {NV}) == "codec"
+    assert sysmon.encode_kind("VideoCodec", INTEL, {NV}) == "codec"
+    assert sysmon.encode_kind("VideoProcessing", INTEL, {NV}) is None and sysmon.encode_kind("3D", INTEL, set()) is None
+
+
+def test_a_read_that_lists_no_engine_able_to_encode_is_no_reading_of_one():
+    # "not measured is not fine": 0 says the engines were read and nobody used one
+    assert sysmon.gpu_sample({eng(GAME, 0x10F83, 0, "3D"): 60.0, eng(50, 0x10F83, 3, "Copy"): 2.0},
+                             GAME).encode_other is None
+    assert sysmon.gpu_sample({eng(50, 0x10F83, 6, "VideoEncode"): None, eng(50, 0x10F83, 0, "3D"): None},
+                             GAME).encode_other is None
+    assert sysmon.encode_columns([sysmon.gpu_sample({eng(50, 0x10F83, 0, "3D"): 5.0}, GAME)]) == \
+        {S.OTHER_ENCODE_PCT: None}
+    # an encoder whose readings all failed still says the adapter has one: its decoder is no codec
+    s = sysmon.gpu_sample({eng(50, 0x10F83, 6, "VideoEncode"): None, eng(60, 0x10F83, 2, "VideoDecode"): 20.0}, GAME)
+    assert s.encode == {} and s.encode_other is None
+
+
+def test_a_programs_figure_on_the_games_gpu_leaves_out_the_engines_able_to_encode():
+    # the game shares its 3D engine, never an encoder: Game Bar's service host reads 0 there, and a recorder that
+    # composes on the 3D engine while it encodes reads its 3D use, not its encoder's
+    s = sysmon.gpu_sample(RECORDING | {eng(80, 0x10F83, 0, "3D"): 15.0, eng(80, 0x10F83, 6, "VideoEncode"): 22.0}, GAME)
+    assert s.per_pid_adapter[(50, NV)] == 0.0 and s.per_pid_adapter[(80, NV)] == 15.0
+    assert s.per_pid[80] == 22.0 and s.encode[80] == (22.0, "encode")     # its busiest engine anywhere: unchanged
+    assert (61, INTEL) not in s.per_pid_adapter                            # its only engine there is the codec
+    rows = sysmon.top_others([(80, "obs64.exe", 1.0, 0.0, 1080, 1, None, None),
+                              (50, "svchost.exe", 0.0, 0.0, 1050, 1, None, None)], [s], NV)
+    assert [(r[0], r[6], r[12][0]) for r in rows] == [(80, 15.0, 22.0), (50, 0.0, 12.0)]
+
+
+def test_the_games_child_processes_never_count_in_the_encoding_column():
+    read = {eng(GAME, 0x10F83, 6, "VideoEncode"): 30.0, eng(CHILD, 0x10F83, 6, "VideoEncode"): 9.0,
+            eng(70, 0x10F83, 6, "VideoEncode"): 2.0}
+    assert sysmon.gpu_sample(read, GAME).encode_other == 11.0
+    s = sysmon.gpu_sample(read, GAME, game_pids={GAME, CHILD})
+    assert s.encode_other == 2.0 and s.encode[CHILD] == (9.0, "encode")     # the table still lists the child
+
+
+class ChildEncodesPdh(FakePdh):
+    """The game draws on the NVIDIA GPU, and its own child process encodes there."""
+
+    def read(self, path):
+        if path == sysmon.G_ENGINE:
+            return {eng(GAME, 0x10F83, 0, "3D"): 60.0, eng(CHILD, 0x10F83, 6, "VideoEncode"): 9.0}
+        return super().read(path)
+
+
+def test_the_sampler_leaves_the_games_child_processes_out_of_the_encoding_column():
+    s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05,
+                      pdh_factory=lambda paths: ChildEncodesPdh(paths), snapshotter=FakeSnap(),
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None, system_folders=NO_FOLDERS,
+                      service_names=sysmon.ServiceNames(lambda: {}))
+    r = _run(s, 8, 0.05)
+    assert r["game_pids"] == [GAME, CHILD] and r["columns"][S.OTHER_ENCODE_PCT][-1] == 0.0
+
+
+def test_a_programs_video_encode_reading_counts_before_its_codec_one():
+    # an idle encoder is no use: every process with a context on the NVIDIA GPU has one at 0
+    s = sysmon.gpu_sample({eng(70, 0x10C49, 1, "VideoDecode"): 9.0, eng(70, 0x10F83, 6, "VideoEncode"): 0.0}, GAME)
+    assert s.encode == {70: (9.0, "codec")}
+    # the same program decodes on the Intel GPU, which has no encoder, and encodes on the NVIDIA one
+    s = sysmon.gpu_sample({eng(70, 0x10C49, 1, "VideoDecode"): 9.0, eng(70, 0x10F83, 6, "VideoEncode"): 3.0}, GAME)
+    assert s.encode == {70: (3.0, "encode")}
+    s = sysmon.gpu_sample({eng(70, 0x10F83, 6, "VideoEncode"): 3.0, eng(70, 0x10C49, 1, "VideoDecode"): 9.0}, GAME)
+    assert s.encode == {70: (3.0, "encode")}
+
+
+def test_the_encoding_figures_clamp_the_mean_never_a_sample():
+    # single GPU Engine samples reached 3,652 % (WT verify log 13): clamped after the mean, like the other GPU columns
+    big = GpuSample({}, {}, {}, {}, {}, {50: (3652.0, "encode")}, 3652.0)
+    quiet = GpuSample({}, {}, {}, {}, {}, {}, 0.0)
+    assert sysmon.encode_columns([big, quiet, quiet, quiet]) == {S.OTHER_ENCODE_PCT: 100.0}
+    assert sysmon.pid_encode([big, quiet, quiet, quiet], 50) == (100.0, "encode")
+    under = GpuSample({}, {}, {}, {}, {}, {50: (360.0, "encode")}, 360.0)
+    assert sysmon.encode_columns([under, quiet, quiet, quiet]) == {S.OTHER_ENCODE_PCT: 90.0}
+    assert sysmon.pid_encode([under, quiet, quiet, quiet], 50) == (90.0, "encode")
+
+
+def test_the_encoding_column_and_a_programs_share_are_means_over_the_window():
+    one = sysmon.gpu_sample(RECORDING, GAME)
+    idle = sysmon.gpu_sample({eng(50, 0x10F83, 6, "VideoEncode"): 0.0}, GAME)
+    window = [one, None, idle, one]
+    assert sysmon.encode_columns(window) == {S.OTHER_ENCODE_PCT: pytest.approx(34.0 / 3)}   # a failed read is no 0
+    assert sysmon.encode_columns([None, None]) == {S.OTHER_ENCODE_PCT: None}
+    assert sysmon.encode_columns([GpuSample({}, {}, {}, {})]) == {S.OTHER_ENCODE_PCT: None}  # not reduced for it
+    assert sysmon.pid_encode(window, 50) == (pytest.approx(8.0), "encode")      # the idle read counts as 0
+    assert sysmon.pid_encode(window, 61) == (pytest.approx(14.0 / 3), "codec")
+    assert sysmon.pid_encode(window, 60) is None and sysmon.pid_encode([None], 50) is None
+
+
+def test_top_others_lists_every_program_that_encoded_with_the_services_it_runs():
+    busy = [(pid, f"p{pid}.exe", float(pid), 0.0, 1000 + pid, 1, None, None) for pid in range(100, 112)]
+    quiet = [(50, "svchost.exe", 0.0, 0.0, 1050, 1, None, None), (70, "obs64.exe", 0.0, 0.0, 1070, 1, None, None),
+             (61, "msedge.exe", 0.0, 0.0, 1061, 1, None, None)]
+    asked = []
+
+    def services(pid, created, name):
+        asked.append((pid, created, name))
+        return ("BcastDVRUserService_1a2b3c",) if pid == 50 else ()
+
+    window = [sysmon.gpu_sample(RECORDING, GAME)]
+    rows = sysmon.top_others(busy + quiet, window, NV, services=services)
+    by_pid = {r[0]: r for r in rows}
+    # the 8 busiest by CPU, and then every program that encoded, though none of them used a CPU
+    assert [r[0] for r in rows] == [111, 110, 109, 108, 107, 106, 105, 104, 50, 61, 70]
+    assert by_pid[50][12] == [12.0, "encode", ["BcastDVRUserService_1a2b3c"]]
+    assert by_pid[70][12] == [5.0, "encode", []] and by_pid[61][12] == [7.0, "codec", []]
+    assert all(by_pid[pid][12] is None for pid in range(104, 112))
+    assert sorted(asked) == [(50, 1050, "svchost.exe"), (61, 1061, "msedge.exe"), (70, 1070, "obs64.exe")]
+    # at most n_encode of them, the busiest first; and one under ENCODE_LIST_PCT is no encoder
+    assert [r[0] for r in sysmon.top_others(quiet, window, NV, n=0, n_encode=2, services=services)] == [50, 61]
+    faint = [sysmon.gpu_sample({eng(50, 0x10F83, 6, "VideoEncode"): sysmon.ENCODE_LIST_PCT / 2}, GAME)]
+    assert sysmon.top_others(quiet, faint, NV, n=0, services=services) == []
+
+
+def test_the_list_floor_is_at_or_under_the_analysis_floor_so_each_encoder_it_counts_is_named():
+    from lagdoctor.analysis import rules
+    assert 0 < sysmon.ENCODE_LIST_PCT <= rules.ENCODE_PCT
+
+
+def test_service_names_reads_the_list_once_per_process_keeps_it_while_listed_and_retries_a_refusal_later():
+    calls, now = [], [100.0]
+    answers = [OSError(5, "Access is denied"), {50: ("BcastDVRUserService_1a2b3c",), 9: ("Spooler",)}]
+
+    def listing():
+        calls.append(now[0])
+        got = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(got, OSError):
+            raise got
+        return got
+
+    names = sysmon.ServiceNames(listing, clock=lambda: now[0])
+    assert names(50, 1050, "svchost.exe") is None and "could not be read" in names.problem      # refused: unread
+    now[0] += sysmon.SERVICES_RETRY_S / 2
+    assert names(50, 1050, "svchost.exe") is None and len(calls) == 1           # not asked again so soon
+    now[0] += sysmon.SERVICES_RETRY_S / 2
+    assert names(50, 1050, "svchost.exe") == ("BcastDVRUserService_1a2b3c",) and len(calls) == 2
+    assert names(51, 1051, "obs64.exe") == () and len(calls) == 2         # the same row: the same list answers
+    names.keep([[50, "svchost.exe", 0, 0, 0, 1050], [51, "obs64.exe", 0, 0, 0, 1051]])      # the row ends
+    assert names(50, 1050) == ("BcastDVRUserService_1a2b3c",) and len(calls) == 2        # kept: no second list
+    assert names(52, 1052, "obs64.exe") == () and len(calls) == 3         # a new one in the next row: a new list
+    names.keep([[51, "obs64.exe", 0, 0, 0, 1051]])                                # 50 is no longer listed
+    assert names(51, 1051) == () and len(calls) == 3                      # still listed: kept
+    assert names(50, 1050) == ("BcastDVRUserService_1a2b3c",) and len(calls) == 4
+    assert names(50, 2050) == ("BcastDVRUserService_1a2b3c",) and len(calls) == 4  # a new process, the same row
+
+
+def test_a_list_read_for_one_row_never_answers_a_process_of_the_next():
+    # Game Bar's service host may start after a list was read: only a list read after the snapshot that named a
+    # process may answer it, so the list is forgotten when its row ends
+    lists = [{100: ("Spooler",)}, {100: ("Spooler",), 200: ("BcastDVRUserService_1a2b3c",)}]
+    names = sysmon.ServiceNames(lambda: lists.pop(0))
+    assert names(100, 1, "spoolsv.exe") == ("Spooler",)
+    names.keep([[100, "spoolsv.exe", 0, 0, 0, 1]])
+    assert names(200, 2, "svchost.exe") == ("BcastDVRUserService_1a2b3c",)
+
+
+class RecordingPdh(FakePdh):
+    """The game draws on the NVIDIA GPU while Game Bar's service host encodes on it, from the third read on."""
+
+    def read(self, path):
+        if path == sysmon.G_ENGINE:
+            got = {eng(GAME, 0x10F83, 0, "3D"): 60.0, eng(50, 0x10F83, 6, "VideoEncode"): 0.0,
+                   eng(4, 0x10F83, 6, "VideoEncode"): 0.0}
+            if self.ticks >= 3:
+                got[eng(50, 0x10F83, 6, "VideoEncode")] = 16.0
+            return got
+        return super().read(path)
+
+
+class RecordingSnap(FakeSnap):
+    def snapshot(self, threads_for=()):
+        procs = super().snapshot(threads_for)
+        procs[50] = p(50, 0, create=1050, name="svchost.exe", session=1)
+        return procs
+
+
+def test_the_sampler_records_other_programs_video_encoding_and_names_game_bars_service():
+    asked = []
+
+    def listing():
+        asked.append(1)
+        return {50: ("BcastDVRUserService_1a2b3c",), 300: ("MadeUpSvc",)}
+
+    s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05,
+                      pdh_factory=lambda paths: RecordingPdh(paths), snapshotter=RecordingSnap(),
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None,
+                      system_folders=NO_FOLDERS, service_names=sysmon.ServiceNames(listing))
+    r = _run(s, 9, 0.05)
+    col = r["columns"][S.OTHER_ENCODE_PCT]
+    assert col[0] == 0.0 and col[-1] == pytest.approx(16.0)       # read before it began: 0, not None
+    rows = [{o[0]: o for o in row} for _t, row in r["others"]]
+    assert 50 not in rows[0] and rows[-1][50][12] == [16.0, "encode", ["BcastDVRUserService_1a2b3c"]]
+    assert all(o[12] is None for row in rows for pid, o in row.items() if pid != 50)
+    assert len(asked) == 1                                         # the list was read once, for the one encoder
+    assert "services" not in s.status().detail
+
+
+class EncodeThenStopPdh(RecordingPdh):
+    """Game Bar's service host encodes for two reads only, then not at all."""
+
+    def read(self, path):
+        got = super().read(path)
+        if path == sysmon.G_ENGINE and self.ticks > 4:
+            got[eng(50, 0x10F83, 6, "VideoEncode")] = 0.0
+        return got
+
+
+def test_the_sampler_forgets_a_programs_services_once_it_is_no_longer_listed():
+    names = sysmon.ServiceNames(lambda: {50: ("BcastDVRUserService_1a2b3c",)})
+    s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05,
+                      pdh_factory=lambda paths: EncodeThenStopPdh(paths), snapshotter=RecordingSnap(),
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None, system_folders=NO_FOLDERS,
+                      service_names=names)
+    r = _run(s, 12, 0.05)
+    assert any(50 in {o[0] for o in row} for _t, row in r["others"])            # it was listed while it encoded
+    assert 50 not in {o[0] for o in r["others"][-1][1]} and names._seen == {}    # ... and forgotten since
+
+
+NO_FOLDERS = sysmon.SystemFolders([SYS32], path_of=lambda pid: None)     # never this PC's paths for made-up PIDs
+
+
+class FiveEncodersPdh(FakePdh):
+    """Five programs encode on the NVIDIA GPU at once, process 54 the least."""
+
+    def read(self, path):
+        if path == sysmon.G_ENGINE:
+            return {eng(GAME, 0x10F83, 0, "3D"): 60.0,
+                    **{eng(pid, 0x10F83, 6, "VideoEncode"): 10.0 - (pid - 50) for pid in range(50, 55)}}
+        if path == sysmon.G_PROC_DED:
+            return {}
+        return super().read(path)
+
+
+class FiveEncodersSnap(FakeSnap):
+    """The five, idle on the CPU, behind eight busier programs; process 54 holds the most RAM of anyone, so the memory
+    picks list it too."""
+
+    def snapshot(self, threads_for=()):
+        procs = super().snapshot(threads_for)
+        for pid in range(400, 408):
+            procs[pid] = p(pid, self.calls * 2_000_000, create=1000 + pid, name="busy.exe")
+        for pid in range(50, 55):
+            procs[pid] = p(pid, 0, create=1000 + pid, name="enc.exe", session=1,
+                           wsp=(4000 if pid == 54 else 1) * MIB, priv=MIB)
+        return procs
+
+
+def test_the_sampler_keeps_the_services_of_an_encoder_the_memory_picks_list_between_memory_readings():
+    # only 4 encoders are listed every tick; the fifth only by the memory picks, once a second: its answer is kept
+    # between those, as the folder answers are, so it costs one list
+    asked = []
+
+    def listing():
+        asked.append(1)
+        return {}
+
+    s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05, memory_every_s=0.2,
+                      pdh_factory=lambda paths: FiveEncodersPdh(paths), snapshotter=FiveEncodersSnap(),
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None, system_folders=NO_FOLDERS,
+                      service_names=sysmon.ServiceNames(listing))
+    r = _run(s, 16, 0.05)
+    rows = [{o[0] for o in row} for _t, row in r["others"]]
+    assert sum(54 in row for row in rows) >= 3 and sum(54 not in row for row in rows) >= 3, rows
+    assert len(asked) == 1, len(asked)            # one list for the five, however often 54 left the row
+
+
+def test_the_guard_keeps_a_samplers_default_from_the_real_service_list(monkeypatch):
+    from tests import conftest
+    guard = conftest.service_list_guard(monkeypatch, allowed=False)
+    caught = next(guard)
+    assert sysmon.ServiceNames()(50, 1050, "svchost.exe") is None and len(caught) == 1
+    with pytest.raises(AssertionError, match="real list of running services"):
+        next(guard)
+
+
+def test_an_unread_service_list_is_said_in_the_status():
+    def refuse():
+        raise OSError(5, "Access is denied")
+
+    s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05,
+                      pdh_factory=lambda paths: RecordingPdh(paths), snapshotter=RecordingSnap(),
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None,
+                      system_folders=NO_FOLDERS, service_names=sysmon.ServiceNames(refuse))
+    r = _run(s, 8, 0.05)
+    assert r["others"][-1][1] and {o[0]: o for o in r["others"][-1][1]}[50][12] == [16.0, "encode", None]
+    assert "the list of Windows services could not be read" in s.status().detail
