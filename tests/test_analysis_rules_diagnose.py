@@ -416,6 +416,7 @@ def test_presents_that_swing_on_a_screen_showing_the_game_evenly_are_no_pacing_f
     assert max(e.detail["present_swing_pct"] for e in pace) > 10.0        # the presents swing
     assert not {"uneven_pacing", "vsync_judder", "refresh_rate"} & causes(d)
     assert d.cleared["refresh_rate"].startswith("Internal panel runs at 120 Hz, below its 144 Hz maximum, but there ")
+    assert "which 144 Hz can show evenly only at 48 FPS" in d.cleared["refresh_rate"]
     assert "Uneven frame pacing" not in d.headline
     # A11: the animation error's pacing events stay unexplained, so the pacing causes stay open, never "fine", and
     # the note says the screen was even and what is left

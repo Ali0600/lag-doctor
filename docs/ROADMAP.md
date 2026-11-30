@@ -125,8 +125,8 @@ Items are ranked by how often players ask and what the work costs. How to use th
       encodes and on which GPU of a hybrid laptop.
   - **Refresh-rate offer: built.** `vsync_judder` offers first the rate the game's steady frame rate divides (120 Hz
     for about 60 FPS on a 144 Hz screen), `refresh_rate` stays cleared on a screen that shows the game evenly where
-    its maximum would judder, and `uneven_pacing` clears there (DECISIONS 2026-11-30, with what the owner's 120 Hz
-    recording measured). A cap that does not divide the refresh gets no such offer yet (DECISIONS Backlog).
+    its maximum could not show it as fast evenly, and `uneven_pacing` clears there (DECISIONS 2026-11-30, with what
+    the owner's 120 Hz recording measured). A cap that does not divide the refresh gets no such offer yet (DECISIONS Backlog).
 
 - [ ] **A first answer in minutes.**
   - A first-run card in the Library with "Check this PC now" (`lagdoctor check`'s path, no game, no admin).

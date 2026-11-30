@@ -551,6 +551,7 @@ def run_rules(cap: Capture, ctx: dict) -> tuple[list[Finding], dict[str, str], d
         elif isinstance(res, Unchecked):
             unchecked[rule.cause] = res.text
     _hold_unexplained_pacing(env, findings, cleared, unchecked)
+    findings = _one_rate(env, findings)
     findings.sort(key=lambda f: -f.score)
     return findings, cleared, unchecked
 
@@ -642,16 +643,18 @@ def _hold_unexplained_pacing(e: _Env, findings: list[Finding], cleared: dict[str
     why = (f"uneven pacing covered {100 * share:.0f}% of {e.part} (worst "
            f"{labels.severity_text('pacing', worst.severity, worst.detail)}) and no rule explained it, so it is not "
            "ruled out")
-    even = _evenly_shown(e)
-    anim = max((x for x in (_fin(_dict(ev.detail).get("anim_p95_ms")) for ev in loose) if x is not None),
+    jerky = [ev for ev in loose if _dict(ev.detail).get("criterion") in ("anim", "both")]
+    anim = max((x for x in (_fin(_dict(ev.detail).get("anim_p95_ms")) for ev in jerky) if x is not None),
                default=None)
-    if even is not None and anim is not None:
+    even = _evenly_shown(e, _spans(jerky)) if anim is not None else None
+    if even is not None:
         # The screen held the frames evenly, so what stays open is the motion inside them: "uneven pacing covered
         # 97 %" read as if a real recording at 120 Hz had juddered, where three windows in four were the animation
         # error's alone
-        why = (f"the screen showed {100 * even[1]:.0f}% of the frames for the same {_count_word(even[0])} refreshes, "
-               f"but the game's animation error reached {anim:.1f} ms (p95) over {100 * share:.0f}% of {e.part} and no "
-               "rule explained it, so it is not ruled out")
+        jerky_share = min(1.0, _union_s(_spans(jerky)) / e.duration)
+        why = (f"the screen showed {100 * even[1]:.0f}% of the frames for {_count_word(even[0])} refreshes each, but "
+               f"the game's animation error reached {anim:.1f} ms (p95) over {100 * jerky_share:.0f}% of {e.part} and "
+               "no rule explained it, so it is not ruled out")
     for cause in ("uneven_pacing", "vsync_judder", "dropped_frames"):
         if cause in cleared:
             del cleared[cause]
@@ -1951,17 +1954,20 @@ def _refresh_rate(cap: Capture, ctx: dict) -> Any:
         c.against("static", W_DIRECT, f"{screen} already runs at its maximum, {hz:.0f} Hz", hz, "Hz", top)
         return c.conclude()
     even = _evenly_shown(e)
-    if even is not None:
-        # The rate shows the game evenly and the maximum would not: offering it undid the even rate vsync_judder
-        # offers, and a real recording at 120 Hz was told to go back to the 144 Hz that juddered.
+    own = _own_fps(e) if even is not None else None
+    if even is not None and own is not None:
+        # The rate shows the game evenly and the maximum could not show it as fast evenly: a real recording at
+        # 120 Hz was told to go back to the 144 Hz that juddered. Where VSync only rounded a slower game down to
+        # the even rate (30 FPS on a 60 Hz screen, a GPU that could make 45), the maximum shows it faster: offered.
         rate = hz / even[0]
-        k = top / rate
-        if abs(top / round(k) - rate) > EVEN_FIT * rate:
+        best = top / math.ceil(top / (own * (1 + EVEN_FIT)))
+        if best < rate * (1 - EVEN_FIT):
+            limit = (f"the game is capped at {own:.0f} FPS" if e.verdict == "capped" else
+                     f"the game could make about {own:.0f} FPS")
             return Cleared("refresh_rate", _sentence(
                 f"{screen} runs at {hz:.0f} Hz, below its {top:.0f} Hz maximum, but there {100 * even[1]:.0f}% of "
-                f"the game's frames stayed on screen for the same {_count_word(even[0])} refreshes; at {top:.0f} Hz "
-                f"its {rate:.0f} FPS would take {k:.1f} refreshes a frame, so frames would alternate between "
-                f"{_count_word(int(k))} and {_count_word(int(k) + 1)}"))
+                f"the game's frames stayed on screen for {_count_word(even[0])} refreshes each, an even {rate:.0f} "
+                f"FPS; {limit}, which {top:.0f} Hz can show evenly only at {best:.0f} FPS"))
     c.support("static", W_DIRECT, f"{screen} runs at {hz:.0f} Hz but offers {top:.0f} Hz at this resolution",
               hz, "Hz", top)
     fps = e.avg_fps
@@ -1973,6 +1979,51 @@ def _refresh_rate(cap: Capture, ctx: dict) -> Any:
     return c.conclude(f"The screen runs at {hz:.0f} Hz, below its {top:.0f} Hz maximum",
                       "The display refreshes less often than it can, so it can show fewer frames per second than "
                       "the game makes.", [_rate_fix(d, screen, int(round(top)), tail=note)])
+
+
+def _own_fps(e: _Env) -> float | None:
+    """The frame rate the game itself could hold whatever the refresh: its cap under a cap, else the lower of what its
+    GPU's and its CPU's work a frame allow (frames.headroom: gpu_fps, the high end of cpu_fps); None where neither was
+    measured."""
+    if e.verdict == "capped":
+        cap = _fin(e.bound.get("cap_fps"))
+        return cap if cap is not None and cap > 0 else None
+    h = _dict(e.bound.get("headroom"))
+    cpu = h.get("cpu_fps")
+    sides = [_fin(h.get("gpu_fps")), _fin(cpu[1]) if isinstance(cpu, list) and len(cpu) == 2 else None]
+    sides = [x for x in sides if x is not None and x > 0]
+    return min(sides) if sides else None
+
+
+def _judder_rate(e: _Env) -> tuple[int, int] | None:
+    """The refresh rate vsync_judder offers first, and k: the one the game's steady frame rate divides
+    (_even_mode); one call for the rule and for _one_rate."""
+    return _even_mode(e, _fin(e.bound.get("steady_fps"))) if e.display is not None else None
+
+
+def _one_rate(e: _Env, findings: list[Finding]) -> list[Finding]:
+    """One refresh rate per report: where vsync_judder offers the rate the game's frame rate divides, refresh_rate's
+    offer of the maximum goes, finding and all. The maximum shows that game with the same judder (60 FPS at 165 Hz),
+    and `lagdoctor fix refresh_rate --yes` applied both offers in turn, the last one winning."""
+    if _judder_rate(e) is None or not any(f.cause == "vsync_judder" for f in findings):
+        return findings
+    return [f for f in findings if f.cause != "refresh_rate"]
+
+
+def _spans(evs: Iterable[LagEvent]) -> list[tuple[float, float]]:
+    return [(float(ev.t_start), float(ev.t_end)) for ev in evs]
+
+
+def _holds_in(e: _Env, spans: list[tuple[float, float]]) -> Counter:
+    """The displayed frames inside `spans` counted by how many whole refreshes each stayed on screen
+    (_refresh_holds' count, there only)."""
+    hz = e.refresh
+    _, t, d, source = fa.display_series(e.fr)
+    merged = _merge(spans)
+    if not hz or source != "display" or not merged:
+        return Counter()
+    starts, period = [a for a, _ in merged], 1000.0 / hz
+    return Counter(max(1, round(x / period)) for ti, x in zip(t, d) if fa._in_spans(ti, merged, starts))
 
 
 def _screen_name(d: dict) -> str:
@@ -2072,7 +2123,7 @@ def _vsync_shaped(e: _Env) -> bool:
             and share >= JUDDER_SHARE)
 
 
-def _evenly_shown(e: _Env) -> tuple[int, float] | None:
+def _evenly_shown(e: _Env, spans: list[tuple[float, float]] | None = None) -> tuple[int, float] | None:
     """(the usual hold, the share of the displayed frames on it) where the screen showed the game evenly: on a fixed
     refresh that quantises the display (VRR not seen, QUANTISED_PCT on whole periods), under JUDDER_SHARE of the
     displayed frames held any other number of refreshes than the usual one, and that one is two or more. Swings in
@@ -2081,14 +2132,22 @@ def _evenly_shown(e: _Env) -> tuple[int, float] | None:
     maximum would judder. A real recording at 120 Hz looked smoother to its player than the same game's at 144 Hz,
     with 95 % of its frames held two refreshes, while its presents swung by 4 ms or more on up to 60 % of frames and
     uneven_pacing called that the game's own jerky pacing. None otherwise. At one refresh a frame, uneven presents
-    stay uneven_pacing's, as before: the game may make frames there that are never shown."""
+    stay uneven_pacing's, as before: the game may make frames there that are never shown. With `spans` (the uneven
+    stretches a rule speaks of), the frames inside them must hold the same way, and the share is theirs: an even
+    majority never clears a stretch that juddered."""
     j, q = _judder(e), _fin(e.bound.get("quantised_pct"))
     if j is None or q is None or q < QUANTISED_PCT or e.bound.get("vrr") is True:
         return None
     held, _, usual, _, _, spread = j
     if usual < 2 or spread >= JUDDER_SHARE:
         return None
-    return usual, held[usual] / sum(held.values())
+    if spans is None:
+        return usual, held[usual] / sum(held.values())
+    inside = _holds_in(e, spans)
+    n = sum(inside.values())
+    if n < ev_mod.PACING_MIN_SAMPLES or (n - inside[usual]) / n >= JUDDER_SHARE:
+        return None
+    return usual, inside[usual] / n
 
 
 def _count_word(n: int) -> str:
@@ -2129,7 +2188,7 @@ def _vsync_judder(cap: Capture, ctx: dict) -> Any:
         c.lack("frame_timing", W_STEADY, "the displayed frame times were not measured")
         return c.conclude()
     held, lo, usual, other, share, spread = j
-    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e) is None:
+    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e, _spans(_uneven_present_events(e))) is None:
         return None                        # the game's own uneven frames: the uneven_pacing rule's case
     n = sum(held.values())
     held_for = (f"{other} or more refreshes" if other > usual else
@@ -2155,12 +2214,11 @@ def _vsync_judder(cap: Capture, ctx: dict) -> Any:
                   100 * share, "%", 100 * JUDDER_SHARE)
     # A rate the game's own frame rate divides comes first: every frame then stays up the same time, with no VRR, no
     # cap and no tearing (a real recording at 144 Hz held 40-44 % of its frames three refreshes; at 120 Hz, 3 %)
-    mode = _even_mode(e, _fin(e.bound.get("steady_fps")))
+    mode = _judder_rate(e)
     fixes = ([_rate_fix(e.display, _screen_name(e.display), mode[0],
-                        lead=f"{mode[0]} Hz is {mode[1]} times the game's {mode[0] / mode[1]:.0f} FPS, so every frame "
-                             f"stays on screen for the same {_count_word(mode[1])} refreshes. ",
-                        tail=(" A lower refresh rate can add a little delay before each frame shows."
-                              if mode[0] < hz else ""))]
+                        lead=f"The game runs at about {mode[0] / mode[1]:.0f} FPS, and {mode[0]} Hz is {mode[1]} times "
+                             f"that, so each frame stays on screen for {_count_word(mode[1])} refreshes. ",
+                        tail=" A lower refresh rate can add delay before each frame shows." if mode[0] < hz else "")]
              if mode is not None and e.display is not None else [])
     fixes += [_advice(("Or turn" if fixes else "Turn") + " on VRR (G-SYNC or FreeSync) if the screen supports it"),
               _advice(f"Or cap the frame rate at {hz / (lo + 1):.0f} FPS ({_part_of_refresh(lo + 1)})",
@@ -2301,12 +2359,12 @@ def _uneven_pacing(cap: Capture, ctx: dict) -> Any:
     if share >= UNEVEN_SHARE and _vsync_shaped(e):
         return None                        # holds on two adjacent refresh counts: vsync_judder's case, never fine
     swing = max((_fin(ev.detail.get("present_swing_pct")) or 0.0 for ev in uneven), default=0.0)
-    even = _evenly_shown(e) if share >= UNEVEN_SHARE else None
+    even = _evenly_shown(e, _spans(uneven)) if share >= UNEVEN_SHARE else None
     if even is not None:                   # the screen held its frames evenly: the swings never reached it
         c.against("frame_timing", W_STEADY, f"the game's own frame times swung by {ev_mod.PACING_SWING_MS:.0f} ms or "
                                             f"more on up to {swing:.0f}% of frames, but the screen showed "
-                                            f"{100 * even[1]:.0f}% of them for the same {_count_word(even[0])} "
-                                            "refreshes, so the swings did not reach it",
+                                            f"{100 * even[1]:.0f}% of them for {_count_word(even[0])} refreshes "
+                                            "each, so the swings did not reach it",
                   100 * (1 - even[1]), "%", 100 * JUDDER_SHARE)
     elif share >= UNEVEN_SHARE:
         # A1: one frame-time pattern is a steady metric past its threshold, never a direct readout (LC 5.1)

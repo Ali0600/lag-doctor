@@ -473,7 +473,7 @@
  {
   "name": "judder judged on uneven presents",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e) is None:\n        return None",
+  "old": "    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e, _spans(_uneven_present_events(e))) is None:\n        return None",
   "new": "    if False:\n        return None",
   "tests": [
    "tests/test_analysis_rules.py::test_vsync_judder_leaves_caps_and_a_games_own_uneven_presents_to_their_own_rules",
@@ -1738,8 +1738,8 @@
  {
   "name": "judder given up on presents that swing",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e) is None:\n        return None",
-  "new": "    if _uneven_presents(e) and _evenly_shown(e) is None:\n        return None",
+  "old": "    if _uneven_presents(e) and not _vsync_shaped(e) and _evenly_shown(e, _spans(_uneven_present_events(e))) is None:\n        return None",
+  "new": "    if _uneven_presents(e) and _evenly_shown(e, _spans(_uneven_present_events(e))) is None:\n        return None",
   "tests": [
    "tests/test_analysis_rules.py::test_presents_that_swing_with_two_and_three_refreshes_are_vsync_judder_not_the_games_own_pacing",
    "tests/test_analysis_rules.py::test_swinging_presents_are_judder_only_with_ninety_percent_of_the_holds_on_two_counts",

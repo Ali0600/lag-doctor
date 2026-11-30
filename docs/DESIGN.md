@@ -1738,15 +1738,21 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   frames on two or three refreshes and was reported as the game's own uneven pacing. Where most frames take one
   refresh, uneven presents stay `uneven_pacing`'s, as before. Where the screen showed the game evenly
   (`rules._evenly_shown`, one predicate for three rules: frames quantised, VRR not seen, under 10 % of the displayed
-  frames held another number of refreshes than the usual one, and that one two or more), the game's swinging presents
-  never reached it: `vsync_judder` finds no judder there instead of leaving them to `uneven_pacing`, `uneven_pacing`
-  clears, and A11's note on pacing no finding claims says the screen was even and names the animation error it leaves
-  open. A real recording at 120 Hz held 95 % of its frames two refreshes, looked smoother to its player than the same
-  game's at 144 Hz, and read "frame times keep swinging". `vsync_judder` offers first the refresh rate the game's steady
-  frame rate divides (`rules._even_mode`: the highest rate the display lists at or below its maximum, never the one it
-  runs at, with rate / k within 2 % of the game's rate, k whole and 2 or more), through the `refresh_rate` fix: 120 Hz
-  for 60 FPS on a 144 Hz screen. `refresh_rate` stays cleared on a screen that shows the game evenly where the game's
-  rate would not divide its maximum, so it never offers back the 144 Hz that juddered.
+  frames held another number of refreshes than the usual one, and that one two or more; for a rule speaking of
+  uneven stretches, the frames inside those stretches too, so an even majority never clears a stretch that juddered),
+  the game's swinging presents never reached it: `vsync_judder` finds no judder there instead of leaving them to
+  `uneven_pacing`, `uneven_pacing` clears, and A11's note on pacing no finding claims says the screen was even and
+  names the animation error of the events it flagged. A real recording at 120 Hz held 95 % of its frames two
+  refreshes, looked smoother to its player than the same game's at 144 Hz, and read "frame times keep swinging".
+  `vsync_judder` offers first the refresh rate the game's steady frame rate divides (`rules._even_mode`: the highest
+  rate the display lists at or below its maximum, never the one it runs at, with rate / k within 2 % of the game's
+  rate, k whole and 2 or more), through the `refresh_rate` fix: 120 Hz for 60 FPS on a 144 Hz screen. A report then
+  offers one rate (`rules._one_rate`): `refresh_rate`'s finding goes where `vsync_judder` offers one. On a screen that
+  shows the game evenly, `refresh_rate` clears where its maximum could not show the game as fast evenly, judged from the
+  game's own rate (`rules._own_fps`: its cap, else the lower of the GPU's and the CPU's ceilings in the headroom), so it
+  never offers back the 144 Hz that juddered; where VSync only rounded a slower game down (30 FPS at 60 Hz from a GPU
+  that could make 45), and where that rate was not measured, it offers the maximum as before. A check-up has no frames,
+  so it offers the maximum whatever rate a game was set up for.
 - `game_dvr`: background recording known off concludes against; unknown is advice only (no auto-fix);
   `game_dvr_off` is offered only when background recording is known on.
 - `not_focused`: behind another window for >= 10 % of the part, a cost it measured. The game's own frame rate there
