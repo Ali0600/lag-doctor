@@ -1588,3 +1588,15 @@ prompt" while every recording raised the UAC prompt. `winapi/service.startable` 
 needs, reads its start type, and starts nothing.
 **Takeaway**: a "can I do X" check opens with X's rights and reads X's preconditions; "does it exist" answers another
 question.
+
+### Judder is arithmetic: the refresh must be a whole multiple of the frame rate
+A fixed-refresh screen shows a frame only on its beat, so a frame stays up a whole number of refreshes. 60 FPS on a
+144 Hz screen is 2.4 refreshes a frame, so two frames in five stay one refresh longer (14 ms, then 21 ms): steady FPS
+that still looks jerky. At 120 Hz each frame takes exactly two refreshes.
+**Why it came up**: PR #87. The owner's 144 Hz recordings held 40-44 % of their frames three refreshes, the 40 % the
+arithmetic predicts, and at 120 Hz 95 % held two. The owner saw the difference, and `vsync_judder` now offers the
+rate the game's frame rate divides. A review then caught the inverse mistake: a rate seen under VSync can be VSync's
+rounding (a GPU that could make 45 FPS shown at 30 on a 60 Hz screen), so the check of whether a faster refresh helps
+uses the game's own ceiling, not the rate on screen.
+**Takeaway**: for smooth motion pick a refresh the frame rate divides (120 Hz for 60 FPS), never one just above it;
+60 Hz divides 60 FPS too, but every late frame then waits a whole 17 ms.
