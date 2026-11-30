@@ -236,6 +236,15 @@
   ]
  },
  {
+  "name": "selftest: the recorder's tracker has no fallback list",
+  "file": "lagdoctor/capture/netflows.py",
+  "old": "                 fallback_servers: Callable[[str], Iterable[str]] = route_dns_servers,",
+  "new": "                 fallback_servers: Callable[[str], Iterable[str]] = lambda dest: (),",
+  "tests": [
+   "tests/test_etw_tracker.py::test_the_recorders_own_tracker_falls_back_to_the_servers_windows_lists_toward_1_1_1_1"
+  ]
+ },
+ {
   "name": "selftest: a server that answered does not decide",
   "file": "lagdoctor/capture/netflows.py",
   "old": "                if verdict[\"verified\"] or answered:",

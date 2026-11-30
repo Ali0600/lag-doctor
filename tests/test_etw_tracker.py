@@ -692,10 +692,31 @@ def test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_tow
     assert tr.result()["layout"] == "verified" and "fallback_error" not in s
 
 
+def test_the_recorders_own_tracker_falls_back_to_the_servers_windows_lists_toward_1_1_1_1(monkeypatch):
+    # session.py builds its FlowTracker without fallback_servers: the default must be the route's DNS servers, read
+    # from Windows (made-up answers here, behind iphlp's own calls)
+    fake, asked = _answering("198.51.100.53")
+    monkeypatch.setattr(nf, "selftest_traffic", fake)
+    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 20.0)
+    monkeypatch.setattr(nf.iphlp, "best_route",
+                        lambda dest: {"if_index": 49, "next_hop": None, "source": LOCAL} if dest == "1.1.1.1" else None)
+    monkeypatch.setattr(nf.iphlp, "dns_servers", lambda i: ["198.51.100.53"] if i == 49 else [])
+    made = []
+    tr = _tracker(made, selftest=True)
+    tr.start(clock.now())
+    try:
+        assert _wait(lambda: (tr.selftest_traffic or {}).get("server") == "198.51.100.53", 10.0), asked
+        made[0].feed(_selftest_events(tr, "198.51.100.53", tr.selftest_traffic))
+        assert _wait(lambda: tr.health()["selftest"].get("verified"), 10.0), tr.health()["selftest"]
+    finally:
+        tr.stop()
+    assert asked == ["1.1.1.1", "198.51.100.53"] and tr.result()["layout"] == "verified"
+
+
 def test_a_selftest_server_that_answers_decides_and_nothing_else_is_asked(monkeypatch):
     fake, asked = _answering("1.1.1.1")
     monkeypatch.setattr(nf, "selftest_traffic", fake)
-    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 1.0)
+    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 3.0)      # the events below arrive well within it
     looked_up, made = [], []
     tr = _tracker(made, selftest=True, fallback_servers=lambda dest: looked_up.append(dest) or ["198.51.100.53"])
     tr.start(clock.now())
