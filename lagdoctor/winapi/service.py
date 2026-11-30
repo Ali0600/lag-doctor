@@ -10,6 +10,8 @@ Two sides, ctypes only (the installed runtime has no pywin32):
   not disabled it, read without starting it) and `start` (StartServiceW), which an interactive user may call because
   the install grants interactive users SERVICE_START on the service and nothing more (E9, section 12; DECISIONS
   2026-11-25). Nothing here stops, changes or deletes a service.
+- the system sampler's: `running_by_pid` (which running services each process hosts, from one SCM list), to name
+  a service host (svchost.exe) that used a GPU's video encoder.
 
 Layouts from winsvc.h (Windows SDK 10.0.26100), x64.
 """
@@ -22,7 +24,13 @@ import threading
 from ctypes import wintypes
 from typing import Callable
 
-SC_MANAGER_CONNECT = 0x0001
+SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE = 0x0001, 0x0004
+SC_ENUM_PROCESS_INFO = 0
+SERVICE_WIN32 = 0x30                  # own- and shared-process services; a per-user service's instance has 0x20 too
+SERVICE_ACTIVE = 0x1
+ERROR_MORE_DATA = 234
+ENUM_BYTES = 256 * 1024               # EnumServicesStatusExW's own cap on one call's array
+ENUM_READS = 64                       # a list that has not ended after this many calls is not read
 SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START = 0x0001, 0x0004, 0x0010
 SERVICE_DISABLED = 4                  # a start type (QUERY_SERVICE_CONFIGW.dwStartType)
 ERROR_INSUFFICIENT_BUFFER = 122
@@ -70,9 +78,15 @@ class SERVICE_STATUS_PROCESS(ctypes.Structure):
     _fields_ = [*SERVICE_STATUS._fields_, ("dwProcessId", wintypes.DWORD), ("dwServiceFlags", wintypes.DWORD)]
 
 
+class ENUM_SERVICE_STATUS_PROCESSW(ctypes.Structure):
+    _fields_ = [("lpServiceName", wintypes.LPWSTR), ("lpDisplayName", wintypes.LPWSTR),
+                ("ServiceStatusProcess", SERVICE_STATUS_PROCESS)]
+
+
 assert ctypes.sizeof(SERVICE_TABLE_ENTRYW) == 16
 assert ctypes.sizeof(SERVICE_STATUS) == 28
 assert ctypes.sizeof(SERVICE_STATUS_PROCESS) == 36
+assert ctypes.sizeof(ENUM_SERVICE_STATUS_PROCESSW) == 56
 
 _adv = ctypes.WinDLL("advapi32", use_last_error=True)
 _adv.StartServiceCtrlDispatcherW.argtypes = [ctypes.POINTER(SERVICE_TABLE_ENTRYW)]
@@ -95,6 +109,11 @@ _adv.StartServiceW.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
 _adv.StartServiceW.restype = wintypes.BOOL
 _adv.CloseServiceHandle.argtypes = [ctypes.c_void_p]
 _adv.CloseServiceHandle.restype = wintypes.BOOL
+_adv.EnumServicesStatusExW.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.DWORD, wintypes.DWORD,
+                                       ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                                       ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD),
+                                       wintypes.LPCWSTR]
+_adv.EnumServicesStatusExW.restype = wintypes.BOOL
 
 
 def service_sid(name: str) -> str:
@@ -159,6 +178,42 @@ def startable(name: str) -> bool:
         return QUERY_SERVICE_CONFIGW.from_buffer(buf).dwStartType != SERVICE_DISABLED
     finally:
         _close(manager, handle)
+
+
+def running_by_pid() -> dict[int, tuple[str, ...]]:
+    """The names of the running services each process hosts, keyed by its process id, from one SCM list
+    (EnumServicesStatusExW, SC_ENUM_PROCESS_INFO, with SC_MANAGER_ENUMERATE_SERVICE, which every signed-in user has):
+    {1234: ("BcastDVRUserService_1a2b3c",)}. Names are sorted. OSError when the SCM refuses the list or it has not
+    ended within ENUM_READS calls. It reads a list only; it opens no process and no service."""
+    manager = _adv.OpenSCManagerW(None, None, SC_MANAGER_ENUMERATE_SERVICE)
+    if not manager:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        out: dict[int, list[str]] = {}
+        buf = (ctypes.c_uint64 * (ENUM_BYTES // 8))()
+        resume = wintypes.DWORD(0)
+        for _ in range(ENUM_READS):
+            needed, count = wintypes.DWORD(0), wintypes.DWORD(0)
+            done = _adv.EnumServicesStatusExW(manager, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE,
+                                              ctypes.byref(buf), ctypes.sizeof(buf), ctypes.byref(needed),
+                                              ctypes.byref(count), ctypes.byref(resume), None)
+            if not done:
+                err = ctypes.get_last_error()
+                if err != ERROR_MORE_DATA:
+                    raise ctypes.WinError(err)
+            n = count.value
+            if n * ctypes.sizeof(ENUM_SERVICE_STATUS_PROCESSW) > ctypes.sizeof(buf):
+                raise OSError(f"the service list said {n} services, more than its buffer holds")
+            # the names point into buf, which the next call overwrites: read them now
+            for entry in (ENUM_SERVICE_STATUS_PROCESSW * n).from_buffer(buf):
+                pid = int(entry.ServiceStatusProcess.dwProcessId)
+                if pid and entry.lpServiceName:
+                    out.setdefault(pid, []).append(entry.lpServiceName)
+            if done:
+                return {pid: tuple(sorted(names)) for pid, names in out.items()}
+        raise OSError(f"the service list had not ended after {ENUM_READS} reads")
+    finally:
+        _adv.CloseServiceHandle(manager)
 
 
 def start(name: str) -> bool:

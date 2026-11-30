@@ -121,6 +121,10 @@ class S:
     VRAM_USED_MB = "vram_used_mb"              # dedicated memory in use on the game's adapter
     GAME_VRAM_MB = "game_vram_mb"              # the game's own dedicated usage
     GAME_SHARED_MB = "game_shared_mb"          # the game's shared (system RAM) GPU usage: spill when VRAM is full
+    # the busiest GPU engine able to encode video, on any adapter, summed over every process but the game: VideoEncode,
+    # or on an adapter that lists none, its VideoDecode and VideoCodec engines (Intel encodes on those). Background
+    # recording (Game Bar's "Record what happened") shows here; 0 = read, and nobody used one (sysmon.gpu_sample)
+    OTHER_ENCODE_PCT = "other_encode_pct"
     # Memory and disk
     RAM_AVAIL_MB = "ram_avail_mb"
     COMMIT_PCT = "commit_pct"                  # committed bytes / commit limit
@@ -134,7 +138,7 @@ class S:
            INTERRUPT_PCT, GAME_CPU_PCT, GAME_TOP_THREAD_PCT, GAME_TOP_THREAD_ID, GAME_LEAD_THREAD_PCT, GAME_THREADS,
            GAME_WS_MB, GAME_PRIVATE_MB, GAME_PAGE_FAULTS_PS, GAME_IO_READ_BPS, GAME_IO_WRITE_BPS, GAME_IO_OPS_PS,
            GAME_FOCUSED, GAME_GPU_PCT, GPU_PCT, GPU_OTHER_PCT, VRAM_USED_MB, GAME_VRAM_MB, GAME_SHARED_MB,
-           RAM_AVAIL_MB, COMMIT_PCT, HARD_FAULTS_PS, DISK_BUSY_PCT, DISK_READ_BPS, DISK_READ_MS, DISK_QUEUE)
+           OTHER_ENCODE_PCT, RAM_AVAIL_MB, COMMIT_PCT, HARD_FAULTS_PS, DISK_BUSY_PCT, DISK_READ_BPS, DISK_READ_MS, DISK_QUEUE)
 
 
 class G:

@@ -179,7 +179,9 @@ def game_pids(cap: Capture) -> set[int]:
 def game_gpu_pct(p: Any) -> tuple[float, bool]:
     """One `others` entry's GPU use as (%, measured on any adapter?), A10. Field 7 (gpu_game_pct: its busiest engine
     on the game's adapter) where the entry has it, a missing value counting as 0: no engine there, or no game adapter
-    known at that tick. Else field 5 (older captures): its busiest engine on any adapter, which may be another GPU."""
+    known at that tick. Else field 5 (older captures): its busiest engine on any adapter, which may be another GPU.
+    On rows of 13 fields (since 2026-11-30) field 7 leaves out the engines able to encode (sysmon.gpu_sample), which
+    the game never shares, so a recorder the table lists for its encoding is never the game's GPU competitor for it."""
     if isinstance(p, (list, tuple)) and len(p) >= 7:
         x, anywhere = fa._bounded(p[6]), False
     else:

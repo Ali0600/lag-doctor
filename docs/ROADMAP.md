@@ -110,19 +110,26 @@ Items are ranked by how often players ask and what the work costs. How to use th
 - [ ] **Small fixes, one batch.** The wording fixes shipped in PR #86: the readiness strip says when recordings go
   through the capture service (it asks the SCM whether the service may be started and is not disabled), Settings
   names what the library lists, and the README, `.github/SECURITY.md` and the repo's About text say Windows 11 and
-  stop promising a UAC prompt where the service records. The Game Bar check remains:
-  - **Game Bar check:** it reads "could not be read, so check it" on every recording. Re-checked 2026-11-29:
+  stop promising a UAC prompt where the service records. The Game Bar check is built too (DECISIONS 2026-11-30, Game
+  Bar's background recording): the sampler records other programs' video encoding and names the Windows services an
+  encoder runs, and `game_dvr` decides on the encoder where the capture recorded it: it clears only where every
+  reading of the part found no other program encoding, and names who encoded otherwise. A codec engine alone (it may
+  be video playing), encoding no listed program reached, a missing reading or an older capture leaves it to the
+  settings, as before (DESIGN.md, `game_dvr`).
+  - **Game Bar check: built.** It read "could not be read, so check it" on every recording. Re-checked 2026-11-29:
     - The sampler parses each GPU engine's type every tick, but keeps only the busiest engine of any type per
-      program, and only the game's busiest type reaches the capture. So no recording holds anyone's encoder use.
+      program, and only the game's busiest type reaches the capture. So no recording held anyone's encoder use.
     - Intel graphics encode on the engines Windows labels VideoDecode (Intel's support article on Task Manager's
       encode graph). On an adapter with no VideoEncode engine those count as the codec, and use there cannot be told
       apart from video playback.
     - No primary Microsoft source says an absent `HistoricalCaptureEnabled` means off, and Windows' own settings API
       (`AppCaptureSettings`) is closed to apps Microsoft has not provisioned. An absent value must never clear it.
-    - Plan: record each non-game program's VideoEncode (and codec) use once a second. Clear only when every
-      encode-capable engine read 0 from other programs for the whole part, and otherwise name the program.
+    - Plan (built, at 4 Hz, a codec engine alone left to the settings): record each non-game program's VideoEncode
+      (and codec) use. Clear only when no reading of the part reached 0.5 % (`rules.ENCODE_PCT`, a 1 s mean) from
+      other programs, and otherwise name the program.
     - First, one positive control: Game Bar's "Record what happened" on while a game runs, to learn which process
-      encodes and on which GPU of a hybrid laptop.
+      encodes and on which GPU of a hybrid laptop. Done 2026-11-30: `svchost.exe` running BcastDVRUserService, on the
+      game's GPU's VideoEncode engine at 6-27 %; it went on after the setting went off mid-game, until the game closed.
   - **Refresh-rate offer: built.** `vsync_judder` offers first the rate the game's steady frame rate divides (120 Hz
     for about 60 FPS on a 144 Hz screen), `refresh_rate` stays cleared on a screen that shows the game evenly where
     its maximum could not show it as fast evenly, and `uneven_pacing` clears there (DECISIONS 2026-11-30, with what

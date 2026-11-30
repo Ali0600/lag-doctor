@@ -2552,6 +2552,259 @@ def test_game_dvr_with_background_recording_unknown_is_advice_only_and_says_so()
     assert not any(f.fix_id for f in res.fixes) and "Background recording is on" not in res.title
 
 
+GAME_BAR = ["BcastDVRUserService_1a2b3c"]
+
+
+def encoding(who=(("svchost.exe", GAME_BAR, "encode"),), pct=12.0, secs=30.0, when=lambda t: True, unread=(),
+             settings=None, target=None):
+    """A capture that recorded video encoding (since 2026-11-30): S.OTHER_ENCODE_PCT every 250 ms, `pct` while
+    `when(t)` and 0 otherwise (None at the times in `unread`), and an others row each tick listing a busy idle-looking
+    program, plus each of `who` (name, services, kind[, its %[, its own when(t)]]), process 800, 801 ..., with field 12
+    while it encoded."""
+    system = synth.system_table(secs, other_encode_pct=lambda t: None if t in unread else pct if when(t) else 0.0)
+    others = []
+    for t in system[S.T]:
+        row = [[900, "busy.exe", 30.0, 0.0, 0.0, 9000, None, 1, False, None, None, None, None]]
+        if when(t) and t not in unread:
+            row += [[800 + i, w[0], 0.1, 0.0, pct, 8000 + i, pct, 1, True, None, None, None,
+                     [w[3] if len(w) > 3 and w[3] is not None else pct, w[2], w[1]]]
+                    for i, w in enumerate(who) if len(w) < 5 or w[4](t)]
+        others.append([t, row])
+    return make(system=system, others=others, inventory={"settings": dict(SETTINGS, **(settings or {}))},
+                target=target)
+
+
+@pytest.mark.parametrize("settings, conf", [({"game_dvr": True, "background_recording": True}, "high"),
+                                            ({"game_dvr": True, "background_recording": None}, "high"),
+                                            ({"game_dvr": None, "background_recording": None}, "high")])
+def test_game_bars_own_service_on_the_encoder_is_a_finding_that_names_it(settings, conf):
+    # measured 2026-11-30: with "Record what happened" on, Game Bar's service host held the game GPU's encoder at
+    # 6-27 % for as long as the game ran. Its setting was absent on this PC until it was turned on
+    res = run("game_dvr", encoding(settings=settings))
+    assert is_finding(res, conf) and res.title == "Game Bar recorded the screen while you played"
+    assert res.evidence[0].text == ("Game Bar's recording service (Windows' GameDVR and Broadcast User Service, in "
+                                    "svchost.exe) used the GPU's video encoder in 100% of the capture, up to 12%.")
+    fix = res.fixes[0]
+    assert fix.fix_id == "game_dvr_off" and fix.needs_restart == "game" and "goes on until the game closes" in fix.detail
+
+
+def test_game_bar_still_recording_after_its_setting_went_off_mid_game_is_told_to_restart_the_game():
+    # measured 2026-11-30: the setting went off mid-game and the encoding went on until the game closed; a recording
+    # the player started with Game Bar reads the same, so both are said
+    res = run("game_dvr", encoding(settings={"game_dvr": True, "background_recording": False}))
+    assert is_finding(res) and res.title == "Game Bar recorded the screen while you played"
+    assert res.fixes[0].title == "Stop Game Bar's recording, or restart the game"
+    assert not any(f.fix_id for f in res.fixes)
+    assert any("Windows key + Alt + R), or one it began before the setting went off, which goes on until the game "
+               "closes" in e.text for e in res.evidence)
+
+
+@pytest.mark.parametrize("settings", [{"game_dvr": True, "background_recording": None},
+                                      {"game_dvr": True, "background_recording": True},
+                                      {"game_dvr": None, "background_recording": None}])
+def test_no_encoding_in_any_reading_clears_it_whatever_the_settings_say(settings):
+    # the clear needs every reading of the part, each under ENCODE_PCT: Windows itself read 0.01 % at moments
+    res = run("game_dvr", encoding(pct=rules.ENCODE_PCT / 2, settings=settings))
+    assert isinstance(res, rules.Cleared)
+    assert res.text == "No other program used a GPU's video encoder during the capture (read 4 times a second)."
+
+
+def test_one_unread_reading_leaves_it_to_the_settings_and_says_so():
+    quiet = dict(pct=0.0, unread=(10.0,))
+    res = run("game_dvr", encoding(**quiet, settings={"game_dvr": True, "background_recording": None}))
+    assert is_finding(res, "low") and res.title == "Game Bar may be recording in the background"
+    assert res.evidence[1].text == ("The GPU's video engines could not be read in 1 of the 120 readings of the "
+                                    "capture, so another program's video encoding then cannot be ruled out (the other "
+                                    "readings showed none).")
+    res = run("game_dvr", encoding(**quiet, settings={"game_dvr": True, "background_recording": False}))
+    assert isinstance(res, rules.Cleared) and res.text.startswith("Background recording is off")
+    # an unread reading does not hide the encoding the others show
+    assert is_finding(run("game_dvr", encoding(unread=(10.0,))), "high")
+
+
+@pytest.mark.parametrize("services, named, title, game_bar_advice", [
+    ([], "obs64.exe", "Another program encoded video while you played: obs64.exe", False),
+    (None, "obs64.exe", "Another program encoded video while you played: obs64.exe", False),
+    (None, "svchost.exe (a Windows service host; which service it ran could not be read)",
+     "A Windows service host encoded video while you played", True),
+    (["MadeUpSvc"], "svchost.exe (running the Windows service MadeUpSvc)",
+     "A Windows service encoded video while you played: MadeUpSvc", False),
+    ([], "svchost.exe", "Another program encoded video while you played: svchost.exe", False)])
+def test_another_program_on_the_encoder_is_named_and_never_offered_game_bars_fix(services, named, title,
+                                                                                game_bar_advice):
+    name = named.split(" ")[0]
+    res = run("game_dvr", encoding(who=((name, services, "encode"),),
+                                   settings={"game_dvr": True, "background_recording": False}))
+    assert is_finding(res, "high") and res.title == title
+    assert res.evidence[0].text == f"{named} used the GPU's video encoder in 100% of the capture, up to 12%."
+    assert not any(f.fix_id for f in res.fixes) and len(res.evidence) == 1    # no setting said on: none is shown
+    assert any("Game Bar" in f.title for f in res.fixes) == game_bar_advice
+    if game_bar_advice:          # the setting read off: no advice to turn off what reads off
+        assert [f.title for f in res.fixes] == ["If Game Bar is recording, stop it or restart the game"]
+
+
+@pytest.mark.parametrize("dvr", [True, None, False])
+def test_an_unread_service_host_with_the_setting_unread_is_told_to_check_it_never_changed_for_you(dvr):
+    # CC-6: the automatic change only where background recording is known on; unread, it is advice to check
+    res = run("game_dvr", encoding(who=(("svchost.exe", None, "encode"),),
+                                   settings={"game_dvr": dvr, "background_recording": None}))
+    assert is_finding(res, "high") and res.title == "A Windows service host encoded video while you played"
+    assert [f.title for f in res.fixes] == ["If Game Bar's \"Record what happened\" is on, turn it off and restart "
+                                            "the game"]
+    assert not any(f.fix_id for f in res.fixes)
+
+
+def test_an_unread_service_host_beside_game_bar_gets_game_bars_one_fix():
+    host_then_game_bar = (("svchost.exe", None, "encode"), ("svchost.exe", GAME_BAR, "encode", None, lambda t: t <= 3))
+    for background, fix in ((False, "Stop Game Bar's recording, or restart the game"),
+                            (None, "Turn off Game Bar capture and background recording")):
+        res = run("game_dvr", encoding(who=host_then_game_bar,
+                                       settings={"game_dvr": True, "background_recording": background}))
+        assert res.title == "A Windows service host encoded video while you played"
+        assert [f.title for f in res.fixes] == [fix]
+
+
+def test_a_process_whose_services_one_reading_missed_takes_those_another_read():
+    # after the SCM refused its list the host reads unread for a while; it is one program, Game Bar's
+    cap = encoding(who=(("svchost.exe", None, "encode", None, lambda t: t <= 5),
+                        ("svchost.exe", GAME_BAR, "encode", None, lambda t: t > 5)))
+    for _t, row in cap.others:
+        for q in row:
+            if q[1] == "svchost.exe":
+                q[0], q[5] = 800, 8000
+    res = run("game_dvr", cap)
+    assert res.title == "Game Bar recorded the screen while you played" and len(res.evidence) == 2
+    assert res.evidence[0].text.endswith("used the GPU's video encoder in 100% of the capture, up to 12%.")
+
+
+def svchost_readings(cap, created_unread=8000):
+    """Every svchost.exe entry made one process, 800, created at 8000; its unread entries at `created_unread`."""
+    for _t, row in cap.others:
+        for q in row:
+            if q[1] == "svchost.exe":
+                q[0], q[5] = 800, (8000 if q[12][2] is not None else created_unread)
+    return cap
+
+
+def test_a_process_read_first_and_unread_later_keeps_what_was_read():
+    # the SCM refused partway: a host read as Game Bar's stays Game Bar's in its later unread readings
+    cap = svchost_readings(encoding(who=(("svchost.exe", GAME_BAR, "encode", None, lambda t: t <= 5),
+                                         ("svchost.exe", None, "encode", None, lambda t: t > 5))))
+    res = run("game_dvr", cap)
+    assert res.title == "Game Bar recorded the screen while you played"
+    assert res.evidence[0].text.endswith("used the GPU's video encoder in 100% of the capture, up to 12%.")
+
+
+def test_a_reused_process_id_never_takes_another_processs_services():
+    # Game Bar's host ended at 5 s and another process got its PID: that one's unread services stay unread
+    cap = svchost_readings(encoding(who=(("svchost.exe", GAME_BAR, "encode", None, lambda t: t <= 5),
+                                         ("svchost.exe", None, "encode", None, lambda t: t > 5))),
+                           created_unread=9000)
+    res = run("game_dvr", cap)
+    assert res.title == "A Windows service host encoded video while you played"
+    assert [e.text.split(" (")[0] for e in res.evidence][:2] == ["svchost.exe", "Game Bar's recording service"]
+
+
+def test_at_most_encoders_shown_others_are_named_beside_the_lead():
+    who = tuple((f"rec{i}.exe", [], "encode") for i in range(rules.ENCODERS_SHOWN + 2))
+    res = run("game_dvr", encoding(who=who))
+    assert [e.text.split(" ")[0] for e in res.evidence] == [f"rec{i}.exe" for i in range(rules.ENCODERS_SHOWN + 1)]
+
+
+def test_an_unread_service_host_with_background_recording_on_is_offered_game_bars_fix():
+    res = run("game_dvr", encoding(who=(("svchost.exe", None, "encode"),),
+                                   settings={"game_dvr": True, "background_recording": True}))
+    assert is_finding(res, "high") and res.title == "A Windows service host encoded video while you played"
+    assert res.fixes[0].fix_id == "game_dvr_off"
+    assert [e.text for e in res.evidence][1:] == ["Background recording (\"record what happened\") is on."]
+
+
+def test_a_codec_engine_alone_cannot_say_and_leaves_it_to_the_settings():
+    # Intel encodes on the engines Windows labels VideoDecode, so a browser playing video there looks the same
+    browser = (("msedge.exe", [], "codec"),)
+    res = run("game_dvr", encoding(who=browser, settings={"game_dvr": True, "background_recording": False}))
+    assert isinstance(res, rules.Cleared) and res.text.startswith("Background recording is off")
+    res = run("game_dvr", encoding(who=browser, settings={"game_dvr": True, "background_recording": None}))
+    assert is_finding(res, "low") and res.title == "Game Bar may be recording in the background"
+    assert "msedge.exe used a GPU video engine that plays video as well as encoding it" in res.evidence[1].text
+    # Game Bar's own service on such an engine is recording, whatever else that engine does
+    res = run("game_dvr", encoding(who=(("svchost.exe", GAME_BAR, "codec"),)))
+    assert is_finding(res, "high") and res.title == "Game Bar recorded the screen while you played"
+    # where the settings were not read either, the encoder that cannot tell leaves it unchecked, as before it
+    for who in (browser, (("a.exe", [], "encode", rules.ENCODE_PCT / 2), ("b.exe", [], "encode", rules.ENCODE_PCT / 2))):
+        res = run("game_dvr", encoding(who=who, pct=rules.ENCODE_PCT + 0.1,
+                                       settings={"game_dvr": None, "background_recording": None}))
+        assert isinstance(res, rules.Unchecked) and res.text == "the Game Bar capture settings were not read"
+
+
+def test_a_program_under_the_floor_is_no_encoder_beside_one_over_it():
+    # Game Bar's service host at a moment's trickle, a recorder at 12 %: the recorder is what encoded
+    res = run("game_dvr", encoding(who=(("svchost.exe", GAME_BAR, "encode", rules.ENCODE_PCT / 2),
+                                        ("obs64.exe", [], "encode"))))
+    assert is_finding(res, "high") and res.title == "Another program encoded video while you played: obs64.exe"
+
+
+def test_a_moment_of_encoding_weighs_little_and_reads_as_more_than_none():
+    res = run("game_dvr", encoding(when=lambda t: t <= 0.5, settings={"game_dvr": True, "background_recording": None}))
+    assert is_finding(res, "low") and "in 2% of the capture" in res.evidence[0].text
+    res = run("game_dvr", encoding(secs=60.0, pct=rules.ENCODE_PCT, when=lambda t: t == 0.25))    # 1 of 240
+    assert is_finding(res, "low")
+    assert res.evidence[0].text.endswith("used the GPU's video encoder in under 1% of the capture, up to 0.5%.")
+
+
+def test_encoding_no_listed_program_reached_leaves_it_to_the_settings_and_says_so():
+    two = (("a.exe", [], "encode", rules.ENCODE_PCT * 0.6), ("b.exe", [], "encode", rules.ENCODE_PCT * 0.6))
+    res = run("game_dvr", encoding(who=two, pct=rules.ENCODE_PCT * 1.2,
+                                   settings={"game_dvr": True, "background_recording": None}))
+    assert is_finding(res, "low") and res.title == "Game Bar may be recording in the background"
+    assert res.evidence[1].text == ("A GPU engine able to encode video was busy in 100% of the capture, though no one "
+                                    "program the process table lists used one at 0.5% or more, so whether anything "
+                                    "recorded the screen is unknown.")
+
+
+def test_the_program_that_encoded_most_leads_and_game_bar_beside_it_is_named_too():
+    on = {"game_dvr": True, "background_recording": True}
+    now_and_then = (("svchost.exe", GAME_BAR, "encode", None, lambda t: t <= 3.0), ("obs64.exe", [], "encode"))
+    res = run("game_dvr", encoding(who=now_and_then, settings=on))
+    assert is_finding(res, "high") and res.title == "Another program encoded video while you played: obs64.exe"
+    assert [e.text for e in res.evidence] == [
+        "obs64.exe used the GPU's video encoder in 100% of the capture, up to 12%.",
+        "Game Bar's recording service (Windows' GameDVR and Broadcast User Service, in svchost.exe) also used the "
+        "GPU's video encoder in 10% of the capture, up to 12%."]
+    assert [f.fix_id for f in res.fixes] == [None, "game_dvr_off"]
+    # as often as the other: Game Bar leads
+    res = run("game_dvr", encoding(who=(("obs64.exe", [], "encode"), ("svchost.exe", GAME_BAR, "encode")), settings=on))
+    assert res.title == "Game Bar recorded the screen while you played"
+    assert res.evidence[1].text.startswith("obs64.exe also used")
+
+
+def test_one_program_in_several_processes_counts_once_a_reading():
+    res = run("game_dvr", encoding(who=(("obs64.exe", [], "encode"), ("obs64.exe", [], "encode"))))
+    assert res.evidence[0].text == "obs64.exe used the GPU's video encoder in 100% of the capture, up to 12%."
+
+
+@pytest.mark.parametrize("whose", ["pids", "tool_pids"])
+def test_the_games_own_processes_and_lag_doctors_never_count_as_another_program(whose):
+    res = run("game_dvr", encoding(who=(("helper.exe", [], "encode"),), target={whose: [4242, 800]},
+                                   settings={"game_dvr": True, "background_recording": False}))
+    assert isinstance(res, rules.Cleared) and res.text.startswith("Background recording is off")
+
+
+def test_gpu_contention_names_a_recorder_by_its_share_of_the_games_engines_never_its_encoder():
+    # since 2026-11-30 the table lists every program that encoded, and its figure on the game's GPU (field 7) leaves out
+    # the engines able to encode (sysmon.gpu_sample): Game Bar's service host reads 0 there, a recorder that composes
+    # on the 3D engine reads that use
+    game_bar = [50, "svchost.exe", 0.1, 0.0, 15.0, 5000, 0.0, 1, True, 10, 10, 0, [15.0, "encode", GAME_BAR]]
+    renderjob = [700, "renderjob.exe", 5.0, 0.0, 10.0, 7000, 10.0, 1, False, 100, 100, 50, None]
+    obs = [800, "obs64.exe", 8.0, 0.0, 22.0, 8000, 15.0, 1, False, 100, 100, 50, [22.0, "encode", []]]
+    for entries, named in (([renderjob, game_bar], "renderjob.exe"), ([obs, game_bar], "obs64.exe"),
+                           ([obs, renderjob], "obs64.exe")):
+        rows = [[0.25 * k, entries] for k in range(1, 121)]
+        res = run("gpu_contention", contention(20.0, others=rows), stats={"avg_fps": 58.0}, bound=STARVED)
+        assert is_finding(res) and res.title == f"Another program kept the game's GPU 20% busy: {named}"
+        assert not any("svchost" in e.text for e in res.evidence)
+
+
 @pytest.mark.parametrize("mode, kind", [(False, Finding), (True, rules.Cleared), (None, rules.Unchecked)])
 def test_game_mode_off(mode, kind):
     res = run("game_mode_off", make(inventory={"settings": dict(SETTINGS, game_mode=mode)}))

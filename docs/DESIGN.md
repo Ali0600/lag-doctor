@@ -835,9 +835,11 @@ The session copies these into the `Capture`. Keys not listed here go nowhere, so
 | `net_flows`, capture/netflows.py, `FlowTracker(game_pids or a callable, *, relay=None)` | `server` `{ip, port, proto, pid, rx_packets, tx_packets, rx_bytes, tx_bytes, tick_ms, first_rx_t, last_rx_t}` or None; `talkers` `[{pid, name, rx_bytes, tx_bytes}]` top 8, with `talkers_scope` "all" (its own ETW session) or "session" (through the relay: the programs in this Windows session only); `game_wire_bytes` `[rx, tx]` the game's bytes that crossed the network (one end this PC's), never its loopback traffic; `gaps` `[[t, ms, kind], …]` (t = the last packet before the silence; kind: "delay" burst after the gap / "loss" no burst / "local" our own tx paused too / "open" the server went silent for good while we kept sending / "unknown" a late delivery hides which); `server_rx` `[[t, pps], …]` (t = end of each 1 s bin); talkers, game_wire_bytes, gaps and server_rx are None when the session never ran; `layout` "verified"/"unverified"; `health` → `net_flows[…]` |
 
 `others` rows are `[t, [[pid, name, cpu_pct, io_bps, gpu_pct, create_time, gpu_game_pct, session, system_folder,
-ram_mb, commit_mb, vram_mb], …]]`: up to 8 non-game processes that did something that tick, ranked by CPU, then up to 4
+ram_mb, commit_mb, vram_mb, encode], …]]`: up to 8 non-game processes that did something that tick, ranked by CPU, then up to 4
 of the rest that read or wrote, ranked by `io_bps` (since 2026-11-15: a disk user with little CPU was never listed
-before), then up to 4 of the rest by each of `ram_mb`, `commit_mb` and `vram_mb`, busy or idle, on the rows that read
+before), then up to 4 of the rest that used a GPU engine able to encode video, ranked by that use (since 2026-11-30:
+Game Bar's background recording holds the encoder with almost no CPU), then up to 4 of the rest by each of `ram_mb`,
+`commit_mb` and `vram_mb`, busy or idle, on the rows that read
 memory (since 2026-11-16: a program holding memory while idle was never listed), `cpu_pct` with
 100 = one logical CPU, `io_bps` read + write bytes, `gpu_pct` their busiest engine on any adapter, `create_time` raw
 FILETIME ticks (so a fix can prove a PID was not reused), `gpu_game_pct` their busiest engine on the game's adapter
@@ -859,8 +861,32 @@ not list, None while the adapter is unknown or the counter lists nobody there), 
 read. They are readings at that moment, where `cpu_pct` and `io_bps` are rates over the interval, and memory is read
 once a second (`sysmon.MEMORY_EVERY_S`): every fourth row at 4 Hz has them and the memory picks, and the rows between
 have None there (not read at that tick), so the analysis counts only the rows that read memory.
-Older captures have 5 to 7 fields, and the analysis reads a row of 9 as one that lists the disk users too, and one of
-12 as one that lists the memory holders and their memory. lag-doctor's own process is included: its load is real, and `target["tool_pids"]` lets the analysis
+`encode` is `[pct, kind, services]` for a process whose busiest engine able to encode averaged `sysmon.ENCODE_LIST_PCT`
+(0.1 %) or more over the trailing second (`sysmon.pid_encode`), else None. `kind` is "encode" for a VideoEncode
+engine and "codec" for a VideoDecode or VideoCodec engine on an adapter that lists no VideoEncode
+(`sysmon.encode_kind`): Intel encodes on the engines Windows labels VideoDecode, so use there may be video playing
+instead; a process's VideoEncode reading counts before its codec one. Every process with a context on an adapter has
+an instance of each of its engines (measured 2026-11-30), so one read says which adapters list a VideoEncode engine,
+taken from every instance, read or not. `services` names the running Windows services the process hosts, so the
+`svchost.exe` that runs Game Bar's recording reads as `BcastDVRUserService_<suffix>`: one SCM list
+(`winapi.service.running_by_pid`, EnumServicesStatusExW, which opens no process), read only for a process not seen
+yet, answering every process of the same row (each was in the snapshot taken before the list, so none started after
+it; the list is forgotten when the row ends), and kept while the process stays listed, the memory picks' rows
+included (`sysmon.ServiceNames`); `[]` when it hosts none, None while the SCM refuses (asked again after
+`SERVICES_RETRY_S`, 5 s, and said in the status). The S column `other_encode_pct` is the same engines' use summed
+over every process but the game's own (the game and the child processes the sampler has seen, as the analysis
+counts them), the busiest engine, a 1 s mean clamped like the other GPU columns: 0 when read and nobody used one,
+None when no read in the window listed an engine able to encode (every item failed, or a driver that names no video
+engine). On rows of 13 fields `gpu_game_pct` (field 6) leaves out the engines able to encode, which the game never
+shares (`sysmon.gpu_sample`'s `per_pid_adapter`; on an adapter that lists no VideoEncode that is its codec engine,
+so video playing there no longer counts either): Game Bar's service host reads 0 there, and a recorder that composes
+its scene on the 3D engine while it encodes reads that 3D use, so neither is named the game's GPU competitor for its
+encoder; `gpu_pct` (field 4) stays its busiest engine of any kind. No test reads the real service list unless it is
+marked `real_service_list` (`tests/conftest.py`): the
+sampler tests that build a process table by hand use made-up PIDs, to which a real list would lend another
+process's services, and a live sampler test passes a stand-in.
+Older captures have 5 to 7 fields, and the analysis reads a row of 9 as one that lists the disk users too, one of
+12 as one that lists the memory holders and their memory, and one of 13 as one that lists the encoders. lag-doctor's own process is included: its load is real, and `target["tool_pids"]` lets the analysis
 keep it out of the blame and out of the background-CPU signals (the listed totals, and the machine-wide reading
 minus the game): its sampling is the measurement's cost, never "another program using the CPU". The session writes
 it from handle-free snapshots, at every status tick from `TOOL_SIGHT_S` (0.5 s) on and once more just before the
@@ -1753,8 +1779,30 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   never offers back the 144 Hz that juddered; where VSync only rounded a slower game down (30 FPS at 60 Hz from a GPU
   that could make 45), and where that rate was not measured, it offers the maximum as before. A check-up has no frames,
   so it offers the maximum whatever rate a game was set up for.
-- `game_dvr`: background recording known off concludes against; unknown is advice only (no auto-fix);
-  `game_dvr_off` is offered only when background recording is known on.
+- `game_dvr`: where the capture recorded video encoding (`other_encode_pct` and the others' `encode`, since
+  2026-11-30), the encoder decides and its key family is `gpu_engine` (`_Case.family`), every reading of the part
+  counting. No other program at `rules.ENCODE_PCT` (0.5 %, a 1 s mean) in any reading clears it, whatever the settings
+  say ("No other program used a GPU's video encoder during the capture"). A program counts once a reading however
+  many of its processes the row lists, never the game's own processes or lag-doctor's, and a process whose services
+  one reading could not read takes those another reading read (by its PID and create time). The one that encoded in the
+  most readings leads, Game Bar's own service (`GAME_BAR_SERVICE`, named through the others' `services`) on a tie, and
+  up to `ENCODERS_SHOWN` (3) others are named beside it ("also used"); each is direct evidence where it encoded in
+  `ENCODE_SHARE` (10 %) of the part or more, weak below. Game Bar leading is "Game Bar recorded the screen while you
+  played": its background recording, or a recording the player started with it (Windows key + Alt + R), which the
+  encoder cannot tell apart. `game_dvr_off` is offered, unless the setting already reads off: then the advice is to
+  stop that recording or restart the game, since a recording Game Bar began goes on until the game closes (measured
+  2026-11-30: the setting went off mid-game and the encoder stayed busy until the game exited). Another program on a
+  VideoEncode engine leads its own finding ("Another program encoded video while you played"), with Game Bar's fix only
+  where Game Bar encoded too; an `svchost.exe` whose services were not read is "A Windows service host encoded video",
+  with `game_dvr_off` where background recording reads on, Game Bar's one fix where its service encoded too, advice to
+  stop a Game Bar recording or restart the game where the setting reads off, and to check the setting where it was
+  not read; one whose services were read, and are not Game Bar's, is "A Windows service encoded video while you
+  played: <its services>" (Remote Desktop, screen mirroring, casting); one read as running none is named as any other
+  program. The setting supports only Game Bar's finding and the unread service host's. A codec engine alone, encoding no program the table lists reached,
+  or a part with a reading missing and no encoding leaves it to the settings, as on a capture without the column, with
+  a note saying why (the key family back to `static`): background recording known off concludes against; unknown is
+  advice only (no auto-fix); `game_dvr_off` is offered only when background recording is known on. A reading missing
+  stays strict: in the owner's 51 recordings no 1 s GPU reading was ever missing (two had one failed 0.25 s sample).
 - `not_focused`: behind another window for >= 10 % of the part, a cost it measured. The game's own frame rate there
   (its app frames' count over their summed MsBetweenPresents, shown or not: a median of frame times that alternate
   between two values lands on one of them; a frame takes the side of the next foreground reading) at least 10 %

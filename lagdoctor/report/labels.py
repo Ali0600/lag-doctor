@@ -203,6 +203,7 @@ COLUMNS = {
     "vram_used_mb": ("video memory in use", "MB"),
     "game_vram_mb": ("the game's video memory", "MB"),
     "game_shared_mb": ("the game's data spilled into system RAM", "MB"),
+    "other_encode_pct": ("video encoding by other programs", "%"),
     "ram_avail_mb": ("free RAM", "MB"),
     "commit_pct": ("memory committed", "%"),
     "hard_faults_ps": ("reads from disk for memory", "/s"),

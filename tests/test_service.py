@@ -362,6 +362,98 @@ def test_startable_reads_winsvc_hs_layout_and_says_a_missing_service_is_not_inst
     assert exc.value.winerror == scm.ERROR_SERVICE_DOES_NOT_EXIST
 
 
+class ListPages:
+    """advapi32's side of running_by_pid: OpenSCManagerW answers (or refuses with `refuse`), then
+    EnumServicesStatusExW gives `pages` of (name, pid) entries in winsvc.h's layout, each but the last with
+    ERROR_MORE_DATA (all of them, with `endless`); `fail_with` makes it refuse."""
+
+    def __init__(self, pages, endless=False, refuse=0, fail_with=0, overcount=False) -> None:
+        self.pages, self.endless, self.refuse, self.fail_with = list(pages), endless, refuse, fail_with
+        self.overcount = overcount       # say one entry more than the buffer holds
+        self.opened, self.calls, self.closed, self.keep = [], 0, 0, []
+
+    def OpenSCManagerW(self, machine, database, access):
+        import ctypes
+        self.opened.append(access)
+        if self.refuse:
+            ctypes.set_last_error(self.refuse)
+            return None
+        return 1234
+
+    def EnumServicesStatusExW(self, manager, level, kind, state, buf, size, needed, count, resume, group):
+        import ctypes
+        self.calls += 1
+        assert (manager, level, kind, state, group) == (1234, 0, 0x30, 0x1, None)
+        if self.fail_with:
+            ctypes.set_last_error(self.fail_with)
+            return 0
+        page = self.pages[min(self.calls, len(self.pages)) - 1]
+        width = ctypes.sizeof(scm.ENUM_SERVICE_STATUS_PROCESSW)
+        assert size >= width * len(page)
+        for i, (name, pid) in enumerate(page):
+            entry = scm.ENUM_SERVICE_STATUS_PROCESSW(lpServiceName=name, lpDisplayName=name)
+            entry.ServiceStatusProcess.dwProcessId = pid
+            self.keep.append(entry)                    # the names' memory, which the entry's pointers point into
+            ctypes.memmove(ctypes.addressof(buf._obj) + i * width, ctypes.byref(entry), width)
+        count._obj.value = size // width + 1 if self.overcount else len(page)
+        if self.endless or self.calls < len(self.pages):
+            ctypes.set_last_error(scm.ERROR_MORE_DATA)
+            return 0
+        return 1
+
+    def CloseServiceHandle(self, handle) -> int:
+        self.closed += 1
+        return 1
+
+
+@pytest.mark.real_service_list          # the function itself, over a stand-in advapi32: no real list is read
+def test_running_by_pid_reads_every_page_of_the_list_and_groups_the_names_by_process(monkeypatch):
+    adv = ListPages([[("Spooler", 900), ("BcastDVRUserService_1a2b3c", 50)],
+                     [("Stopped", 0), ("CryptSvc", 900), ("AudioSrv", 77)]])
+    monkeypatch.setattr(scm, "_adv", adv)
+    assert scm.running_by_pid() == {900: ("CryptSvc", "Spooler"), 50: ("BcastDVRUserService_1a2b3c",),
+                                    77: ("AudioSrv",)}          # sorted; a service with no process is left out
+    assert adv.opened == [0x0004] and adv.calls == 2 and adv.closed == 1    # SC_MANAGER_ENUMERATE_SERVICE only
+
+
+@pytest.mark.real_service_list          # the function itself, over a stand-in advapi32: no real list is read
+@pytest.mark.parametrize("adv, calls", [(ListPages([], refuse=5), 0), (ListPages([], fail_with=5), 1),
+                                        (ListPages([[("Spooler", 900)]], endless=True), scm.ENUM_READS)])
+def test_running_by_pid_says_a_refusal_or_a_list_that_never_ends(monkeypatch, adv, calls):
+    monkeypatch.setattr(scm, "_adv", adv)
+    with pytest.raises(OSError) as exc:
+        scm.running_by_pid()
+    assert adv.calls == calls and adv.closed == (0 if adv.refuse else 1)
+    assert getattr(exc.value, "winerror", None) == (None if adv.endless else 5)
+
+
+@pytest.mark.real_service_list          # the function itself, over a stand-in advapi32: no real list is read
+def test_running_by_pid_refuses_a_count_past_its_buffer(monkeypatch):
+    adv = ListPages([[("Spooler", 900)]], overcount=True)
+    monkeypatch.setattr(scm, "_adv", adv)
+    with pytest.raises(OSError, match="more than its buffer holds"):
+        scm.running_by_pid()
+    assert adv.calls == 1 and adv.closed == 1
+
+
+@pytest.mark.real_service_list
+def test_running_by_pid_agrees_with_windows_own_answers():
+    got = scm.running_by_pid()
+    for name in ("EventLog", "RpcSs"):
+        state, pid = scm.query(name)
+        assert state == "running" and name in got.get(pid, ()), (name, pid, got.get(pid))
+    out = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                          "Get-CimInstance Win32_Service -Filter \"State='Running'\" | "
+                          "ForEach-Object { \"$($_.ProcessId) $($_.Name)\" }"],
+                         capture_output=True, text=True, check=True, timeout=60).stdout
+    cim = {name: int(pid) for pid, name in (line.split(" ", 1) for line in out.splitlines() if line.strip())
+           if int(pid)}
+    mine = {name: pid for pid, names in got.items() for name in names}
+    both = set(cim) & set(mine)
+    assert len(both) >= 0.9 * len(cim) and len(cim) > 20, (len(both), len(cim))   # a service may start in between
+    assert sum(cim[n] != mine[n] for n in both) <= 2                               # ... or restart
+
+
 def test_the_service_sid_is_the_one_windows_derives():
     for name in (protocol.SERVICE_NAME, "EventLog"):
         out = subprocess.run(["sc.exe", "showsid", name], capture_output=True, text=True, check=True).stdout

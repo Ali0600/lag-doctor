@@ -92,8 +92,8 @@
  {
   "name": "stand-in family counts against too",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "key_measured = rule.family in fams or any(i.sign > 0 for f in rule.alt for i in fams.get(f, []))",
-  "new": "key_measured = rule.family in fams or any(f in fams for f in rule.alt)",
+  "old": "key_measured = self.family in fams or any(i.sign > 0 for f in rule.alt for i in fams.get(f, []))",
+  "new": "key_measured = self.family in fams or any(f in fams for f in rule.alt)",
   "tests": [
    "tests/test_analysis_rules.py::test_a_stand_in_family_counts_only_to_support"
   ]
@@ -556,8 +556,8 @@
  {
   "name": "background recording weighs 1",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        c.support(\"static\", W_STEADY, \"background recording",
-  "new": "        c.support(\"static\", W_STATIC, \"background recording",
+  "old": "        c.support(\"static\", W_STEADY, \"background recording (\\\"record what happened\\\") is on, so Windows keeps \"",
+  "new": "        c.support(\"static\", W_STATIC, \"background recording (\\\"record what happened\\\") is on, so Windows keeps \"",
   "tests": [
    "tests/test_analysis_rules.py::test_game_dvr"
   ]
@@ -1468,8 +1468,8 @@
  {
   "name": "background recording off still a finding",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if background is False:",
-  "new": "    if False:",
+  "old": "    if background is False:\n        c.against(\"static\", W_DIRECT, \"background recording is off\"",
+  "new": "    if False:\n        c.against(\"static\", W_DIRECT, \"background recording is off\"",
   "tests": [
    "tests/test_analysis_rules.py::test_game_dvr_with_background_recording_known_off_is_checked_and_fine"
   ]
@@ -1477,8 +1477,8 @@
  {
   "name": "unknown background recording read as on",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if background is True:",
-  "new": "    if background is True or dvr is True:",
+  "old": "    if background is True:\n        c.support(\"static\", W_STEADY, \"background recording (\\\"record what happened\\\") is on, so",
+  "new": "    if background is True or dvr is True:\n        c.support(\"static\", W_STEADY, \"background recording (\\\"record what happened\\\") is on, so",
   "tests": [
    "tests/test_analysis_rules.py::test_game_dvr_with_background_recording_unknown_is_advice_only_and_says_so"
   ]
