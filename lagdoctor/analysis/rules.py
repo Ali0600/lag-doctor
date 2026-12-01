@@ -1808,9 +1808,10 @@ def _ram_pressure(cap: Capture, ctx: dict) -> Any:
 
 def _power_problems(e: _Env, p: dict | None = None) -> list[tuple[str, str]]:
     """What in the power settings holds the PC back, as (kind, plain words). Kinds: "battery", "saver", "mode",
-    "plan_cpu" (the plan caps the CPU or turns boost off: CPU only), "plan_cooling", "oem" (the maker's quiet mode,
-    seen through the plan its tool switches to), "plan_name" (a quiet name, in a capture without the plan's
-    settings). `p`: the power settings to judge (inventory power or power_end), the start's by default."""
+    "mode_saver" (Windows' effective mode under battery saver), "plan_cpu" (the plan caps the CPU or turns boost off:
+    CPU only), "plan_cooling", "oem" (the maker's quiet mode, seen through the plan its tool switches to), "plan_name"
+    (a quiet name, in a capture without the plan's settings). `p`: the power settings to judge (inventory power or
+    power_end), the start's by default."""
     p = e.power if p is None else p
     out: list[tuple[str, str]] = []
     if p.get("on_battery") is True:
@@ -1820,8 +1821,9 @@ def _power_problems(e: _Env, p: dict | None = None) -> list[tuple[str, str]]:
     if p.get("saver") is True:
         out.append(("saver", "battery saver is on"))
     mode = p.get("effective_mode")
-    if mode in LOW_POWER_MODES:
-        out.append(("mode", f"Windows' effective power mode is {str(mode).replace('_', ' ')}"))
+    if mode in LOW_POWER_MODES:          # battery saver's own mode is that setting's ("mode_saver"), not the slider's
+        out.append(("mode_saver" if mode == "battery_saver" else "mode",
+                    f"Windows' effective power mode is {str(mode).replace('_', ' ')}"))
     if labels.power_mode(p) == "best_efficiency":
         out.append(("mode", "the power mode is set to Best power efficiency"))
     name = _text(p.get("scheme_name"), 80)
@@ -1929,8 +1931,9 @@ def _better_scheme(e: _Env, p: dict | None = None) -> tuple[str, str] | None:
 
 
 def _power_group(kind: str) -> str:
-    """The setting a kind of _power_problems is about: the plan's own settings and its name are one, the plan."""
-    return "plan" if kind in PLAN_KINDS else kind
+    """The setting a kind of _power_problems is about: the plan's own settings and its name are one, the plan, and
+    Windows' effective mode under battery saver is battery saver's."""
+    return "plan" if kind in PLAN_KINDS else "saver" if kind == "mode_saver" else kind
 
 
 def _unread_power_kinds(e: _Env, p: dict) -> set[str]:
@@ -1943,9 +1946,12 @@ def _unread_power_kinds(e: _Env, p: dict) -> set[str]:
     if p.get("on_battery") is None:
         out.add("battery")
     if p.get("saver") is None:
-        out.add("saver")
-    if labels.power_mode(p) is None and not (labels.plan_has_power_mode(p) is False
-                                             and p.get("effective_mode") not in (None,) + EFFECTIVE_MODES_MASKING):
+        out |= {"saver", "mode_saver"}
+    # Without the slider a plan's power mode is Windows' effective mode, which a High performance type plan lowers
+    # only under battery saver, its own setting: so read there, it judges the mode whatever a game made Windows say.
+    if labels.power_mode(p) is None and not (labels.plan_has_power_mode(p) is False and (
+            p.get("effective_mode") not in (None,) + EFFECTIVE_MODES_MASKING
+            or p.get("personality") == "high_performance" and p.get("saver") is not None)):
         out.add("mode")
     out |= {"plan_cpu", "plan_cooling"} if _plan_held_back(e, p) is None else {"plan_name"}
     if p.get("on_battery") is True:
@@ -2001,7 +2007,7 @@ def _power_fixes(e: _Env, p: dict, kinds: set[str]) -> list[FixSuggestion]:
     if "saver" in kinds:
         fixes.append(_advice("Turn off battery saver while gaming"))
     # Never point at a control the plan does not have: a High performance or Power saver type plan has no power mode.
-    if "mode" in kinds and labels.plan_has_power_mode(p) is not False:
+    if kinds & {"mode", "mode_saver"} and labels.plan_has_power_mode(p) is not False:
         fixes.append(_advice("Set the power mode to Best performance", "Settings > System > Power & battery."))
         # G-Helper's Silent mode switches Windows' power mode to Best power efficiency by default, and sets it again
         # each time it applies its own mode (G-Helper's source at f4b1435: app/Mode/ModeControl.cs, SetPerformanceMode;
@@ -2019,11 +2025,12 @@ def _power_fixes(e: _Env, p: dict, kinds: set[str]) -> list[FixSuggestion]:
 
 def _both_reads_fixes(e: _Env, from_start: list[tuple[str, str]],
                       from_end: list[tuple[str, str]]) -> list[FixSuggestion]:
-    """_power_fixes for the problems the start's read showed, then for those the stop's read showed. _power_split never
-    puts one setting on both sides, so no fix comes twice: only the plan's kinds share one, and they are one setting."""
+    """_power_fixes for the problems the start's read showed, then for those the stop's read showed, each fix once:
+    the power mode's fix serves both it and battery saver's own mode, which may come one from each read."""
     fixes = _power_fixes(e, e.power, {k for k, _ in from_start})
     if e.power_end is not None and from_end:
-        fixes += _power_fixes(e, e.power_end, {k for k, _ in from_end})
+        fixes += [f for f in _power_fixes(e, e.power_end, {k for k, _ in from_end})
+                  if all(f.title != g.title for g in fixes)]
     return fixes
 
 
@@ -2053,6 +2060,7 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
         return c.conclude()
     held_start, held_end, gone, came, both = _power_split(e)
     problems = held_start + held_end
+    end_items = _power_problems(e, e.power_end) if e.power_end is not None else []
     if not problems and not gone and not came:
         said = _cleared_power_parts(e, p)
         text = ", ".join(said.values())
@@ -2067,24 +2075,44 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
               "stopped"] if gone else []) + \
         ([f"{'; '.join(t for _, t in came)}. That was so when the recording stopped, though not when it started"]
          if came else [])
-    if not problems:
+    if not problems and not (gone and came):
         # One read only showed it: it held for some part, and when it changed was not recorded, so it is static support
         # at its lowest weight, and the CPU's limits are no evidence for it: they may have had any other cause.
         c.support("static", W_STATIC, " ".join(_sentence(m) for m in moved))
-        lead = ("Power saving was on when the recording started but not when it stopped" if not came else
-                "Power saving was off when the recording started but on when it stopped" if not gone else
-                "Power saving differed between the recording's start and its stop")
+        lead = ("Power saving was on when the recording started but not when it stopped" if gone else
+                "Power saving was off when the recording started but on when it stopped")
         held_back = ("the CPU" if all(k in ("plan_cpu", "plan_cooling") for k, _ in gone + came) else
                      "the CPU and GPU")       # a Windows plan's own settings hold the CPU alone
         return c.conclude("Power saving was on only part of the time",
                           f"{lead}, so it held {held_back} back for part of the time. lag-doctor reads the power "
                           "settings only at those two moments, so when it changed is not known.",
                           _both_reads_fixes(e, gone, came))
-    # Both reads named only for what both showed; what one read alone held, on that read's word, is said as before.
-    twice = [t for k, t in held_start if _power_group(k) in both]
-    once = [t for k, t in problems if not (_power_group(k) in both and (k, t) in held_start)]
-    c.support("static", W_DIRECT, "; ".join(twice) + (BOTH_READS if twice else "")
-              + ("; " if twice and once else "") + "; ".join(once))
+    # Each held setting once, in order: both reads named only for the words both reads said; each read's words where
+    # they share none (another battery level, another plan); the rest, and what one read alone could judge, on its
+    # word, as before.
+    same: list[str] = []
+    differ: list[str] = []
+    once: list[str] = []
+    if not problems:
+        # Power saving at both reads, by other settings (Best power efficiency at the start, battery saver at the stop):
+        # it held the PC back throughout, said as each read found it, and fixed as the PC is now.
+        differ.append(f"{'; '.join(t for _, t in gone)} when the recording started, and "
+                      f"{'; '.join(t for _, t in came)} when it stopped")
+        moved = []
+    for group in dict.fromkeys(_power_group(k) for k, _ in problems):
+        said = [t for k, t in problems if _power_group(k) == group]
+        if group not in both:
+            once += said
+            continue
+        end_said = [t for k, t in end_items if _power_group(k) == group]
+        common = [t for t in said if t in end_said]
+        if common:
+            same += common
+            once += [t for t in said if t not in common] + [t for t in end_said if t not in said]
+        else:
+            differ.append(f"{'; '.join(said)} when the recording started, and {'; '.join(end_said)} when it stopped")
+    told = differ + once
+    c.support("static", W_DIRECT, "; ".join(([f"{'; '.join(same)}{BOTH_READS}"] if same else []) + told))
     for text in moved:
         c.neutral("static", text)
     limit = e.sys(S.CPU_PERF_LIMIT_PCT)
@@ -2103,14 +2131,17 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
         c.support("gpu_telemetry", W_STEADY, f"the GPU's power limit sat at {lowered[0]:.0f} W for most of "
                                              f"{e.part}, below its {lowered[1]:.0f} W default", lowered[0], "W",
                   lowered[1])
-    fixes = _both_reads_fixes(e, held_start, held_end)
-    windows = [text for kind, text in problems if kind != "oem"]
+    # A setting both reads showed is fixed as the stop's read found it: the later read, and the PC as it is now.
+    fixes = (_both_reads_fixes(e, [(k, t) for k, t in held_start if _power_group(k) not in both],
+                               held_end + [(k, t) for k, t in end_items if _power_group(k) in both]) if problems else
+             _both_reads_fixes(e, [], came))
+    windows = [text for kind, text in problems + gone + came if kind != "oem"]
     if not windows:                           # only the maker's quiet mode
         return c.conclude(f"Armoury Crate's quiet mode is holding the {'laptop' if e.laptop else 'PC'} back",
                           f"The active power plan \"{quiet_mode}\" is the one Armoury Crate switches to in its quiet "
                           "mode, which lowers fan speed and power limits, so the CPU and GPU run slower to stay quiet.",
                           fixes)
-    return c.conclude("Power saving is holding the PC back", _sentence("; ".join(text for _, text in problems)) +
+    return c.conclude("Power saving is holding the PC back", _sentence("; ".join(same + told)) +
                       " Power saving lowers how fast the CPU and GPU may run.", fixes)
 
 

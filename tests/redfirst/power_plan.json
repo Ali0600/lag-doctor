@@ -30,8 +30,8 @@
  {
   "name": "the power mode advised on a plan without one",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if \"mode\" in kinds and labels.plan_has_power_mode(p) is not False:",
-  "new": "    if \"mode\" in kinds:",
+  "old": "    if kinds & {\"mode\", \"mode_saver\"} and labels.plan_has_power_mode(p) is not False:",
+  "new": "    if kinds & {\"mode\", \"mode_saver\"}:",
   "tests": [
    "tests/test_analysis_rules.py::test_power_plan_never_advises_the_power_mode_on_a_plan_without_one"
   ]
@@ -39,8 +39,8 @@
  {
   "name": "the power mode not advised when the plan's type is unknown",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if \"mode\" in kinds and labels.plan_has_power_mode(p) is not False:",
-  "new": "    if \"mode\" in kinds and labels.plan_has_power_mode(p) is True:",
+  "old": "    if kinds & {\"mode\", \"mode_saver\"} and labels.plan_has_power_mode(p) is not False:",
+  "new": "    if kinds & {\"mode\", \"mode_saver\"} and labels.plan_has_power_mode(p) is True:",
   "tests": [
    "tests/test_analysis_rules.py::test_power_plan_never_advises_the_power_mode_on_a_plan_without_one"
   ]

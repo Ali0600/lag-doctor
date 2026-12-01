@@ -128,8 +128,8 @@
  {
   "name": "an unread battery saver at one read reads as off",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if p.get(\"saver\") is None:\n        out.add(\"saver\")",
-  "new": "    if False:\n        out.add(\"saver\")",
+  "old": "    if p.get(\"saver\") is None:\n        out |= {\"saver\", \"mode_saver\"}",
+  "new": "    if False:\n        out |= {\"saver\", \"mode_saver\"}",
   "tests": [
    "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
@@ -146,10 +146,10 @@
  {
   "name": "a plan without a power mode never judged by Windows' effective mode",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "                                             and p.get(\"effective_mode\") not in (None,) + EFFECTIVE_MODES_MASKING):",
-  "new": "                                             and False):",
+  "old": "            p.get(\"effective_mode\") not in (None,) + EFFECTIVE_MODES_MASKING",
+  "new": "            False",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_holds_it"
+   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_or_headset_holds_it"
   ]
  },
  {
@@ -158,7 +158,7 @@
   "old": "EFFECTIVE_MODES_MASKING = (\"game_mode\", \"mixed_reality\")",
   "new": "EFFECTIVE_MODES_MASKING = (\"mixed_reality\",)",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_holds_it"
+   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_or_headset_holds_it"
   ]
  },
  {
@@ -191,8 +191,8 @@
  {
   "name": "the plan's settings and its name are two settings",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    return \"plan\" if kind in PLAN_KINDS else kind",
-  "new": "    return kind",
+  "old": "    return \"plan\" if kind in PLAN_KINDS else \"saver\" if kind == \"mode_saver\" else kind",
+  "new": "    return \"saver\" if kind == \"mode_saver\" else kind",
   "tests": [
    "tests/test_analysis_rules.py::test_the_plan_is_one_setting_whether_judged_by_its_settings_or_its_name"
   ]
@@ -283,8 +283,8 @@
  {
   "name": "both reads said of what one read alone showed",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    twice = [t for k, t in held_start if _power_group(k) in both]",
-  "new": "    twice = [t for k, t in held_start]",
+  "old": "        if group not in both:\n            once += said\n            continue",
+  "new": "        if False:\n            once += said\n            continue",
   "tests": [
    "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
@@ -292,8 +292,8 @@
  {
   "name": "both reads said where only the start's ran",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    c.support(\"static\", W_DIRECT, \"; \".join(twice) + (BOTH_READS if twice else \"\")",
-  "new": "    c.support(\"static\", W_DIRECT, \"; \".join(twice) + (BOTH_READS if True else \"\")",
+  "old": "    c.support(\"static\", W_DIRECT, \"; \".join(([f\"{'; '.join(same)}{BOTH_READS}\"] if same else []) + told))",
+  "new": "    c.support(\"static\", W_DIRECT, \"; \".join(([f\"{'; '.join(same)}{BOTH_READS}\"] if True else []) + told))",
   "tests": [
    "tests/test_analysis_rules.py::test_a_capture_without_a_stop_read_is_judged_as_before"
   ]
@@ -496,6 +496,141 @@
   "new": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\"))) if a != b]",
   "tests": [
    "tests/test_report.py::test_the_pc_details_name_what_the_stops_read_found_changed"
+  ]
+ },
+ {
+  "name": "battery saver's own mode is the power mode's setting",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        out.append((\"mode_saver\" if mode == \"battery_saver\" else \"mode\",",
+  "new": "        out.append((\"mode\",",
+  "tests": [
+   "tests/test_analysis_rules.py::test_battery_saver_and_its_own_effective_mode_are_one_setting_whatever_a_game_makes_windows_say"
+  ]
+ },
+ {
+  "name": "battery saver's own mode is a setting of its own",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return \"plan\" if kind in PLAN_KINDS else \"saver\" if kind == \"mode_saver\" else kind",
+  "new": "    return \"plan\" if kind in PLAN_KINDS else kind",
+  "tests": [
+   "tests/test_analysis_rules.py::test_battery_saver_and_its_own_effective_mode_are_one_setting_whatever_a_game_makes_windows_say"
+  ]
+ },
+ {
+  "name": "battery saver's own mode judged where battery saver was not read",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        out |= {\"saver\", \"mode_saver\"}",
+  "new": "        out |= {\"saver\"}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
+  ]
+ },
+ {
+  "name": "a High performance type plan's power mode left to the other read",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            or p.get(\"personality\") == \"high_performance\" and p.get(\"saver\") is not None)):",
+  "new": "            or False)):",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_or_headset_holds_it"
+  ]
+ },
+ {
+  "name": "Windows' effective mode with a headset judges the power mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "EFFECTIVE_MODES_MASKING = (\"game_mode\", \"mixed_reality\")",
+  "new": "EFFECTIVE_MODES_MASKING = (\"game_mode\",)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_or_headset_holds_it"
+  ]
+ },
+ {
+  "name": "the plan's settings judged where they were not read",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    out |= {\"plan_cpu\", \"plan_cooling\"} if _plan_held_back(e, p) is None else {\"plan_name\"}",
+  "new": "    out |= set() if _plan_held_back(e, p) is None else {\"plan_name\"}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_plan_is_one_setting_whether_judged_by_its_settings_or_its_name"
+  ]
+ },
+ {
+  "name": "power saving at both reads by other settings is part of the time",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if not problems and not (gone and came):",
+  "new": "    if not problems:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "power saving at both reads by other settings fixed as the start's too",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "             _both_reads_fixes(e, [], came))",
+  "new": "             _both_reads_fixes(e, gone, came))",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "power saving at both reads by other settings read as Armoury Crate's",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    windows = [text for kind, text in problems + gone + came if kind != \"oem\"]",
+  "new": "    windows = [text for kind, text in problems if kind != \"oem\"]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "the words both reads share are all the start's",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        common = [t for t in said if t in end_said]",
+  "new": "        common = said",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_both_reads_show_holds_as_before_and_says_both_reads_found_it"
+  ]
+ },
+ {
+  "name": "a read's own words beside the shared ones dropped",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            once += [t for t in said if t not in common] + [t for t in end_said if t not in said]",
+  "new": "            pass",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_both_reads_show_holds_as_before_and_says_both_reads_found_it"
+  ]
+ },
+ {
+  "name": "the power mode's fix comes twice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                  if all(f.title != g.title for g in fixes)]",
+  "new": "                  if True]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "the GPU's lowered limit counted for a quiet mode gone by the stop",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    lowered = _gpu_limit_lowered(e) if any(k == \"oem\" for k, _ in problems) else None",
+  "new": "    lowered = _gpu_limit_lowered(e) if quiet_mode else None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_gpus_lowered_limit_never_counts_for_a_windows_power_setting"
+  ]
+ },
+ {
+  "name": "the CPU alone said held back where any change is a plan's",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        held_back = (\"the CPU\" if all(k in (\"plan_cpu\", \"plan_cooling\") for k, _ in gone + came) else",
+  "new": "        held_back = (\"the CPU\" if any(k in (\"plan_cpu\", \"plan_cooling\") for k, _ in gone + came) else",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "the CPU alone said held back for a quiet plan name",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        held_back = (\"the CPU\" if all(k in (\"plan_cpu\", \"plan_cooling\") for k, _ in gone + came) else",
+  "new": "        held_back = (\"the CPU\" if all(k in PLAN_KINDS for k, _ in gone + came) else",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_quiet_plan_switched_away_before_the_stop_still_offers_the_switch_from_the_start"
   ]
  }
 ]

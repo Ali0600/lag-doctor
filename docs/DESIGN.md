@@ -1781,17 +1781,20 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   its evidence (that is `gpu_throttle`'s); the switch to Balanced is
   offered only for a plan whose own settings hold the PC back. Where the capture holds the settings read again at the
   stop (`inventory.power_end`), the problems are compared by the setting each is about (`_power_group`: the power
-  source, battery saver, the power mode, the maker's quiet mode, and the plan, whose own settings and name are one
-  setting). A read that could not judge what the other read showed leaves it to that read (`_unread_power_kinds`: its
-  source None there; the plan judged by settings at one read and by name at the other; passive cooling on battery,
-  Windows' own default there; Windows' effective mode while a game or a headset has the PC). What both reads show is
-  judged as before, in the start's words, "read when the recording started and again when it stopped" said only of
-  that; what one read alone could judge is said as before, on its word. What one read alone shows where the other
-  could judge it is "Power saving was on only part of the time", at the lowest static weight (`W_STATIC`, so never
-  more than worth checking, and never lifted by the CPU's limits), since when it changed was not recorded, with the
-  fixes of the read that showed it ("the CPU" alone where only a plan's settings changed); beside a problem that held
-  it is a note. The cleared text says when the stop's read found the same, or what it found otherwise. The throttle
-  rules' power hint (`_quiet_power_hint`) takes what held, on either read's word. `gpu_throttle` takes the same problems as a hint,
+  source, battery saver with Windows' effective mode under it, the power mode, the maker's quiet mode, and the plan,
+  whose own settings and name are one setting). A read that could not judge what the other read showed leaves it to
+  that read (`_unread_power_kinds`: its source None there; the plan judged by settings at one read and by name at the
+  other; passive cooling on battery, Windows' own default there; Windows' effective mode while a game or a headset has
+  the PC, except on a High performance type plan, which lowers it only under battery saver, its own flag). A setting
+  both reads show is judged as before: "read when the recording started and again when it stopped" said of the words
+  both reads share, each read's own words where they share none (another battery level, another plan), and its fixes
+  as the stop's read found it. What one read alone could judge is said as before, on its word. Power saving at both
+  reads by other settings held throughout, each read's words said, fixed as the stop's read found it. What one read
+  alone shows where the other could judge it is "Power saving was on only part of the time", at the lowest static
+  weight (`W_STATIC`, so never more than worth checking, and never lifted by the CPU's limits), since when it changed
+  was not recorded, with the fixes of the read that showed it ("the CPU" alone where only a plan's settings changed);
+  beside a problem that held it is a note. The cleared text says when the stop's read found the same, or what it found
+  otherwise. The throttle rules' power hint (`_quiet_power_hint`) takes what held, on either read's word. `gpu_throttle` takes the same problems as a hint,
   but never a CPU-only plan setting (a cap, boost off). The power mode (the slider) is cited and advised only where
   the plan has one: never on a High performance or Power saver type plan (`inventory.power.personality`;
   `labels.plan_has_power_mode`), whatever slider position the capture holds.

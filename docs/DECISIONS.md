@@ -300,6 +300,11 @@ The forks below were the lead's defaults; the owner was not asked.
   there), and Windows' effective mode while a game or a headset has the PC.
 - **Counted as gone (rejected)**: a failed read would clear a real problem.
 
+**Power saving at both reads, by other settings** (Best power efficiency at the start, battery saver at the stop).
+- **Held throughout, each read's words said, fixed as the stop's read found it (chosen)**: power saving was on at
+  both reads, so "only part of the time" would undersell it; the stop's settings are the PC as it is now.
+- **"Only part of the time" (rejected)**: the second review round found it said of power saving at both reads.
+
 **The plan's own settings and its name** (judged by its settings where they were read, by its name otherwise).
 - **One setting (chosen)**: a plan judged by its settings at one read and by its name at the other is one plan, so it
   is one problem with one switch offered.
