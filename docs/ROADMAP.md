@@ -47,30 +47,25 @@ Items are ranked by how often players ask and what the work costs. How to use th
     - DPC time belongs to no program, so tying it to a driver is the driver item's work.
     - On the owner's recordings no stutter rhythm was significant, and nothing locked to one, lag-doctor's own
       processes included.
-    - G-Helper is not on the OEM tool list, which "PCs unlike the owner's" also widens.
+    - G-Helper joined the OEM tool list on 2026-11-30; other monitoring and RGB tools still need primary sources.
 
 - [ ] **PCs unlike the owner's.**
-  - *Step 1 (M):*
-    - Rules read `inventory["laptop"]`, which is recorded and never read. A desktop then gets case-airflow and cooler
-      advice, not "give the laptop more air" and "plug in".
-    - Say "this PC has no NVIDIA GPU" or "not an ASUS laptop", and hide the NVIDIA and fan charts whose source cannot
-      exist.
-    - A missing thermal-zone counter on a desktop counts as absent, not as a failure that leaves the sampler partial.
-    - Cap the low-FPS target (0.80 x refresh, no ceiling today), so 180 FPS on a 240 Hz screen is not a "Low frame
-      rate" headline. Pin it at 144, 240 and 360 Hz.
-    - Widen the OEM quiet-mode check past Armoury Crate (G-Helper, Lenovo Vantage, MSI Center, OMEN Gaming Hub,
-      Alienware), by process name only.
+  - [x] *Step 1 (M), done 2026-11-30 (DECISIONS 2026-11-30, "PCs unlike the owner's"):*
+    - Rules read `inventory["laptop"]`: a desktop gets case-airflow and cooler advice, not "give the laptop more air"
+      and "plug in", and a PC of unknown kind gets words that fit both.
+    - A PC whose adapters list no NVIDIA GPU says so once, in Not measured, and the NVIDIA cards are left out; so is
+      the fan chart on a PC with no ASUS device.
+    - A PC with no thermal zone keeps an `ok` system sampler, and Not measured names only the CPU's heat limit.
+    - The low-FPS target has a 60 Hz base, the owner's choice: a steady rate is low under 48 FPS on any screen of
+      60 Hz or more.
+    - The quiet-mode check could not be widened by process name: G-Helper keeps the plan Balanced, and no primary
+      source shows another maker's tool switching to a quiet-named plan. G-Helper's Silent mode shows instead as
+      Windows' Best power efficiency, which `power_plan` already reads, so it now names G-Helper there.
   - *Step 2 (L):* GPU heat, clocks and fan for every vendor, from `D3DKMTQueryAdapterInfo` on the adapter handle
     `dxgi.py` already opens. `gpu_throttle` can then judge without NVML.
   - *Why:* about 14% of Steam GPUs are AMD and 6% Intel, and most gaming PCs are desktops. Today those PCs see empty
     charts, advice that does not apply and a heat check that never runs, so the tool looks broken.
-  - *Needs the owner:* the low-FPS cap is a feel number.
-  - *Re-checked 2026-11-29:*
-    - "Not an ASUS laptop" is said already: the fan reader's reason names the missing device.
-    - The rest of Step 1 is open, and each part is S.
-    - The quiet-mode check needs a quiet-named power plan and an Armoury Crate process together. Adding names
-      alone cannot make it fire for G-Helper, which leaves the plan Balanced.
-    - Step 2 is untried on AMD and Arc cards, so wait for a volunteer who has one.
+  - *Re-checked 2026-11-29:* Step 2 is untried on AMD and Arc cards, so wait for a volunteer who has one.
 
 - [ ] **Name the driver behind DPC/ISR stutters.** A private kernel trace session (DPC, ISR and image-load events),
   totalled in memory and never written as an .etl, lines each stutter up with the drivers that ran long. `driver_dpc`

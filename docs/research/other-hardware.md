@@ -63,16 +63,17 @@ Read from the code; none of these machines has run it [inferred, except where ma
   renderer that names Intel as the integrated GPU, so it wrongly fails a LagLab run on Arc.
 - **Intel integrated GPU alone.** The best-covered path after NVIDIA, since this laptop's UHD engine names were
   measured. It lacks only the heat check, and its lines name NVIDIA.
-- **NVIDIA desktop, or an older GeForce.** Telemetry runs. Desktop players get laptop advice ("Give the laptop more
-  air"), and a power cap is "the design limit of a GPU-bound laptop". GPU heat becomes "could not check" where NVML
+- **NVIDIA desktop, or an older GeForce.** Telemetry runs. Desktop players got laptop advice ("Give the laptop more
+  air"), and a power cap was "the design limit of a GPU-bound laptop", until 2026-11-30: the rules now read the
+  inventory's laptop flag (DECISIONS 2026-11-30). GPU heat becomes "could not check" where NVML
   refuses the throttle counters (field ids 269-271 and 74), even if the card still gives NVML's throttle-reason
   bitmask, which lag-doctor records but does not use there. That may happen on GeForce cards: NVML's own header gives
   them only limited support [verified: nvml.h in go-nvml].
 - **Ryzen CPU with an NVIDIA laptop GPU.** Works as on this laptop on the GPU side. The CPU caveat of the AMD Ryzen
   bullet below applies, and so does the other-makers bullet unless the laptop is an ASUS.
 - **Two dGPUs of different vendors, or an eGPU.** If the game's GPU is unknown when the recording starts, NVML watches
-  the first NVIDIA GPU, and nothing later checks that it was the game's. An eGPU user is told to use "the laptop's
-  MUX / dGPU-only mode".
+  the first NVIDIA GPU, and nothing later checks that it was the game's. An eGPU user on a laptop is told to use "the
+  laptop's MUX / dGPU-only mode".
 - **Windows on ARM (Snapdragon).** Unknown. Everything shipped is x64 (the MSI, the embeddable Python, PresentMon
   2.6.0), so Windows 10 on ARM cannot run it, and Windows 11 runs it only under emulation, untested.
 - **AMD Ryzen CPU.** Correctly "not hybrid". The CPU-limit evidence (`% Performance Limit`, `% Processor
@@ -82,14 +83,17 @@ Read from the code; none of these machines has run it [inferred, except where ma
 - **Older Intel, or another hybrid Intel.** Should work. An older Intel CPU reports one EfficiencyClass, so it is
   correctly not hybrid, and the same counters are read. On another hybrid Intel the top EfficiencyClass counts as the
   performance cores, so on a CPU that reports three classes, the power plan's performance-core cap could be misnamed.
-- **A desktop with no ACPI thermal zone.** The system sampler ends "partial", and both reports list it under "Not
-  measured" although every other system column was recorded.
-- **Another maker's laptop (Lenovo, MSI, Dell, HP, Razer).** Only Armoury Crate's quiet mode is recognised, and OEM
-  tools are matched by exact process name. A quiet-named plan with Balanced settings reads "checked and fine".
+- **A desktop with no ACPI thermal zone.** Until 2026-11-30 the system sampler ended "partial", and both reports
+  listed it under "Not measured" although every other system column was recorded. Now the sampler stays `ok` and Not
+  measured names only the CPU's heat limit.
+- **Another maker's laptop (Lenovo, MSI, Dell, HP, Razer).** Only Armoury Crate's quiet mode is recognised by its plan,
+  and OEM tools are matched by exact process name (G-Helper by a prefix). A quiet-named plan with Balanced settings
+  reads "checked and fine". A quiet mode that sets Windows' power mode to Best power efficiency is caught as the power
+  mode, and G-Helper is named there (DECISIONS 2026-11-30).
 - **Non-English Windows.** The counters are fine: every one is added with `PdhAddEnglishCounterW`. Power-plan names
   are matched as English words, so the plan checks that go by name miss.
-- **A monitor at 240 Hz or more.** "Low frame rate" for most uncapped games: the rule (steady FPS under 80 % of the
-  refresh rate) is not tuned above 120 Hz.
+- **A monitor at 240 Hz or more.** Until 2026-11-30, "Low frame rate" for most uncapped games: the rule (steady FPS
+  under 80 % of the refresh rate) had no ceiling. Now its base stops at 60 Hz, so low is under 48 FPS on any screen.
 - **A standard (non-administrator) account.** Frame timing is off, with the reason (it needs an administrator or
   Performance Log Users); fixes still work.
 
@@ -389,7 +393,8 @@ DRAM power through PDH, unelevated, on this laptop [measured]. There the graphic
 1. Add `windows-2022` and `windows-11-arm` jobs to CI, each logging its CPU.
 2. Make an AMD or Intel PC's report say what it lacks in its own words ("this PC has no NVIDIA GPU"), and drop the
    NVIDIA charts there. Give desktops desktop advice (the inventory's laptop flag is read by no rule yet). Stop listing
-   a PC without thermal zones as "Not measured". Check the low-FPS rule on screens above 120 Hz.
+   a PC without thermal zones as "Not measured". Check the low-FPS rule on screens above 120 Hz. (Done 2026-11-30:
+   ROADMAP "PCs unlike the owner's", Step 1.)
 3. The hardware readout, an issue form and a first GitHub Release.
 4. Vendor-neutral GPU temperature and clocks: DXCore where it says supported, and D3DKMT on every build for the fan,
    power and throttle-start temperature that DXCore lacks; header-checked and red-first.
