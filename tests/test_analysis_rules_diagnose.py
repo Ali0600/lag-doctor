@@ -62,16 +62,24 @@ def test_lag_type_and_the_finding_the_headline_names(mode, lag, lead):
 
 
 def test_laglabs_pace_mode_is_uneven_and_low_and_the_headline_names_the_uneven_pacing():
-    # Changed on purpose (A1, A6). Pace mode sleeps to its own 4 / 20 ms deadlines: 66 FPS shown on the 144 Hz
-    # panel with neither side at its limit ("waiting"), so it is low FPS as well as uneven: "mixed". One frame-time
-    # pattern weighs W_STEADY now, so uneven_pacing is "possible" and wrong_gpu (same tier, an auto-fix) ranks
-    # first; the headline still names uneven_pacing, the finding that claims the lag's own events.
+    # Changed on purpose (A1, A6), and again on 2026-11-30 (DECISIONS: low FPS is under 48 FPS on any screen of 60 Hz
+    # or more). Pace mode sleeps to its own 4 / 20 ms deadlines: 66 FPS shown on the 144 Hz panel with neither side at
+    # its limit ("waiting"), which is uneven but no longer low. At 6 / 40 ms deadlines it shows 41 FPS, low FPS as well
+    # as uneven: "mixed". One frame-time pattern weighs W_STEADY, so uneven_pacing is "possible" and wrong_gpu (same
+    # tier, an auto-fix) ranks first; the headline still names uneven_pacing, the finding that claims the lag's own
+    # events.
     d = diagnose(synth.laglab("pace").cap)
+    assert d.lag_type == "pacing" and d.stats["bound"] == "waiting"
+    pacing = next(f for f in d.findings if f.cause == "uneven_pacing")
+    assert pacing.confidence == "medium" and set(pacing.event_ids) & {e.id for e in d.events if e.kind == "pacing"}
+    assert d.headline.startswith("Uneven frame pacing over ") and "Low frame rate" not in d.headline, d.headline
+    assert "the game itself hands over its frames at uneven intervals" in d.headline
+    d = diagnose(synth.laglab("pace", pace_short_ms=6.0, pace_long_ms=40.0).cap)
     assert d.lag_type == "mixed" and d.stats["bound"] == "waiting"
     pacing = next(f for f in d.findings if f.cause == "uneven_pacing")
     assert pacing.confidence == "medium" and set(pacing.event_ids) & {e.id for e in d.events if e.kind == "pacing"}
-    assert d.headline.startswith("Several problems: Low frame rate (66 FPS average on a 144 Hz screen; neither the "
-                                 "CPU nor the GPU is at its limit) and uneven frame pacing over ")
+    assert d.headline.startswith("Several problems: Low frame rate (41 FPS average on a 144 Hz screen; neither the "
+                                 "CPU nor the GPU is at its limit) and uneven frame pacing over "), d.headline
     assert "the game itself hands over its frames at uneven intervals" in d.headline
 
 
@@ -159,7 +167,7 @@ def test_the_headline_never_lays_a_low_frame_rate_on_a_gpu_finding_that_says_it_
         return Finding(cause=cause, title="t", category="fps", confidence="medium", score=0.4, summary="")
 
     def text(causes, fps=140.0, verdict="gpu", steady_s=0.0):
-        b = {"verdict": verdict, "r": 0.99, "refresh_hz": 144.0, "steady_s": steady_s, "steady_fps": 100.0}
+        b = {"verdict": verdict, "r": 0.99, "refresh_hz": 144.0, "steady_s": steady_s, "steady_fps": 40.0}
         env = rules._Env(cap, {"stats": {"frames": 8000, "avg_fps": fps}, "bound": b})
         assert env.frames_measured and env.refresh == 144.0
         st = {"avg_fps": fps, "refresh_hz": 144.0, "duration_s": 60.0}
@@ -171,7 +179,7 @@ def test_the_headline_never_lays_a_low_frame_rate_on_a_gpu_finding_that_says_it_
             for fps in (140.0, 130.0):                                            # 0.9 x 144 Hz = 129.6
                 assert text([cause], fps, verdict).endswith(f"; possible: {words}."), (cause, verdict, fps)
             assert text([cause], 129.0, verdict).endswith(f", possibly {words}."), (cause, verdict)
-        # nor does it hold a steady low rate there (a steady 100 FPS part of a 140 FPS average)
+        # nor does it hold a steady low rate there (a steady 40 FPS part of a 140 FPS average: under 48, low FPS)
         assert text([cause], steady_s=50.0).endswith(f"; possible: {words}."), cause
         assert text([cause], 129.0, steady_s=50.0).endswith(f", possibly {words}."), cause
         # it is skipped, not the end of the search: the next fps finding leads
@@ -245,16 +253,17 @@ def test_the_headline_never_lays_a_low_frame_rate_on_the_wrong_gpu_where_it_says
 def test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_claimed_drops():
     # A real GPU-bound recording ran 58 FPS on a 144 Hz screen for 12 minutes with 6 FPS drops, 4 of them claimed by
     # background programs, and its headline blamed background programs: the steady low rate, most of the lag, was
-    # the GPU's, and the finding that names it claims no events.
+    # the GPU's, and the finding that names it claims no events. Since 2026-11-30 (DECISIONS) a steady rate is low
+    # under 48 FPS on a screen of 60 Hz or more, so the same shape is held here at 40 FPS.
     from lagdoctor.model import LagEvent
     cap = synth.laglab("hitch").cap
     evs = [LagEvent(i, "fps_drop", 20.0 * i, 20.0 * i + 2.0, 30.0, {}) for i in range(1, 7)]
     hogs = Finding(cause="background_hogs", title="t", category="stutter", confidence="high", score=0.95, summary="",
                    event_ids=[1, 2, 3, 4])
     limit = Finding(cause="gpu_limit", title="t", category="fps", confidence="high", score=0.9, summary="")
-    stats = {"avg_fps": 58.0, "refresh_hz": 144.0, "duration_s": 750.0}
+    stats = {"avg_fps": 40.0, "refresh_hz": 144.0, "duration_s": 750.0}
 
-    def text(verdict, steady_s, findings=(hogs, limit), events=evs, fps=58.0):
+    def text(verdict, steady_s, findings=(hogs, limit), events=evs, fps=40.0):
         b = {"verdict": verdict, "steady_fps": fps, "refresh_hz": 144.0, "steady_s": steady_s}
         env = rules._Env(cap, {"stats": {"frames": 40000}, "bound": b})
         st = dict(stats, avg_fps=fps)
@@ -262,7 +271,7 @@ def test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_c
         return dg.headline(dg.pick_lag_type(lag, True), list(findings), st, events, lag, env)
 
     # the claimer the headline used to name stays in it, as a side note
-    assert text("gpu", 700.0) == ("Low frame rate (58 FPS average on a 144 Hz screen), most likely GPU at its limit; "
+    assert text("gpu", 700.0) == ("Low frame rate (40 FPS average on a 144 Hz screen), most likely GPU at its limit; "
                                   "likely: background programs.")
     # the steady time is shorter than the drops the best-ranked claimer explains (8 s): the claimer leads, as before,
     # and the limit that holds the steady rate is the side note
@@ -288,6 +297,10 @@ def test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_c
     # no steady low frame rate (a cap is its own target, and 130 FPS on 144 Hz is no low FPS): no limit to name
     assert text("capped", 700.0).endswith(", most likely background programs.")
     assert text("gpu", 700.0, fps=130.0).endswith(", most likely background programs.")
+    # nor at the real recording's 58 FPS, or 48.1: on a screen of 60 Hz or more a steady rate is low under 48 FPS
+    assert text("gpu", 700.0, fps=58.0).endswith(", most likely background programs.")
+    assert text("gpu", 700.0, fps=48.1).endswith(", most likely background programs.")
+    assert text("gpu", 700.0, fps=47.9).endswith(", most likely GPU at its limit; likely: background programs.")
     # a lag that is mostly stutter: the steady time is no part of it, so no limit beside the stutters' claimer
     long = [LagEvent(10 + i, "stutter", 200.0 + 3.0 * i, 202.5 + 3.0 * i, 150.0, {}) for i in range(40)]
     stutters = Finding(cause="background_hogs", title="t", category="stutter", confidence="high", score=0.95,
@@ -299,12 +312,13 @@ def test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_c
     assert text("gpu", 700.0, (both,)).endswith(", most likely GPU at its limit.")
     assert text("gpu", 1.0, (both,)).endswith(", most likely GPU at its limit.")
     # a capped game is its own target: its steady time is never low FPS
-    assert dg.steady_low_s({"verdict": "capped", "steady_fps": 58.0, "refresh_hz": 144.0, "steady_s": 700.0}, True) == 0
+    assert dg.steady_low_s({"verdict": "capped", "steady_fps": 40.0, "refresh_hz": 144.0, "steady_s": 700.0}, True) == 0
 
 
 def gpu_bound_with_drops(drop_r: float, n: int = 6, dur: float = 120.0) -> Capture:
-    """A GPU-bound game at ~51 FPS on the 144 Hz panel (r = 0.96) with n 3 s FPS drops to ~25 FPS (the GPU busy
-    drop_r of each of their frames) while another program, hog.exe, uses 1.5 CPUs; nothing else moves."""
+    """A GPU-bound game at ~40 FPS on the 144 Hz panel (r = 0.96) with n 3 s FPS drops to ~25 FPS (the GPU busy
+    drop_r of each of their frames) while another program, hog.exe, uses 1.5 CPUs; nothing else moves. It ran at ~51
+    FPS until 2026-11-30, when a steady rate became low only under 48 FPS on a screen of 60 Hz or more (DECISIONS)."""
     import random
     rng = random.Random(7)
     spans = [(15.0 + i * (dur - 30.0) / (n - 1), 18.0 + i * (dur - 30.0) / (n - 1)) for i in range(n)]
@@ -314,7 +328,7 @@ def gpu_bound_with_drops(drop_r: float, n: int = 6, dur: float = 120.0) -> Captu
 
     fms, gms, t = [], [], 1.0
     while t < dur - 0.5:
-        f = (40.0 if hot(t) else 19.6) * rng.uniform(0.97, 1.03)
+        f = (40.0 if hot(t) else 25.0) * rng.uniform(0.97, 1.03)
         fms.append(f)
         gms.append(f * (drop_r if hot(t) else 0.96))
         t += f / 1000.0
@@ -331,14 +345,14 @@ def gpu_bound_with_drops(drop_r: float, n: int = 6, dur: float = 120.0) -> Captu
 
 
 def test_a_gpu_bound_recording_with_a_few_background_drops_is_headed_by_the_gpu():
-    # Through diagnose(): the GPU limits every steady frame (r = 0.96, 51 FPS on 144 Hz, 100 of the 118 s), a background
+    # Through diagnose(): the GPU limits every steady frame (r = 0.96, 40 FPS on 144 Hz, 100 of the 118 s), a background
     # program is behind all 6 FPS drops (18 s), and the GPU limit, which ranks first, claims no events
     d = diagnose(gpu_bound_with_drops(drop_r=0.80))
     drops = [e.id for e in d.events if e.kind == "fps_drop"]
     assert d.stats["bound"] == "gpu" and d.lag_type == "low_fps" and len(drops) == 6
     assert [(f.cause, f.confidence) for f in d.findings[:2]] == [("gpu_limit", "high"), ("background_hogs", "medium")]
     assert d.findings[0].event_ids == [] and d.findings[1].event_ids == drops
-    assert d.headline.startswith("Low frame rate (47 FPS average on a 144 Hz screen), most likely GPU at its limit; "
+    assert d.headline.startswith("Low frame rate (38 FPS average on a 144 Hz screen), most likely GPU at its limit; "
                                  "possible: background programs"), d.headline
 
 
@@ -767,15 +781,23 @@ def test_lag_type_is_the_category_with_the_most_lag_time(lag, frames_ok, want):
     assert dg.pick_lag_type(lag, frames_ok) == want
 
 
-# Changed on purpose, twice. The first points pinned LC 4.14's 0.9 x refresh (a cap rule), and "waiting" at 30 FPS on
-# 144 Hz counting nothing (A6). Now: steady time under 80 % of the target (LC 2.4, S18; DECISIONS 2026-11-04) counts,
-# whatever holds the rate there; a cap or a VSync lock is the game's own target. Item 6: the rate judged is the
+# Changed on purpose, three times. The first points pinned LC 4.14's 0.9 x refresh (a cap rule), and "waiting" at 30
+# FPS on 144 Hz counting nothing (A6). Then: steady time under 80 % of the target (LC 2.4, S18; DECISIONS 2026-11-04)
+# counts, whatever holds the rate there; a cap or a VSync lock is the game's own target. Item 6: the rate judged is the
 # steady one (bound "steady_fps"), never avg_fps, which holds every stutter and freeze; this test once fed avg_fps
-# alone, so it could not see that. avg_fps is set to the far side of each point here, and is never read.
+# alone, so it could not see that. avg_fps is set to the far side of each point here, and is never read. Now
+# (DECISIONS 2026-11-30, the owner's pick) the target is the refresh only up to 60 Hz: under 48 FPS is low on any
+# screen of 60 Hz or more, so 115.1 FPS on 144 Hz, low until then, is not.
 @pytest.mark.parametrize("verdict, fps, hz, steady", [
-    ("gpu", 115.1, 144.0, 25.0), ("gpu", 115.3, 144.0, 0.0),            # 0.8 x 144 = 115.2
+    ("gpu", 47.9, 60.0, 25.0), ("gpu", 48.1, 60.0, 0.0),                # 0.8 x 60 = 48
+    ("gpu", 47.9, 144.0, 25.0), ("gpu", 48.1, 144.0, 0.0),              # a faster screen: still 0.8 x 60
+    ("gpu", 47.9, 240.0, 25.0), ("gpu", 48.1, 240.0, 0.0),
+    ("gpu", 47.9, 360.0, 25.0), ("gpu", 48.1, 360.0, 0.0),
+    ("gpu", 39.9, 50.0, 25.0), ("gpu", 40.1, 50.0, 0.0),                # a slower screen keeps its own: 0.8 x 50
+    ("gpu", 180.0, 240.0, 0.0), ("gpu", 100.0, 144.0, 0.0),             # well past 60, on screens faster still
     ("gpu", 120.0, 144.0, 0.0),                                         # DECISIONS: not "low" for the whole capture
     ("cpu_main", 47.9, None, 25.0), ("cpu_main", 48.1, None, 0.0),      # no refresh: 0.8 x 60 = 48
+    ("cpu_main", 47.9, 0.0, 25.0), ("cpu_main", 48.1, 0.0, 0.0),        # a refresh of 0 is none
     ("cpu_all", 30.0, 60.0, 25.0), ("mixed", 30.0, 60.0, 25.0),
     ("waiting", 30.0, 144.0, 25.0), ("waiting", 120.0, 144.0, 0.0),     # A6: neither side at its limit
     ("unknown", 30.0, 144.0, 25.0),                                     # the frame rate is measured all the same
@@ -788,15 +810,17 @@ def test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps(verdict, 
     assert dg.lag_time([], [], {"avg_fps": fps}, dict(b, steady_fps=None), True)["low_fps"] == 0.0   # no steady rate
 
 
-@pytest.mark.parametrize("ft_ms, lag", [(1000.0 / 120.1, "stutter"), (10.0, "low_fps")])
+# Changed on purpose (DECISIONS 2026-11-30): the points were 120.1 FPS steady (a 113 FPS average, under 0.8 x 144) and
+# 100 FPS steady, low then; on a screen of 60 Hz or more a steady rate is low under 48 FPS now (0.8 x 60).
+@pytest.mark.parametrize("ft_ms, lag", [(1000.0 / 50.0, "stutter"), (1000.0 / 40.0, "low_fps")])
 def test_freezes_never_make_a_steady_frame_rate_low(ft_ms, lag):
-    # Item 6 (A1): six 600 ms freezes pull a steady GPU-bound 120.1 FPS on the 144 Hz panel to a 113 FPS average,
-    # and that once counted all 55 s of 120 FPS as low frame rate; 100 FPS steady is low (under 0.8 x 144 = 115.2)
+    # Item 6 (A1): six 600 ms freezes pull a steady GPU-bound 50 FPS on the 144 Hz panel to a 47 FPS average, and
+    # judged on the average all 55 s of 50 FPS would count as low frame rate; 40 FPS steady is low (under 48)
     d = diagnose(gpu_bound_with_freezes(600.0, n=6, ft=ft_ms))
     assert d.stats["bound"] == "gpu" and d.stats["freezes"] == 6
     assert d.lag_type == lag, d.headline
     if lag == "stutter":
-        assert d.stats["avg_fps"] < 0.8 * synth.REFRESH_HZ                   # the average alone would say low FPS
+        assert d.stats["avg_fps"] < 48.0 < d.stats["steady_fps"], d.stats     # the average alone would say low FPS
         assert d.headline.startswith("6 stutters (") and "Low frame rate" not in d.headline
     else:
         assert d.headline.startswith("Low frame rate (") and "; also 6 freezes, worst 600 ms" in d.headline
@@ -805,12 +829,13 @@ def test_freezes_never_make_a_steady_frame_rate_low(ft_ms, lag):
 def test_a_steady_rate_other_programs_gpu_work_may_set_is_no_cap_and_counts_as_low_fps():
     # Item 9 (A7): the ML job keeps the game's GPU 80 % busy while the game runs a regular 58 FPS on the 144 Hz panel
     # with its own GPU work short, which is what a frame-rate cap looks like. It was "capped", the game's own target,
-    # so lag time counted nothing ("No lag stood out") and the report said "limited by FPS cap"
+    # so lag time counted nothing ("No lag stood out") and the report said "limited by FPS cap". Held at 40 FPS here
+    # since 2026-11-30, when a steady rate became low only under 48 FPS on a screen of 60 Hz or more (DECISIONS).
     from lagdoctor.report import console
-    s = synth.laglab("smooth", fps_cap=58.0, gpu_other_pct=80.0)
+    s = synth.laglab("smooth", fps_cap=40.0, gpu_other_pct=80.0)
     d = diagnose(s.cap)
     assert d.stats["bound"] == "unknown" and d.lag_type == "low_fps"
-    assert d.headline.startswith("Low frame rate (58 FPS average on a 144 Hz screen)"), d.headline
+    assert d.headline.startswith("Low frame rate (40 FPS average on a 144 Hz screen)"), d.headline
     assert next(f for f in d.findings if f.cause == "gpu_contention").confidence == "high"
     text = console.render(d, s.cap)
     assert "limited by -" in text and "limited by FPS cap" not in text and "frame-rate cap" not in d.headline
@@ -821,7 +846,7 @@ def test_a_steady_rate_other_programs_gpu_work_may_set_is_no_cap_and_counts_as_l
     from lagdoctor.report import labels
     shown = {t: r for r, topics in labels.group_unchecked(d.unchecked) for t in topics}
     assert shown[labels.topic_text("frame_cap")].endswith("may hold the frame rate"), shown
-    quiet = diagnose(synth.laglab("smooth", fps_cap=58.0).cap)        # control: the job on the other GPU
+    quiet = diagnose(synth.laglab("smooth", fps_cap=40.0).cap)        # control: the job on the other GPU
     assert quiet.stats["bound"] == "capped" and quiet.lag_type == "none"
 
 
@@ -874,8 +899,9 @@ def test_dropped_frame_judder_counts_as_pacing_whichever_rule_claims_it():
 
 # --------------------------------------------------------------------- severe hitches (A1) ---
 
-def gpu_bound_with_freezes(freeze_ms: float, n: int = 8, dur: float = 60.0, ft: float = 19.6):
-    """A GPU-bound game at ~51 FPS on the 144 Hz panel, with n frames of freeze_ms spread over the capture."""
+def gpu_bound_with_freezes(freeze_ms: float, n: int = 8, dur: float = 60.0, ft: float = 25.0):
+    """A GPU-bound game at ~40 FPS on the 144 Hz panel, with n frames of freeze_ms spread over the capture (~51 FPS
+    until 2026-11-30, when a steady rate became low only under 48 FPS on a screen of 60 Hz or more)."""
     import random
     rng = random.Random(7)
     fms, gms, t = [], [], 1.0

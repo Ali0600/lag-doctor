@@ -1,0 +1,52 @@
+[
+ {
+  "name": "low FPS: the target follows a fast screen's refresh again",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    target = min(hz, LOW_FPS_BASE_HZ) if hz",
+  "new": "    target = hz if hz",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps",
+   "tests/test_analysis_rules_diagnose.py::test_freezes_never_make_a_steady_frame_rate_low",
+   "tests/test_analysis_rules_diagnose.py::test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_claimed_drops",
+   "tests/test_analysis_rules_diagnose.py::test_laglabs_pace_mode_is_uneven_and_low_and_the_headline_names_the_uneven_pacing"
+  ]
+ },
+ {
+  "name": "low FPS: a screen slower than 60 Hz judged against 60",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    target = min(hz, LOW_FPS_BASE_HZ) if hz",
+  "new": "    target = LOW_FPS_BASE_HZ if hz",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps"
+  ]
+ },
+ {
+  "name": "low FPS: a refresh of 0 read as a screen",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "if hz is not None and hz > 0 else LOW_FPS_BASE_HZ",
+  "new": "if hz is not None else LOW_FPS_BASE_HZ",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps"
+  ]
+ },
+ {
+  "name": "low FPS: the base at 61 Hz",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "LOW_FPS_BASE_HZ = 60.0 ",
+  "new": "LOW_FPS_BASE_HZ = 61.0 ",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps",
+   "tests/test_analysis_rules_diagnose.py::test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_claimed_drops"
+  ]
+ },
+ {
+  "name": "low FPS: the base at 59 Hz",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "LOW_FPS_BASE_HZ = 60.0 ",
+  "new": "LOW_FPS_BASE_HZ = 59.0 ",
+  "tests": [
+   "tests/test_analysis_rules_diagnose.py::test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps",
+   "tests/test_analysis_rules_diagnose.py::test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_claimed_drops"
+  ]
+ }
+]
