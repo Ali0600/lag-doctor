@@ -1609,3 +1609,24 @@ once, but Game Bar's service kept the GPU's video encoder busy (10-27 %) until t
 encoder (GPU engine counters, per process, named through the service list), and the setting only adds to that.
 **Takeaway**: to know whether something is running, read its effect (a counter, a process, traffic); use the setting
 for advice and as a fallback where the effect cannot be read.
+
+### At a limit, the share of time limited saturates: compare how deep, not how often
+Once a part sits at its limit nearly all the time, "how much of the time was it limited" reads close to 100 % on a
+good run and a bad one alike. What still moves is how far the limit pulled it down.
+**Why it came up**: PR #89. Two recordings of the same game at the same settings ran 59 and 48 FPS. Heat held the
+laptop's GPU down 95 % and 97 % of the time, almost no difference. Its clock was 990 MHz in one and 780 MHz in the
+other, from the first second: a cooling pad had been under the laptop for the faster run only. Results now names the
+clock beside the heat share.
+**Takeaway**: when a limiter is on most of the time, compare its depth (the clock, the queue length, the throttled
+rate), not its duty cycle.
+
+### A VPN may let DNS reach only its own servers
+To stop DNS queries leaking outside the tunnel, a VPN client can drop or refuse DNS to any server but its own. On
+Windows a refused TCP connection then fails with WinError 10013, and a UDP query just times out. The VPN's own servers
+are the ones Windows lists for the tunnel's interface (GetAdaptersAddresses' DNS server list).
+**Why it came up**: PR #90. With a VPN connected, the network tracker's self-test got no answer from 1.1.1.1, and
+none from the router either, so the address layout stayed unverified and an offline game could not be proven offline.
+The two DNS servers on the tunnel answered both queries, so the self-test now falls back to the servers listed for
+the interface on the route toward 1.1.1.1.
+**Takeaway**: a check that needs a DNS reply should fall back to the resolvers Windows lists for the outgoing
+interface, never assume a public resolver is reachable.
