@@ -48,5 +48,14 @@
    "tests/test_analysis_rules_diagnose.py::test_steady_time_under_80_percent_of_the_refresh_counts_as_low_fps",
    "tests/test_analysis_rules_diagnose.py::test_a_steady_low_frame_rate_is_led_by_the_part_that_holds_it_not_by_a_few_claimed_drops"
   ]
+ },
+ {
+  "name": "a single cause's headline share calls a part the capture",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "        text = _lag_part(kinds[0], stats, evs, lag, env.duration, env.bound, env.part, cpu_open=cpu_open)",
+  "new": "        text = _lag_part(kinds[0], stats, evs, lag, env.duration, env.bound, \"the capture\", cpu_open=cpu_open)",
+  "tests": [
+   "tests/test_crop.py::test_the_words_name_the_measured_part_once_the_capture_is_cut"
+  ]
  }
 ]
