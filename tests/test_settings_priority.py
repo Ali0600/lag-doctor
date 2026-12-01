@@ -7,13 +7,18 @@ import os
 
 import pytest
 
-from lagdoctor.fixes import catalog
+from lagdoctor.fixes import catalog, priority
 from lagdoctor.fixes.base import GONE
 from lagdoctor.fixes.journal import Journal
 from lagdoctor.fixes.priority import BackgroundPriorityFix, Refused
 from lagdoctor.winapi import process
 
 GAME, GAME_CHILD, HOG, SERVICE, PROTECTED, OTHER_USER = 1000, 1004, 2000, 3000, 3004, 3008
+# lag-doctor's own process in the made-up table: a made-up number too (priority._own_pid), never this test process's
+# real one, which a runner can hand out among the table's numbers (a CI run gave pytest 2000, HOG's, and 20 tests here
+# failed as "lag-doctor itself", 2026-11-30). Not a multiple of 4, as Windows' process ids are in practice, so no real
+# process holds it either.
+ME = 4_000_001
 CT = 134_000_000_000_000_000
 NAMES = {GAME: "Game.exe", GAME_CHILD: "GameCrashHandler.exe", HOG: "OneDrive.exe", SERVICE: "SearchIndexer.exe",
          PROTECTED: "MsMpEng.exe", OTHER_USER: "explorer.exe"}
@@ -74,6 +79,11 @@ class FakeProc:
         self.classes[pid] = cls
 
 
+@pytest.fixture(autouse=True)
+def made_up_self(monkeypatch):
+    monkeypatch.setattr(priority, "_own_pid", lambda: ME)
+
+
 @pytest.fixture
 def fake():
     return FakeProc()
@@ -116,11 +126,23 @@ def test_the_game_and_its_children_are_refused_before_anything_is_opened(fix, fa
 
 
 def test_lag_doctor_itself_is_refused(fix, fake):
-    me = os.getpid()
-    fake.classes[me], fake.ctimes[me] = process.NORMAL, CT
+    fake.classes[ME], fake.ctimes[ME] = process.NORMAL, CT
     with pytest.raises(Refused, match="lag-doctor itself"):
-        fix.plan(params(me))
+        fix.plan(params(ME))
     assert fake.opened == []
+
+
+def test_a_made_up_process_holding_this_test_processs_real_number_is_a_program_like_any_other(fix, fake):
+    # The table's lag-doctor is ME; the real number of the process running this test means nothing to the fix, so a
+    # made-up program that holds it is lowered like any other (it was "lag-doctor itself" while the fix asked
+    # os.getpid()). The table holds that program alone, and the game's number is one no real process holds, so
+    # whatever number this run got, it meets none of the made-up ones.
+    real = os.getpid()
+    fake.classes, fake.ctimes, fake.names = {real: process.NORMAL}, {real: CT}, {real: "Helper.exe"}
+    fake.services, fake.protected, fake.other_users = {}, set(), set()
+    plan = fix.plan(params(real, name="Helper.exe", exclude=[ME + 4]))
+    assert (plan.before, plan.after) == ("normal", "below_normal")
+    assert fake.opened and set(fake.opened) == {real}
 
 
 def test_a_service_is_refused_without_being_opened(fix, fake):
