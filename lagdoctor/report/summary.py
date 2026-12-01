@@ -43,9 +43,10 @@ NOTE_KEY = "note"                     # the player's note (model.clean_note), ad
 # note for Compare: optional too, each None in a summary from before them.
 HEADROOM_NUMBERS = ("steady_fps", "bound_gpu_ms", "bound_frame_ms", "busiest_thread_pct", "gpu_ceiling_fps",
                     "cpu_ceiling_low_fps", "cpu_ceiling_high_fps", "speedup_low", "speedup_high", "gpu_clock_mhz",
-                    "gpu_clock_max_mhz", "gpu_power_w", "gpu_power_limit_w")
+                    "gpu_clock_max_mhz", "gpu_power_w", "gpu_power_limit_w", "gpu_heat_pct")
 FAN_NUMBERS = ("fan_cpu_rpm", "fan_gpu_rpm")    # each fan's median speed (attribute.fan_stats), ASUS laptops only
-CHOICES = {"bound": tuple(labels.BOUND), "next_limit": ("cpu", "gpu", "display", "cpu_or_display")}
+CHOICES = {"bound": tuple(labels.BOUND), "next_limit": ("cpu", "gpu", "display", "cpu_or_display"),
+           "gpu_held_by": ("heat", "heat or its power brake")}     # attribute.held_by's two answers
 HEADROOM_KEY = "headroom"             # the sentence (rules.headroom_text), when a finding carried it
 # What the PC ran (docs/ROADMAP.md, "What changed since it ran well"): Windows with its update, the BIOS, each GPU's
 # driver and four Windows settings, from the capture's inventory; added after the headroom keys, so None in a summary

@@ -76,7 +76,7 @@ ROOM_STATS = {"bound": "gpu", "steady_fps": 58.5, "bound_gpu_ms": 16.1, "bound_f
               "busiest_thread_pct": 75.0, "gpu_ceiling_fps": 62.1, "cpu_ceiling_low_fps": 66.3,
               "cpu_ceiling_high_fps": 78.0, "next_limit": "cpu", "speedup_low": 1.07, "speedup_high": 1.33,
               "gpu_clock_mhz": 780.0, "gpu_clock_max_mhz": 2100.0, "gpu_power_w": 61.0, "gpu_power_limit_w": 102.8,
-              "headroom": HEADROOM}
+              "gpu_heat_pct": 97.0, "gpu_held_by": "heat", "headroom": HEADROOM}
 
 
 def test_a_summary_keeps_what_limited_the_frame_rate_and_how_close_the_next_limit_was(tmp_path):
@@ -576,7 +576,7 @@ def test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_
     home, _ = demo
     a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
     cpu = dict(ROOM_STATS, bound="cpu_main", steady_fps=40.0, bound_gpu_ms=10.5, bound_frame_ms=25.0,
-               busiest_thread_pct=95.0, gpu_clock_mhz=None, headroom=None)
+               busiest_thread_pct=95.0, gpu_clock_mhz=None, gpu_heat_pct=None, headroom=None)
     a = dataclasses.replace(a, summary=dict(a.summary, **ROOM_STATS))
     b = dataclasses.replace(b, summary=dict(b.summary, **cpu))
     v = views.compare_view(a, b)
@@ -587,6 +587,11 @@ def test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_
     assert (rows["Busiest game thread"]["a"], rows["Busiest game thread"]["b"]) == ("75% of a CPU", "95% of a CPU")
     assert rows["Busiest game thread"]["better"] is None
     assert (rows["NVIDIA GPU clock"]["a"], rows["NVIDIA GPU clock"]["b"]) == ("780 of 2,100 MHz", "-")
+    assert rows["NVIDIA GPU held down"] == {"name": "NVIDIA GPU held down", "a": "97% of the time, by heat", "b": "-",
+                                            "better": None}
+    braked = dataclasses.replace(b, summary=dict(b.summary, gpu_heat_pct=64.0, gpu_held_by="heat or its power brake"))
+    assert {r["name"]: r for r in views.compare_view(a, braked)["numbers"]}["NVIDIA GPU held down"]["b"] == (
+        "64% of the time, by heat or its power brake")
     assert (rows["Headroom"]["a"], rows["Headroom"]["b"]) == (HEADROOM, "-")
     assert v["note"] == labels.HEADROOM_NOTE                               # what the figures rest on, once
     # the demo's own recordings: LagLab capped at 120 FPS on the Intel GPU, so no limiting part and no NVIDIA clock
@@ -598,7 +603,8 @@ def test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_
     old = dataclasses.replace(a, summary={k: v for k, v in a.summary.items() if k not in ROOM_STATS})
     rows = {r["name"]: r for r in views.compare_view(old, b)["numbers"]}
     assert all(rows[name]["a"] == "-" for name in ("FPS outside lag moments", "Limited by", "GPU busy per frame",
-                                                    "Busiest game thread", "NVIDIA GPU clock", "Headroom"))
+                                                    "Busiest game thread", "NVIDIA GPU clock", "NVIDIA GPU held down",
+                                                    "Headroom"))
 
 
 def test_compare_shows_what_changed_in_the_game_between_the_two_recordings(demo):
@@ -1368,6 +1374,37 @@ def test_since_leaves_out_the_numbers_a_recording_lacks(demo):
     after = dataclasses.replace(newer, summary=dict(newer.summary, **files, avg_fps=None))
     text = views.since_view(before, after)["text"]
     assert text == f"Since the game's previous recording ({views.when_text(older.started)}). {views.SINCE_NOTHING}"
+
+
+def test_since_says_how_the_gpus_clock_moved_and_how_long_heat_held_it(demo):
+    # A laptop at its heat limit in both recordings: what cooling changed shows in the clock, which Results named
+    # nowhere (a real pair read 990 and 780 MHz with nothing else changed), beside the share of the time held down
+    home, _ = demo
+    newer, older = (e for e in entries_of(home) if e.game == "Demo Racer")
+    files = {k: older.summary[k] for k in summary.GAME_FILE_KEYS}
+    gpu_a = {"gpu_clock_mhz": 1245.0, "gpu_heat_pct": 95.0, "gpu_held_by": "heat"}
+    gpu_b = {"gpu_clock_mhz": 780.0, "gpu_heat_pct": 97.4, "gpu_held_by": "heat"}
+
+    def since(a, b):
+        before = dataclasses.replace(older, summary=dict(older.summary, **a))
+        after = dataclasses.replace(newer, summary=dict(newer.summary, **files, **b))
+        lo, hi = views.numbers(before), views.numbers(after)
+        fps = (f"1% low FPS {views.fmt(lo['low1_fps'])} → {views.fmt(hi['low1_fps'])}, "
+               f"average FPS {views.fmt(lo['avg_fps'])} → {views.fmt(hi['avg_fps'])}")
+        text = views.since_view(before, after)["text"]
+        head = f"Since the game's previous recording ({views.when_text(older.started)}): {fps}"
+        assert text.startswith(head) and text.endswith(views.SINCE_NOTHING), text
+        return text[len(head):-len(views.SINCE_NOTHING) - 1]
+
+    assert since(gpu_a, gpu_b) == ", NVIDIA GPU clock 1,245 → 780 MHz (held down by heat 95% → 97% of the time)."
+    brake = dict(gpu_b, gpu_held_by="heat or its power brake")      # either side's reasons named the brake
+    assert since(gpu_a, brake) == (", NVIDIA GPU clock 1,245 → 780 MHz (held down by heat or its power brake 95% → "
+                                   "97% of the time).")
+    assert since(dict(gpu_a, gpu_held_by=None), gpu_b).endswith("(held down by heat or its power brake 95% → 97% "
+                                                                 "of the time).")
+    assert since(gpu_a, dict(gpu_b, gpu_heat_pct=None)) == ", NVIDIA GPU clock 1,245 → 780 MHz."
+    assert since(dict(gpu_a, gpu_clock_mhz=None), gpu_b) == "."            # a side without the clock: no GPU line
+    assert since(gpu_a, dict(gpu_b, gpu_clock_mhz=None)) == "."
 
 
 def test_results_say_what_changed_since_the_games_last_recording(demo):
