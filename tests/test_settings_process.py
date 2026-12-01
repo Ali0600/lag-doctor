@@ -483,6 +483,16 @@ def test_background_priority_refuses_a_process_with_another_name_without_opening
     assert child.pid not in opens
 
 
+def test_background_priority_refuses_lag_doctor_itself_without_opening_it(monkeypatch):
+    # This process stands for lag-doctor, named as a report would name it: its pid, create time and image name from
+    # the system snapshot, with a stand-in game PID.
+    me = process._processes()[os.getpid()]
+    monkeypatch.setattr(process, "_open", _must_not_open)
+    with pytest.raises(Refused, match="lag-doctor itself"):
+        BackgroundPriorityFix().plan({"pid": me.pid, "create_time": me.create_time, "class": "below_normal",
+                                      "exclude": [os.getppid()], "name": me.name})
+
+
 def test_background_priority_refuses_defender(monkeypatch):
     pid = _defender_pid()
     monkeypatch.setattr(process, "_open", _must_not_open)

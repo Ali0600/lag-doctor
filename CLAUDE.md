@@ -683,10 +683,8 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   test makes up 513 processes, so one of them read as lag-doctor and was never read (forcing `os.getpid` to 1004
   failed it every time). Since then the folder wait asks `target._own_pid()`, the world's fixture makes it `ME`
   (4,000,001, a number no real process holds), and `World.start` refuses that number. A fake process table elsewhere
-  names lag-doctor by a made-up number through a seam too, never by mixing the real one in with made-up ones.
-  `tests/test_settings_priority.py` still mixes them: its made-up `HOG` is PID 2000 and `fixes/priority.py` compares
-  with `os.getpid()`, so when PR #89's runner gave pytest PID 2000, 20 of its tests failed as "process 2000 is
-  lag-doctor itself" (2026-11-30, green on rerun). Three live tests in `tests/test_netmon_live.py`
+  names lag-doctor by a made-up number through a seam too (`fixes/priority._own_pid`, which its tests make `ME` as
+  well), never by mixing the real one in with made-up ones. Three live tests in `tests/test_netmon_live.py`
   (`test_a_ttl_limited_probe_gets_a_reply_that_is_not_success`, `test_default_gateway_and_egress_match_get_netroute`,
   `test_if_row_octets_match_psutil`) fail on this PC while a VPN is connected, main's code too (2026-11-30), and so
   does the `netmon.json` mutation they guard (BAD-BASE): disconnect it before blaming a change.

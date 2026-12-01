@@ -93,6 +93,12 @@ def _same_name(a: str, b: str) -> bool:
     return a.casefold() == b.casefold()                   # Windows image names ignore case
 
 
+def _own_pid() -> int:
+    """lag-doctor's own process id. Its own seam, so a test's made-up process table names lag-doctor by a made-up
+    number too, and a real number that happens to be one of the table's made-up ones never makes that one lag-doctor."""
+    return os.getpid()
+
+
 @register
 class BackgroundPriorityFix(Fix):
     id = "background_priority"
@@ -125,7 +131,7 @@ class BackgroundPriorityFix(Fix):
         if game_name is not None and _same_name(name, game_name):
             raise Refused(f"{name} (process {pid}) has the game's own name, so it may be part of the game; "
                           f"lag-doctor never touches the game")
-        if pid == os.getpid():
+        if pid == _own_pid():
             raise Refused(f"process {pid} is lag-doctor itself")
         services = self.proc.service_pids()
         if pid in services:
