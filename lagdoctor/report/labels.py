@@ -484,6 +484,23 @@ def not_measured(sources: Any, measured: Any) -> list[tuple[str, str]]:
     return out
 
 
+def sources_without_hardware(sources: Any) -> frozenset[str]:
+    """The sources whose hardware this PC does not have, for every report to leave their charts out: "gpu" when the
+    recording found no NVIDIA GPU listed, "fans" when the fan reader found no ASUS device. Only those exact reasons
+    prove it: a failure, refused access, NVML missing on an NVIDIA PC or a game on another GPU keep their charts, which
+    say why they are empty. The reason itself is said once, in the Not measured list (not_measured)."""
+    from lagdoctor.capture.fanmon import NO_DEVICE
+    from lagdoctor.capture.session import NO_NVIDIA
+    by_name = sources if isinstance(sources, dict) else {}
+    out = set()
+    for name, state, why in (("gpu", "off", NO_NVIDIA),
+                             ("fans", "unavailable", NO_DEVICE)):
+        st = by_name.get(name)
+        if getattr(st, "state", None) == state and getattr(st, "detail", None) == why:
+            out.add(name)
+    return frozenset(out)
+
+
 def _why(value: Any) -> str:
     return reason_text(value) if isinstance(value, str) and value.strip() else "not measured"
 

@@ -786,13 +786,34 @@ def test_the_report_draws_the_fans_and_says_why_when_they_were_not_measured():
     tops = [float(x) for x in re.findall(r">(\d[\d.]*(?:e\+\d+)?)</text>", html._fan_chart(diagnose(damaged), damaged))]
     assert tops and max(tops) <= attribute.FAN_MAX_RPM * 1.1        # one corrupt reading never sets the scale
     assert float("2e+06") in [float(x) for x in re.findall(r">(\d[\d.]*(?:e\+\d+)?)</text>", ">2e+06</text>")]
+    # A PC with no ASUS device has no fans to chart: no Fans section, and the reason said once, in Not measured.
     cap = heated(None)
     cap.frames = synth.frames_table([1000.0 / 60] * 1700)
     cap.sources["fans"] = SourceStatus("unavailable", fanmon.NO_DEVICE, fanmon.TOOL)
     page = html.render(diagnose(cap), cap)
-    fans = page[page.index("<h2>Fans</h2>"):page.index("<h2>Video memory</h2>")]
-    assert "<svg" not in fans and f"Not measured: {fanmon.NO_DEVICE}" in fans
+    assert "<h2>Fans</h2>" not in page and "Fan speeds (RPM)" not in page and "could not be drawn" not in page
+    assert page.count(fanmon.NO_DEVICE) == 1
+    shown = page[page.index("<h2>Not measured</h2>"):]
+    assert f"<li><strong>fan speeds (ASUS)</strong>: {fanmon.NO_DEVICE}</li>" in shown
     assert ("fan speeds (ASUS)", fanmon.NO_DEVICE) in labels.not_measured(cap.sources, {})
+
+
+FANS_FAILED = [SourceStatus("unavailable", fanmon.open_reason(OSError(None, "", None, 5)), fanmon.TOOL),  # refused
+               SourceStatus("failed", "the fan reader stopped: the firmware call timed out", fanmon.TOOL),
+               SourceStatus("failed", fanmon.NO_DEVICE, fanmon.TOOL),           # the words, in another state
+               SourceStatus("unavailable", "it recorded nothing in the measured part", fanmon.TOOL)]
+
+
+@pytest.mark.parametrize("status", FANS_FAILED, ids=["refused", "read-error", "failed", "empty-part"])
+def test_fans_that_failed_another_way_keep_their_section_and_say_why(status):
+    # Only the missing device proves there are no fans to read: any other way the reader failed keeps the section
+    cap = heated(None)
+    cap.frames = synth.frames_table([1000.0 / 60] * 1700)
+    cap.sources["fans"] = status
+    page = html.render(diagnose(cap), cap)
+    fans = page[page.index("<h2>Fans</h2>"):page.index("<h2>Video memory</h2>")]
+    assert "<svg" not in fans and f"Not measured: {status.detail}" in fans
+    assert labels.sources_without_hardware(cap.sources) == frozenset()
 
 
 def test_results_chart_the_fans_and_say_why_they_are_missing():
@@ -802,9 +823,17 @@ def test_results_chart_the_fans_and_say_why_they_are_missing():
     chart = views._chart(cap, spec)
     assert [s["label"] for s in chart["series"]] == ["CPU fan (RPM)", "GPU fan (RPM)"]
     assert chart["t"] == [1.0, 2.0, 3.0, 4.0, 5.0] and chart["series"][0]["values"] == [3500.0] * 5
+    assert next(c for c in views.results_charts(cap) if c["id"] == "fans") == chart
+    # No ASUS device: no card at all, its reason left to the Not measured list
     cap = heated(None)
     cap.sources["fans"] = SourceStatus("unavailable", fanmon.NO_DEVICE, fanmon.TOOL)
     assert views._chart(cap, spec)["missing"] == f"Not measured: {fanmon.NO_DEVICE}"
+    assert [c["id"] for c in views.results_charts(cap)] == ["cpu_gpu", "nv_clock", "nv_temp", "nv_slow", "ping"]
+    # A reader that failed another way keeps its card, saying why
+    for status in FANS_FAILED:
+        cap.sources["fans"] = status
+        card = next(c for c in views.results_charts(cap) if c["id"] == "fans")
+        assert card["missing"] == f"Not measured: {status.detail}", status
 
 
 def test_compare_puts_each_recordings_fans_side_by_side(demo):  # noqa: F811 - the fixture

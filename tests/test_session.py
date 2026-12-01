@@ -97,9 +97,10 @@ class PressAt:
         return L()
 
 
-def run_session(collectors, duration=0.2, alive=lambda: True, hotkey_factory=NoHotkey, opts=None, stop=None):
+def run_session(collectors, duration=0.2, alive=lambda: True, hotkey_factory=NoHotkey, opts=None, stop=None,
+                inventory=INVENTORY):
     opts = opts or SessionOptions(duration_s=duration, hotkey="ctrl+alt+l")
-    s = Session(TARGET, opts, collectors=collectors, inventory=INVENTORY, alive=alive,
+    s = Session(TARGET, opts, collectors=collectors, inventory=inventory, alive=alive,
                 hotkey_factory=hotkey_factory, printer=lambda line: None)
     safety = threading.Timer(5.0, (stop or threading.Event()).set) if stop else None
     if safety:
@@ -475,6 +476,40 @@ def test_default_collectors_follow_the_options_and_the_games_adapter():
     assert names_of(dict(game, adapter_luid=None), {"adapters": []}) == ["system", "frames", "fans", "network",
                                                                        "net_flows"]
     assert names_of(dict(game, adapter_luid=NVIDIA), HYBRID, network=False, frames=False) == ["system", "gpu", "fans"]
+
+
+INTEL_ONLY = {"adapters": [{"luid": INTEL, "vendor": "intel", "vendor_id": 0x8086, "integrated": True},
+                           {"luid": "0x00000000_0x00020a11", "vendor": "amd", "vendor_id": 0x1002}]}
+
+
+@pytest.mark.parametrize("inventory", [INTEL_ONLY, {"adapters": []}], ids=["intel-and-amd", "none-listed"])
+def test_a_pc_whose_adapters_list_no_nvidia_gpu_says_so_where_the_gpu_source_would_be(inventory):
+    import os
+    assert names_of({"pid": os.getpid(), "create_time": 1, "name": "python.exe", "adapter_luid": INTEL}, inventory,
+                    network=False, frames=False) == ["system", "fans"]            # no gpu collector, as below
+    _, cap = run_session(full_set()[:2], inventory=inventory)
+    assert (cap.sources["gpu"].state, cap.sources["gpu"].detail) == ("off", sess.NO_NVIDIA)
+    assert sess.NO_NVIDIA == "Windows lists no NVIDIA GPU on this PC"
+
+
+@pytest.mark.parametrize("inventory", [
+    {"adapters": None, "errors": {"adapters": "IDXGIFactory1::EnumAdapters1(0) failed"}},   # the read failed
+    {"os": {"name": "Windows 11 Home"}},                                                    # never read
+    HYBRID,                                       # an NVIDIA GPU the game does not render on: it is there
+    {"adapters": [{"luid": INTEL, "vendor": "intel"}, {"luid": NVIDIA, "vendor": "other", "vendor_id": 0x10DE}]},
+    {"adapters": [{"luid": INTEL, "vendor": "intel"}, {"luid": NVIDIA}]},           # a vendor not read
+    {"adapters": [{"luid": INTEL, "vendor": "intel"}, "damaged"]},
+], ids=["read-failed", "not-read", "hybrid", "nvidia-by-id", "vendor-unknown", "damaged-entry"])
+def test_no_proof_of_a_pc_without_an_nvidia_gpu_leaves_the_gpu_source_unsaid(inventory):
+    _, cap = run_session(full_set()[:2], inventory=inventory)
+    assert "gpu" not in cap.sources                  # the reports keep saying "not recorded", never "no NVIDIA GPU"
+
+
+def test_a_gpu_collector_that_ran_keeps_its_own_state_on_a_pc_listing_no_nvidia_gpu():
+    cols = full_set()[:3]
+    cols[2].result_raises = True
+    _, cap = run_session(cols, inventory=INTEL_ONLY)
+    assert cap.sources["gpu"].state == "failed" and "boom" in cap.sources["gpu"].detail
 
 
 class RelayStub:

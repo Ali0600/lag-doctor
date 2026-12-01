@@ -177,6 +177,54 @@ def test_missing_sources_are_named_in_words_in_both_reports():
         assert not re.search(r"\b(net_flows|future_probe)\b", out)
 
 
+def test_a_pc_listing_no_nvidia_gpu_is_said_once_in_both_reports():
+    # A capture whose start found no NVIDIA GPU listed says so where an older one said "not recorded in this capture"
+    # (kept above): once, in Not measured; a cause that needed the NVIDIA GPU points there, never repeating it
+    from lagdoctor.capture.session import NO_NVIDIA
+    cap = make_capture(adapter_name="Radeon RX")
+    cap.inventory["adapters"][0]["vendor"] = "amd"
+    cap.sources["gpu"] = SourceStatus("off", NO_NVIDIA)
+    d = diagnose(cap)
+    assert d.measured["gpu"] == NO_NVIDIA and d.unchecked["gpu_throttle"] == labels.needs_source("gpu")
+    text = " ".join(console.render(d, cap, width=300).split())
+    page = " ".join(_visible(html_report.render(d, cap)).split())
+    for out in (text, page):
+        assert out.count(NO_NVIDIA) == 1 and f"NVIDIA telemetry (NVML): {NO_NVIDIA}" in out
+        assert "NVIDIA telemetry (NVML): not recorded in this capture" not in out
+    assert labels.sources_without_hardware(cap.sources) == frozenset({"gpu"})
+
+
+def _absence_cases():
+    from lagdoctor.capture.fanmon import NO_DEVICE, TOOL
+    from lagdoctor.capture.session import NO_NVIDIA
+    return [
+        ({"gpu": SourceStatus("off", NO_NVIDIA)}, {"gpu"}),
+        ({"fans": SourceStatus("unavailable", NO_DEVICE, TOOL)}, {"fans"}),
+        ({"gpu": SourceStatus("off", NO_NVIDIA), "fans": SourceStatus("unavailable", NO_DEVICE, TOOL)},
+         {"gpu", "fans"}),
+        # no proof: a game on another GPU, NVML missing on an NVIDIA PC, a choice, a failure, refused access
+        ({"gpu": SourceStatus("off", "the game renders on Intel(R) UHD Graphics (intel), not an NVIDIA GPU; NVML was "
+                                     "not started, so a sleeping NVIDIA GPU stays asleep")}, set()),
+        ({"gpu": SourceStatus("unavailable", "NVML did not load and nvidia-smi was not found")}, set()),
+        ({"gpu": SourceStatus("off", "turned off for this recording (--no-network)")}, set()),
+        ({"gpu": SourceStatus("failed", NO_NVIDIA)}, set()),                 # the words, in another state
+        ({"gpu": SourceStatus("ok")}, set()),
+        ({"fans": SourceStatus("unavailable", "Windows refused lag-doctor access to the ASUS System Control "
+                                              "Interface", TOOL)}, set()),
+        ({"fans": SourceStatus("failed", NO_DEVICE, TOOL)}, set()),
+        ({"fans": SourceStatus("off", NO_DEVICE, TOOL)}, set()),
+        ({"gpu": "damaged", "fans": {"state": "unavailable", "detail": NO_DEVICE}}, set()),     # not SourceStatus
+        ({}, set()),
+        ("damaged", set()),
+        (None, set()),
+    ]
+
+
+def test_only_the_missing_hardwares_own_reason_hides_its_charts():
+    for sources, absent in _absence_cases():
+        assert labels.sources_without_hardware(sources) == frozenset(absent), sources
+
+
 def test_lost_pings_are_drawn_as_marks():
     page = html_report.render(make_diagnosis(), make_capture())
     net = page[page.index("<h2>Network</h2>"):page.index("<h2>Worst moments</h2>")]

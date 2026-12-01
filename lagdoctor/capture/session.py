@@ -74,6 +74,10 @@ WINDOW_TAIL_S = 3.0
 WINDOW_ENDED = "the measured window ended"            # the stop reasons of the start key's own ends
 NO_START = "the start key was not pressed in time"
 MIN_PART_S = 11.0               # analysis.crop.MIN_SPAN_S, the shortest part (a test holds them equal)
+# The gpu source's reason on a PC whose adapters, read at the start, list no NVIDIA GPU (_lists_no_nvidia). The reports
+# leave out the NVIDIA charts for it alone (report/labels.sources_without_hardware). "Lists", not "has": a laptop's
+# NVIDIA GPU switched off in an Eco mode is not listed either (app/views.NOT_IN_PC).
+NO_NVIDIA = "Windows lists no NVIDIA GPU on this PC"
 
 
 @dataclass
@@ -698,6 +702,9 @@ class Session:
         if not self.opts.network:            # switched off on purpose: say so, not "not recorded" as if it failed
             for name in ("network", "net_flows"):
                 sources.setdefault(name, SourceStatus("off", "turned off for this recording (--no-network)"))
+        if "gpu" not in sources and _lists_no_nvidia(self.inventory):
+            # no gpu collector ran (default_collectors): say why, so the reports leave the NVIDIA charts out
+            sources["gpu"] = SourceStatus("off", NO_NVIDIA)
 
         target = dict(self.target)
         inventory = dict(self.inventory or {})
@@ -873,6 +880,16 @@ def _game_adapter(target: dict[str, Any], inventory: dict[str, Any]) -> dict[str
 
 def _has_nvidia(inventory: dict[str, Any]) -> bool:
     return any(a.get("vendor") == "nvidia" for a in inventory.get("adapters") or [])
+
+
+def _lists_no_nvidia(inventory: Any) -> bool:
+    """Whether the adapters read at the start prove there is no NVIDIA GPU to watch: a list (None is a read that
+    failed, which proves nothing), each adapter in it of a known vendor and none NVIDIA's, by name or by id."""
+    adapters = inventory.get("adapters") if isinstance(inventory, dict) else None
+    if not isinstance(adapters, list):
+        return False
+    from lagdoctor.capture.gpumon import adapter_vendor
+    return all(adapter_vendor(a) not in (None, "nvidia") for a in adapters)
 
 
 def _collect_inventory(target: dict[str, Any]) -> dict[str, Any]:

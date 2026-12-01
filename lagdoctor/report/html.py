@@ -683,6 +683,14 @@ def _fan_chart(d: Diagnosis, cap: Capture) -> str:
                          outside=labels.outside_marks(cap.marks, part))
 
 
+def _fans(d: Diagnosis, cap: Capture) -> str:
+    """The Fans heading and chart; nothing on a PC with no fans lag-doctor can read (labels.sources_without_hardware),
+    whose reason the Not measured list gives once."""
+    if "fans" in labels.sources_without_hardware(cap.sources):
+        return ""
+    return f"<h2>Fans</h2>{_section(lambda: _fan_chart(d, cap))}"
+
+
 def _head(d: Diagnosis, cap: Capture, game: str) -> str:
     try:
         when = datetime.fromisoformat(cap.started_at).strftime("%d %b %Y %H:%M")
@@ -730,7 +738,7 @@ def render(d: Diagnosis, cap: Capture, capture_path: Path | None = None) -> str:
         f"<h2>Frame times</h2>{_section(lambda: _frame_chart(d, cap))}"
         f"<h2>What is causing it</h2>{_section(lambda: _findings(d))}"
         f"<h2>CPU and GPU</h2>{_section(lambda: _cpu_gpu_chart(d, cap))}"
-        f"<h2>Fans</h2>{_section(lambda: _fan_chart(d, cap))}"
+        f"{_section(lambda: _fans(d, cap))}"
         f"<h2>Video memory</h2>{_section(lambda: _memory_chart(cap, part))}"
         f"<h2>Network</h2>{_section(lambda: _network_chart(cap, mark_times(d, cap), part, outside))}"
         f"<h2>Worst moments</h2>{_section(lambda: _events(d))}"
