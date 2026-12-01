@@ -268,10 +268,14 @@ class Session:
                  hotkey_factory: Callable[..., Any] | None = None,
                  printer: Callable[[str], None] | None = None,
                  processes: Callable[[], dict[int, Any]] | None = None,
-                 observers: Observers | None = None) -> None:
+                 observers: Observers | None = None,
+                 power_reader: Callable[[], tuple[dict, dict[str, str]] | None] | None = None) -> None:
         self.target = dict(target)
         self.opts = opts
         self.inventory = dict(inventory) if inventory is not None else None
+        self.power_reader = power_reader            # None: _read_power_end, looked up when the recording stops
+        self._power_end: dict[str, Any] | None = None
+        self._power_end_errors: dict[str, str] = {}
         self.collectors = collectors
         self.alive = alive
         self.hotkey_factory = hotkey_factory
@@ -337,6 +341,7 @@ class Session:
                     self._start_open = False          # a start press from here on changes nothing
                 self._print(STOPPING_MESSAGE + "\n")
                 self.observers.event("stopping", reason=self.stop_reason)
+                self._read_power_at_stop()            # before anything stops: what held while the game ran
                 if hotkey is not None:
                     self._stop_hotkey(hotkey)
                 if start is not None:
@@ -345,6 +350,29 @@ class Session:
                 self._stop_all()
             end = clock.now()
             return self._assemble(started_at, end - self.origin)
+
+    def _read_power_at_stop(self) -> None:
+        """Read the power settings again as the recording stops (inventory key power_end): the start's read may hold
+        only for its first minute. Its errors join the inventory's as "power_end.<section>"; it never raises into the
+        stop, and a reader that answers None leaves the capture without power_end."""
+        reader = self.power_reader if self.power_reader is not None else _read_power_end
+        try:
+            got = reader()
+        except Exception as exc:  # noqa: BLE001 - the stop goes on whatever the read does
+            self.notes.append(f"The power settings could not be read again as the recording stopped "
+                              f"({type(exc).__name__}: {exc}).")
+            return
+        if got is None:
+            return
+        power, errors = got
+        if not isinstance(power, dict):
+            self.notes.append("The power settings could not be read again as the recording stopped.")
+            return
+        self._power_end = dict(power)
+        for section, why in sorted((errors or {}).items()):
+            name = "power_end" + section[len("power"):] if section.startswith("power") else f"power_end.{section}"
+            self._power_end_errors[name] = why
+            self.notes.append(f"System details: {name} could not be read ({why}).")
 
     def _start_collectors(self) -> None:
         for c in self.collectors:
@@ -731,6 +759,11 @@ class Session:
         fanr = results.get("fans", {})
         if fanr.get("device"):
             inventory["fans"] = fanr["device"]
+        if self._power_end is not None:
+            inventory["power_end"] = dict(self._power_end)
+            if self._power_end_errors:
+                errors = inventory.get("errors")
+                inventory["errors"] = {**(errors if isinstance(errors, dict) else {}), **self._power_end_errors}
         netr = results.get("network", {})
         if netr.get("interface"):
             inventory["network"] = netr["interface"]
@@ -890,6 +923,13 @@ def _lists_no_nvidia(inventory: Any) -> bool:
         return False
     from lagdoctor.capture.gpumon import adapter_vendor
     return all(adapter_vendor(a) not in (None, "nvidia") for a in adapters)
+
+
+def _read_power_end() -> tuple[dict, dict[str, str]] | None:
+    """The power settings as a recording stops (inventory.read_power). tests/conftest.py stands in for it, so a test's
+    made-up inventory never meets this PC's real power settings at the stop."""
+    from lagdoctor.capture import inventory
+    return inventory.read_power()
 
 
 def _collect_inventory(target: dict[str, Any]) -> dict[str, Any]:

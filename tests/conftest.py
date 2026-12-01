@@ -325,6 +325,16 @@ def fixes_guard(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_power_at_stop(monkeypatch):
+    """No session a test runs reads this PC's power settings as it stops (capture/session._read_power_end, the
+    inventory's power_end): its start would be a made-up inventory, and the analysis would compare that with this PC's
+    real plan and power mode, which differ between this laptop and GitHub's runner. Read-only, so a reach is not a
+    failure: the stand-in answers None (no power_end). A test passes Session(power_reader=) or patches it itself."""
+    from lagdoctor.capture import session
+    monkeypatch.setattr(session, "_read_power_end", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_service_list(request, monkeypatch):
     """No test reads this PC's real list of running services (winapi/service.running_by_pid, which the system sampler's
     ServiceNames asks when a process used a video encoder) unless it is marked real_service_list: the sampler tests

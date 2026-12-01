@@ -2127,6 +2127,134 @@ def test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_t
         assert is_finding(res) and fixes(res) == [WINDOWS_MODE_FIX], odd
 
 
+# ------------------------------------------------------------- power, read again at the stop ---
+
+FAST = dict(BALANCED_PLAN, slider="best_performance", effective_mode="game_mode")
+SILENT_MODE = dict(BALANCED_PLAN, slider="best_efficiency", effective_mode="better_battery")
+BOTH_READS = ", read when the recording started and again when it stopped"
+
+
+def power_run(start, end, **inv):
+    return run("power_plan", make(inventory={"power": start, "power_end": end, **inv}))
+
+
+def test_a_power_mode_gone_by_the_stop_is_power_saving_for_part_of_the_time_only():
+    # The owner's G-Helper recordings: Best power efficiency as each started, the fans at full speed within two
+    # minutes. Read again at the stop, the mode had moved, and when is unknown: the lowest support, never "holding"
+    res = power_run(dict(SILENT_MODE), dict(FAST), oem=GHELPER)
+    assert is_finding(res, "low") and res.title == "Power saving was on only part of the time"
+    assert [e.text for e in res.evidence] == [
+        "At the start, Windows' effective power mode is better battery; the power mode is set to Best power "
+        "efficiency, but no longer when the recording stopped."]
+    assert res.summary == ("Power saving was on when the recording started but not when it stopped, so it held the CPU "
+                           "and GPU back for part of the time. lag-doctor reads the power settings only at those two "
+                           "moments, so when it changed is not known.")
+    assert [f.title for f in res.fixes] == [GHELPER_FIX[0], WINDOWS_MODE_FIX[0]]
+    # nor does a CPU held below full speed lift it: the setting held for an unknown share of that time
+    cpu = make(inventory={"power": dict(SILENT_MODE), "power_end": dict(FAST)},
+               system=synth.system_table(30, cpu_perf_limit_pct=70.0))
+    assert is_finding(run("power_plan", cpu), "low")
+
+
+def test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes():
+    res = power_run(dict(FAST), dict(FAST, on_battery=True, battery_pct=60))
+    assert is_finding(res, "low") and res.title == "Power saving was on only part of the time"
+    assert [e.text for e in res.evidence] == [
+        "When the recording stopped, the laptop ran on battery (60%), though not at its start."]
+    assert res.summary.startswith("Power saving was off when the recording started but on when it stopped, so it")
+    assert [f.title for f in res.fixes] == ["Plug in the charger while gaming"]
+    # one gone and another come: both said, the start's fixes first
+    res = power_run(dict(SILENT_MODE), dict(FAST, on_battery=True, battery_pct=60))
+    assert is_finding(res, "low") and res.summary.startswith("Power saving differed between the recording's start")
+    assert [e.text for e in res.evidence] == [
+        "At the start, Windows' effective power mode is better battery; the power mode is set to Best power "
+        "efficiency, but no longer when the recording stopped; when the recording stopped, the laptop ran on battery "
+        "(60%), though not at its start."]
+    assert [f.title for f in res.fixes] == [WINDOWS_MODE_FIX[0], "Plug in the charger while gaming"]
+    # one kind at both reads, in other words (Windows' battery saver mode at the stop): held, not gone and come
+    res = power_run(dict(SILENT_MODE), dict(FAST, saver=True, effective_mode="battery_saver"))
+    assert is_finding(res, "medium") and res.title == "Power saving is holding the PC back"
+    assert "When the recording stopped, battery saver is on, though not at its start." in [e.text for e in res.evidence]
+
+
+def test_power_saving_both_reads_show_holds_as_before_and_says_both_reads_found_it():
+    res = power_run(dict(SILENT_MODE), dict(SILENT_MODE, effective_mode="game_mode"), oem=GHELPER)
+    assert is_finding(res, "medium") and res.title == "Power saving is holding the PC back"
+    assert res.evidence[0].text == ("Windows' effective power mode is better battery; the power mode is set to Best "
+                                    "power efficiency" + BOTH_READS + ".")
+    assert [f.title for f in res.fixes] == [GHELPER_FIX[0], WINDOWS_MODE_FIX[0]]
+    # held, with one more problem gone by the stop: that one is only a note, with no fix and no word in the summary
+    res = power_run(dict(SILENT_MODE, on_battery=True, battery_pct=80), dict(SILENT_MODE))
+    assert is_finding(res, "medium") and "battery (" not in res.summary
+    assert ("At the start, the laptop ran on battery (80%), but no longer when the recording stopped."
+            in [e.text for e in res.evidence])
+    assert [f.title for f in res.fixes] == [WINDOWS_MODE_FIX[0]]
+    # with the CPU held below full speed in most samples, as before
+    cap = make(inventory={"power": dict(SILENT_MODE), "power_end": dict(SILENT_MODE)},
+               system=synth.system_table(30, cpu_perf_limit_pct=70.0))
+    assert is_finding(run("power_plan", cap), "high")
+
+
+def test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read():
+    # the stop's read lost the power mode (no slider, no plan type): the start's word holds, as with no stop read
+    res = power_run(dict(SILENT_MODE), dict(FAST, slider=None, personality=None))
+    assert is_finding(res, "medium") and res.title == "Power saving is holding the PC back"
+    assert [e.text for e in res.evidence] == ["Windows' effective power mode is better battery; the power mode is set "
+                                              "to Best power efficiency" + BOTH_READS + "."]      # nothing gone
+    res = power_run(dict(FAST, on_battery=True, battery_pct=70), dict(FAST, on_battery=None))
+    assert is_finding(res, "medium") and [f.title for f in res.fixes] == ["Plug in the charger while gaming"]
+    res = power_run(dict(FAST, saver=True), dict(FAST, saver=None))
+    assert is_finding(res, "medium") and [f.title for f in res.fixes] == ["Turn off battery saver while gaming"]
+    # the start's read lost it and the stop's shows it: it holds on the stop's word, with the stop's fixes
+    start = dict(BALANCED_PLAN, slider=None, personality=None, effective_mode=None)
+    res = power_run(start, dict(SILENT_MODE), oem=GHELPER)
+    assert is_finding(res, "medium") and [f.title for f in res.fixes] == [GHELPER_FIX[0], WINDOWS_MODE_FIX[0]]
+    assert [e.text for e in res.evidence] == ["Windows' effective power mode is better battery; the power mode is set "
+                                              "to Best power efficiency" + BOTH_READS + "."]      # nothing come
+    # a plan judged by its settings at one read and by its name at the other is judged by neither change
+    named = dict(POWER, scheme_name="Silent")
+    res = power_run(named, dict(named, plan=dict(SILENT_SETTINGS, cooling_ac=1)))
+    assert is_finding(res, "medium") and res.title == "Power saving is holding the PC back"
+
+
+def test_a_quiet_plan_switched_away_before_the_stop_still_offers_the_switch_from_the_start():
+    res = power_run(dict(POWER), dict(BALANCED_PLAN))
+    assert is_finding(res, "low") and res.evidence[0].text.startswith('At the start, the active power plan is "Silent"')
+    fix = next(f for f in res.fixes if f.fix_id)
+    assert fix.title == 'Switch the power plan from "Silent" to "Balanced"'
+    # Armoury Crate's quiet mode seen only by the stop's read where the start's had no plan name: named by the stop's
+    res = power_run(dict(BALANCED_PLAN, scheme_name=None), dict(POWER, plan=SILENT_SETTINGS), oem=ARMOURY)
+    assert is_finding(res, "medium") and res.title == "Armoury Crate's quiet mode is holding the laptop back"
+    assert '"Silent"' in res.summary
+
+
+def test_power_settings_fine_at_both_reads_are_cleared_saying_both_were_read():
+    res = power_run(dict(FAST), dict(FAST, slider="balanced"))
+    assert isinstance(res, rules.Cleared)
+    assert res.text == 'Plugged in, battery saver off, power plan "Balanced", power mode best performance' + BOTH_READS \
+        + "."
+
+
+@pytest.mark.parametrize("end", [None, {}, "best_efficiency", [1]])
+def test_a_capture_without_a_stop_read_is_judged_as_before(end):
+    inv = {"power": dict(SILENT_MODE)} if end is None else {"power": dict(SILENT_MODE), "power_end": end}
+    res = run("power_plan", make(inventory=inv))
+    assert is_finding(res, "medium") and res.title == "Power saving is holding the PC back"
+    assert BOTH_READS not in res.evidence[0].text
+
+
+def test_a_power_problem_one_read_only_showed_is_no_hint_for_throttling():
+    sys_ = cpu_sys(limit=80.0)
+    bound = {"verdict": "cpu_main", "busiest_thread": 0.95}
+    held = run("cpu_throttle", make(system=sys_, duration=60.0, inventory={"power": dict(SILENT_MODE),
+                                                                           "power_end": dict(SILENT_MODE)}), bound=bound)
+    gone = run("cpu_throttle", make(system=sys_, duration=60.0, inventory={"power": dict(SILENT_MODE),
+                                                                           "power_end": dict(FAST)}), bound=bound)
+    assert is_finding(held) and is_finding(gone)
+    assert any("effective power mode" in e.text for e in held.evidence)
+    assert not any("effective power mode" in e.text for e in gone.evidence)
+
+
 # ---------------------------------------------------------------------------- refresh rate ---
 
 @pytest.mark.parametrize("hz, kind", [(142.9, Finding), (143.0, rules.Cleared)])

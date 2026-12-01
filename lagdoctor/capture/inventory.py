@@ -534,3 +534,11 @@ def collect(target: dict | None = None, process_names: Iterable[str] | None = No
         return inv
     finally:
         cleanup()
+
+
+def read_power() -> tuple[dict, dict[str, str]]:
+    """The power section alone, read again, and its own errors {section: reason} under the same names as collect()'s
+    ("power.slider"). The session reads it as a recording stops (inventory key power_end): the start's read may
+    describe only the first minute, as when a maker's tool switches its mode after the game has begun."""
+    errors: dict[str, str] = {}
+    return _power(errors), errors

@@ -286,8 +286,8 @@
  {
   "name": "PC details: a PC without a battery said to be plugged in",
   "file": "lagdoctor/report/html.py",
-  "old": "                   \"mains power (no battery)\" if on_battery is False and inv.get(\"laptop\") is False else",
-  "new": "                   \"mains power (no battery)\" if False else",
+  "old": "               \"mains power (no battery)\" if on_battery is False and laptop is False else",
+  "new": "               \"mains power (no battery)\" if False else",
   "tests": [
    "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
   ]
@@ -295,8 +295,8 @@
  {
   "name": "PC details: an unknown kind said to have no battery",
   "file": "lagdoctor/report/html.py",
-  "old": "                   \"mains power (no battery)\" if on_battery is False and inv.get(\"laptop\") is False else",
-  "new": "                   \"mains power (no battery)\" if on_battery is False and not inv.get(\"laptop\") else",
+  "old": "               \"mains power (no battery)\" if on_battery is False and laptop is False else",
+  "new": "               \"mains power (no battery)\" if on_battery is False and not laptop else",
   "tests": [
    "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
   ]

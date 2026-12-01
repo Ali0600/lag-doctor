@@ -157,6 +157,7 @@ PLAN_FULL_CPU = 100          # maximum processor state, %
 PLAN_BOOST_OFF = 0           # PERFBOOSTMODE 0 = Disabled
 PLAN_COOLING_PASSIVE = 0     # SYSCOOLPOL 0 = Passive: slow the CPU before speeding up the fans (Windows' battery default)
 LOW_POWER_MODES = ("battery_saver", "better_battery")    # LC 4.12: effective mode 0 / 1
+PLAN_KINDS = frozenset({"plan_cpu", "plan_cooling", "plan_name"})   # _power_problems' kinds a plan switch fixes
 HARD_DISK = "HDD"            # DESIGN inventory game.media (WT 9.5)
 SOLID_STATE = "SSD"
 # Values that end up in a fix's params come from the capture file, so they are checked for shape first.
@@ -288,6 +289,10 @@ class _Env:
         self.adapters = [a for a in self.inv.get("adapters") or [] if isinstance(a, dict) and a.get("software") is not True]
         self.game_adapter = self.adapter(self.target.get("adapter_luid"))
         self.power = _dict(self.inv.get("power"))
+        # The same settings read again as the recording stopped; None in a capture saved before that read existed, or
+        # where it failed outright (a section it could not read is None inside it, as at the start).
+        end = self.inv.get("power_end")
+        self.power_end = end if isinstance(end, dict) and end else None
         # The inventory's "laptop" (power.battery_present): True with a system battery, False for a PC without one (a
         # desktop), None when unknown. Advice meant for a laptop says so only for True; None words fit both kinds.
         laptop = self.inv.get("laptop")
@@ -1585,7 +1590,7 @@ def _power_cap_item(c: _Case) -> bool:
 def _quiet_power_hint(c: _Case, *, gpu: bool) -> None:
     """LC 4.2, 4.5, 4.12: a quiet power plan, battery or power saving make throttling more likely (static, +1). For
     the GPU never a CPU-only plan setting (its cap, boost off): a Windows plan sets no GPU limit."""
-    for kind, why in _power_problems(c.env):
+    for kind, why in _power_split(c.env)[0]:     # held at both reads, where the stop's was read
         if gpu and kind == "plan_cpu":
             continue
         c.support("static", W_STATIC, why)
@@ -1798,12 +1803,12 @@ def _ram_pressure(cap: Capture, ctx: dict) -> Any:
 
 # ---------------------------------------------------------------------------------- setup ---
 
-def _power_problems(e: _Env) -> list[tuple[str, str]]:
+def _power_problems(e: _Env, p: dict | None = None) -> list[tuple[str, str]]:
     """What in the power settings holds the PC back, as (kind, plain words). Kinds: "battery", "saver", "mode",
     "plan_cpu" (the plan caps the CPU or turns boost off: CPU only), "plan_cooling", "oem" (the maker's quiet mode,
     seen through the plan its tool switches to), "plan_name" (a quiet name, in a capture without the plan's
-    settings)."""
-    p = e.power
+    settings). `p`: the power settings to judge (inventory power or power_end), the start's by default."""
+    p = e.power if p is None else p
     out: list[tuple[str, str]] = []
     if p.get("on_battery") is True:
         pct = fa._bounded(p.get("battery_pct"))
@@ -1818,12 +1823,12 @@ def _power_problems(e: _Env) -> list[tuple[str, str]]:
         out.append(("mode", "the power mode is set to Best power efficiency"))
     name = _text(p.get("scheme_name"), 80)
     plan = "the active power plan" + (f" \"{name}\"" if name else "")
-    held = _plan_held_back(e)
+    held = _plan_held_back(e, p)
     for kind in ("plan_cpu", "plan_cooling"):
         said = [text for k, text in held or [] if k == kind]
         if said:
             out.append((kind, f"{plan} " + " and ".join(said)))
-    quiet_mode = _oem_quiet_mode(e)
+    quiet_mode = _oem_quiet_mode(e, p)
     if quiet_mode:
         out.append(("oem", f"Armoury Crate's quiet mode looks to be on: the active power plan \"{quiet_mode}\" is the "
                            "one it switches to in that mode, which lowers fan speed and power limits outside Windows' "
@@ -1833,12 +1838,13 @@ def _power_problems(e: _Env) -> list[tuple[str, str]]:
     return out
 
 
-def _plan_held_back(e: _Env) -> list[tuple[str, str]] | None:
+def _plan_held_back(e: _Env, p: dict | None = None) -> list[tuple[str, str]] | None:
     """What the active plan's own processor settings hold back on the power source in use, as ("plan_cpu" or
     "plan_cooling", words) ([] = nothing); None when the capture has none of them (saved before lag-doctor read them,
     or Windows would not say). The performance-core cap counts only on a hybrid CPU, the only kind it limits."""
-    plan = _dict(e.power.get("plan"))
-    battery = e.power.get("on_battery") is True
+    p = e.power if p is None else p
+    plan = _dict(p.get("plan"))
+    battery = p.get("on_battery") is True
     side = "dc" if battery else "ac"
     max_cpu = _setting_index(plan.get(f"max_cpu_{side}"), PLAN_FULL_CPU)
     max_p = _setting_index(plan.get(f"max_cpu1_{side}"), PLAN_FULL_CPU)
@@ -1858,12 +1864,12 @@ def _plan_held_back(e: _Env) -> list[tuple[str, str]] | None:
     return out
 
 
-def _oem_quiet_mode(e: _Env) -> str | None:
+def _oem_quiet_mode(e: _Env, p: dict | None = None) -> str | None:
     """The active plan's name when the maker's quiet mode looks to be on, else None. Armoury Crate switches the
     Windows plan to one named for its operating mode (Silent, Performance, Turbo: 163 such switches by
     ArmouryCrate.UserSessionHelper.exe in this laptop's System log, read 2026-11-05), so a quiet-named active plan
     while Armoury Crate runs is its quiet mode, whatever the plan's own Windows settings say."""
-    name = _text(e.power.get("scheme_name"), 80)
+    name = _text((e.power if p is None else p).get("scheme_name"), 80)
     tools = [t for t in _dict(e.inv.get("oem")).get("tools") or [] if isinstance(t, str)]
     if e.laptop is False:      # the plan switching was read on a laptop only: a desktop's plan is judged by its settings
         return None
@@ -1900,9 +1906,10 @@ def _has_word(name: str, words: Iterable[str]) -> bool:
     return any(re.search(rf"\b{re.escape(w)}\b", name, flags=re.IGNORECASE) for w in words)
 
 
-def _better_scheme(e: _Env) -> tuple[str, str] | None:
-    """The plan to switch to: Balanced if this PC lists it (LC 4.12), else a listed performance plan."""
-    active = str(e.power.get("scheme_guid") or "").lower()
+def _better_scheme(e: _Env, p: dict | None = None) -> tuple[str, str] | None:
+    """The plan to switch to: Balanced if this PC lists it (LC 4.12), else a listed performance plan. `p`: the power
+    settings whose active plan it replaces, the start's by default."""
+    active = str((e.power if p is None else p).get("scheme_guid") or "").lower()
     schemes = []
     for s in e.power.get("schemes") or []:
         if isinstance(s, (list, tuple)) and len(s) == 2 and isinstance(s[0], str) and isinstance(s[1], str):
@@ -1918,6 +1925,85 @@ def _better_scheme(e: _Env) -> tuple[str, str] | None:
     return None
 
 
+def _unread_power_kinds(e: _Env, p: dict) -> set[str]:
+    """The kinds of _power_problems that the power settings `p` cannot show either way, since what each is judged from
+    was not read there: a read missing a kind tells nothing of it, so the kind never counts as gone or new by it. A
+    plan whose own settings were read is never judged by its name, and one whose settings were not, never by them."""
+    out = set()
+    if p.get("on_battery") is None:
+        out.add("battery")
+    if p.get("saver") is None:
+        out.add("saver")
+    if labels.power_mode(p) is None and not (labels.plan_has_power_mode(p) is False
+                                             and p.get("effective_mode") is not None):
+        out.add("mode")
+    out |= {"plan_cpu", "plan_cooling"} if _plan_held_back(e, p) is None else {"plan_name"}
+    if _text(p.get("scheme_name"), 80) is None:
+        out |= {"oem", "plan_name"}
+    return out
+
+
+def _power_split(e: _Env) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[tuple[str, str]],
+                                   list[tuple[str, str]]]:
+    """The power problems by kind, from the settings read as the recording started and again as it stopped (inventory
+    power_end): (held, held on the stop's word, start only, stop only). Held: both reads show it, in the start's words.
+    Held on the stop's word: the stop's read shows it where the start's could not judge it. Start only and stop only:
+    the other read could judge it and did not show it. A capture without the stop's read holds the start's alone."""
+    start = _power_problems(e)
+    if e.power_end is None:
+        return start, [], [], []
+    end = _power_problems(e, e.power_end)
+    start_kinds, end_kinds = {k for k, _ in start}, {k for k, _ in end}
+    unread_start, unread_end = _unread_power_kinds(e, e.power), _unread_power_kinds(e, e.power_end)
+    return ([(k, t) for k, t in start if k in end_kinds or k in unread_end],
+            [(k, t) for k, t in end if k not in start_kinds and k in unread_start],
+            [(k, t) for k, t in start if k not in end_kinds and k not in unread_end],
+            [(k, t) for k, t in end if k not in start_kinds and k not in unread_start])
+
+
+def _power_fixes(e: _Env, p: dict, kinds: set[str]) -> list[FixSuggestion]:
+    """The fixes for the power problems of `kinds`, as the power settings `p` show them (the start's, or the stop's for
+    a problem only it showed)."""
+    fixes: list[FixSuggestion] = []
+    name = _text(p.get("scheme_name"), 80)
+    # Switch plans only for a plan whose own settings hold the PC back. Under Armoury Crate the plan only marks its
+    # mode: switching the Windows plan would not change the fan and power mode it sets.
+    better = _better_scheme(e, p) if kinds & PLAN_KINDS else None
+    if better:
+        fixes.append(FixSuggestion(title=f"Switch the power plan from \"{name}\" to \"{better[1]}\"",
+                                   detail="A standard Windows setting; lag-doctor saves the current plan first.",
+                                   fix_id="power_plan", params={"scheme": better[0]}))
+    if "battery" in kinds:
+        fixes.append(_advice("Plug in the charger while gaming", "Windows and the GPU driver cap power on battery."))
+    if "saver" in kinds:
+        fixes.append(_advice("Turn off battery saver while gaming"))
+    # Never point at a control the plan does not have: a High performance or Power saver type plan has no power mode.
+    if "mode" in kinds and labels.plan_has_power_mode(p) is not False:
+        fixes.append(_advice("Set the power mode to Best performance", "Settings > System > Power & battery."))
+        # G-Helper's Silent mode switches Windows' power mode to Best power efficiency by default, and sets it again
+        # each time it applies its own mode (G-Helper's source at f4b1435: app/Mode/ModeControl.cs, SetPerformanceMode;
+        # app/Mode/PowerNative.cs, SetPowerMode), so its own mode is the one to change, first.
+        if _ghelper(e) and (labels.power_mode(p) == "best_efficiency" or p.get("effective_mode") == "better_battery"):
+            fixes.insert(0, _advice("Switch G-Helper to Balanced or Turbo",
+                                    "G-Helper looks to have set this: by default it pairs its Silent mode with "
+                                    "Windows' Best power efficiency, and Silent also lowers the laptop's own fan and "
+                                    "power mode, which Windows' power mode setting does not change."))
+    if "oem" in kinds:
+        fixes.append(_advice("Set Armoury Crate's operating mode to Performance or Turbo",
+                             "Its quiet mode lowers fan speed and power limits, which no Windows plan setting shows."))
+    return fixes
+
+
+def _both_reads_fixes(e: _Env, from_start: list[tuple[str, str]],
+                      from_end: list[tuple[str, str]]) -> list[FixSuggestion]:
+    """_power_fixes for the problems the start's read showed, then for those the stop's read showed. Their kinds never
+    overlap, and no two kinds share a fix."""
+    fixes = _power_fixes(e, e.power, {k for k, _ in from_start})
+    if e.power_end is not None and from_end:
+        fixes += _power_fixes(e, e.power_end, {k for k, _ in from_end})
+    return fixes
+
+
 def _power_plan(cap: Capture, ctx: dict) -> Any:
     c = _Case(cap, ctx, "power_plan")
     e = c.env
@@ -1926,10 +2012,11 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
     if not known:
         c.lack("static", W_DIRECT, "the power settings were not read")
         return c.conclude()
-    problems = _power_problems(e)
+    held_start, held_end, gone, came = _power_split(e)
+    problems = held_start + held_end
     held = _plan_held_back(e)
-    quiet_mode = _oem_quiet_mode(e)
-    if not problems:
+    both = ", read when the recording started and again when it stopped" if e.power_end is not None else ""
+    if not problems and not gone and not came:
         name = _text(p.get("scheme_name"), 80)
         mains = "on mains power" if e.laptop is False else "plugged in"      # a desktop has nothing to unplug
         parts = [mains if p.get("on_battery") is False else "power source unknown"]
@@ -1941,9 +2028,25 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
         mode = labels.power_mode(p)          # a plan type without the slider has no power mode to cite
         if mode:
             parts.append(f"power mode {mode.replace('_', ' ')}")
-        c.against("static", W_DIRECT, ", ".join(parts))
+        c.against("static", W_DIRECT, ", ".join(parts) + both)
         return c.conclude()
-    c.support("static", W_DIRECT, "; ".join(text for _, text in problems))
+    moved = ([f"at the start, {'; '.join(t for _, t in gone)}, but no longer when the recording stopped"] if gone
+             else []) + ([f"when the recording stopped, {'; '.join(t for _, t in came)}, though not at its start"]
+                         if came else [])
+    if not problems:
+        # One read only showed it: it held for some part, and when it changed was not recorded, so it is static support
+        # at its lowest weight, and the CPU's limits are no evidence for it: they may have had any other cause.
+        c.support("static", W_STATIC, "; ".join(moved))
+        lead = ("Power saving was on when the recording started but not when it stopped" if not came else
+                "Power saving was off when the recording started but on when it stopped" if not gone else
+                "Power saving differed between the recording's start and its stop")
+        return c.conclude("Power saving was on only part of the time",
+                          f"{lead}, so it held the CPU and GPU back for part of the time. lag-doctor reads the power "
+                          "settings only at those two moments, so when it changed is not known.",
+                          _both_reads_fixes(e, gone, came))
+    c.support("static", W_DIRECT, "; ".join(text for _, text in problems) + both)
+    for text in moved:
+        c.neutral("static", text)
     limit = e.sys(S.CPU_PERF_LIMIT_PCT)
     if limit:
         share = sum(1 for x in limit if x < 100.0) / len(limit)
@@ -1954,43 +2057,13 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
     # Counting it once made a plan that set the CPU exactly as Balanced does the top cause, with a switch to
     # Balanced that changed only the screen brightness. The maker's quiet mode does set the GPU's power limit, so a
     # limit held below the GPU's default counts for it, and for it alone.
-    lowered = _gpu_limit_lowered(e) if quiet_mode else None
+    quiet_mode = _oem_quiet_mode(e) or (_oem_quiet_mode(e, e.power_end) if e.power_end is not None else None)
+    lowered = _gpu_limit_lowered(e) if any(k == "oem" for k, _ in problems) else None
     if lowered:
         c.support("gpu_telemetry", W_STEADY, f"the GPU's power limit sat at {lowered[0]:.0f} W for most of "
                                              f"{e.part}, below its {lowered[1]:.0f} W default", lowered[0], "W",
                   lowered[1])
-    fixes: list[FixSuggestion] = []
-    name = _text(p.get("scheme_name"), 80)
-    # Switch plans only for a plan whose own settings hold the PC back. Under Armoury Crate the plan only marks its
-    # mode: switching the Windows plan would not change the fan and power mode it sets.
-    if held is not None:
-        quiet = bool(held)
-    else:
-        quiet = quiet_mode is None and name is not None and _has_word(name, QUIET_PLAN_WORDS)
-    better = _better_scheme(e) if quiet else None
-    if better:
-        fixes.append(FixSuggestion(title=f"Switch the power plan from \"{name}\" to \"{better[1]}\"",
-                                   detail="A standard Windows setting; lag-doctor saves the current plan first.",
-                                   fix_id="power_plan", params={"scheme": better[0]}))
-    if p.get("on_battery") is True:
-        fixes.append(_advice("Plug in the charger while gaming", "Windows and the GPU driver cap power on battery."))
-    if p.get("saver") is True:
-        fixes.append(_advice("Turn off battery saver while gaming"))
-    # Never point at a control the plan does not have: a High performance or Power saver type plan has no power mode.
-    if labels.plan_has_power_mode(p) is not False and (labels.power_mode(p) == "best_efficiency"
-                                                         or p.get("effective_mode") in LOW_POWER_MODES):
-        fixes.append(_advice("Set the power mode to Best performance", "Settings > System > Power & battery."))
-        # G-Helper's Silent mode switches Windows' power mode to Best power efficiency by default, and sets it again
-        # each time it applies its own mode (G-Helper's source at f4b1435: app/Mode/ModeControl.cs, SetPerformanceMode;
-        # app/Mode/PowerNative.cs, SetPowerMode), so its own mode is the one to change, first.
-        if _ghelper(e) and (labels.power_mode(p) == "best_efficiency" or p.get("effective_mode") == "better_battery"):
-            fixes.insert(0, _advice("Switch G-Helper to Balanced or Turbo",
-                                    "G-Helper looks to have set this: by default it pairs its Silent mode with "
-                                    "Windows' Best power efficiency, and Silent also lowers the laptop's own fan and "
-                                    "power mode, which Windows' power mode setting does not change."))
-    if quiet_mode:
-        fixes.append(_advice("Set Armoury Crate's operating mode to Performance or Turbo",
-                             "Its quiet mode lowers fan speed and power limits, which no Windows plan setting shows."))
+    fixes = _both_reads_fixes(e, held_start, held_end)
     windows = [text for kind, text in problems if kind != "oem"]
     if not windows:                           # only the maker's quiet mode
         return c.conclude(f"Armoury Crate's quiet mode is holding the {'laptop' if e.laptop else 'PC'} back",

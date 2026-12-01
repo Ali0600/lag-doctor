@@ -1,0 +1,294 @@
+[
+ {
+  "name": "the power settings never read at the stop",
+  "file": "lagdoctor/capture/session.py",
+  "old": "                self._read_power_at_stop()            # before anything stops: what held while the game ran",
+  "new": "                pass",
+  "tests": [
+   "tests/test_session.py::test_the_power_settings_are_read_again_as_the_recording_stops_before_anything_is_stopped"
+  ]
+ },
+ {
+  "name": "the power settings read only after the collectors stopped",
+  "file": "lagdoctor/capture/session.py",
+  "old": "                self._read_power_at_stop()            # before anything stops: what held while the game ran\n                if hotkey is not None:\n                    self._stop_hotkey(hotkey)\n                if start is not None:\n                    self._stop_hotkey(start, \"start key\")\n                self._sight_tools()                   # before the stop ends PresentMon and nvidia-smi\n                self._stop_all()",
+  "new": "                if hotkey is not None:\n                    self._stop_hotkey(hotkey)\n                if start is not None:\n                    self._stop_hotkey(start, \"start key\")\n                self._sight_tools()                   # before the stop ends PresentMon and nvidia-smi\n                self._stop_all()\n                self._read_power_at_stop()",
+  "tests": [
+   "tests/test_session.py::test_the_power_settings_are_read_again_as_the_recording_stops_before_anything_is_stopped"
+  ]
+ },
+ {
+  "name": "the stop's read without its own stand-in lookup",
+  "file": "lagdoctor/capture/session.py",
+  "old": "        reader = self.power_reader if self.power_reader is not None else _read_power_end",
+  "new": "        reader = self.power_reader if self.power_reader is not None else (lambda: None)",
+  "tests": [
+   "tests/test_session.py::test_a_session_reads_the_power_settings_at_the_stop_through_read_power_end_unless_told_otherwise"
+  ]
+ },
+ {
+  "name": "a stop's read that raises ends the session",
+  "file": "lagdoctor/capture/session.py",
+  "old": "        except Exception as exc:  # noqa: BLE001 - the stop goes on whatever the read does",
+  "new": "        except ZeroDivisionError as exc:  # noqa: BLE001 - the stop goes on whatever the read does",
+  "tests": [
+   "tests/test_session.py::test_a_stops_read_that_fails_leaves_no_power_end_and_the_recording_goes_on"
+  ]
+ },
+ {
+  "name": "a stop's read that is not a dict is taken",
+  "file": "lagdoctor/capture/session.py",
+  "old": "        if not isinstance(power, dict):\n            self.notes.append(\"The power settings could not",
+  "new": "        if False:\n            self.notes.append(\"The power settings could not",
+  "tests": [
+   "tests/test_session.py::test_a_stops_read_that_fails_leaves_no_power_end_and_the_recording_goes_on"
+  ]
+ },
+ {
+  "name": "the stop's errors keep the start's names",
+  "file": "lagdoctor/capture/session.py",
+  "old": "            name = \"power_end\" + section[len(\"power\"):] if section.startswith(\"power\") else f\"power_end.{section}\"",
+  "new": "            name = section",
+  "tests": [
+   "tests/test_session.py::test_what_the_stops_read_could_not_read_joins_the_inventorys_errors_and_notes"
+  ]
+ },
+ {
+  "name": "the stop's errors never noted",
+  "file": "lagdoctor/capture/session.py",
+  "old": "            self.notes.append(f\"System details: {name} could not be read ({why}).\")",
+  "new": "            pass",
+  "tests": [
+   "tests/test_session.py::test_what_the_stops_read_could_not_read_joins_the_inventorys_errors_and_notes"
+  ]
+ },
+ {
+  "name": "the stop's errors replace the start's",
+  "file": "lagdoctor/capture/session.py",
+  "old": "                inventory[\"errors\"] = {**(errors if isinstance(errors, dict) else {}), **self._power_end_errors}",
+  "new": "                inventory[\"errors\"] = dict(self._power_end_errors)",
+  "tests": [
+   "tests/test_session.py::test_what_the_stops_read_could_not_read_joins_the_inventorys_errors_and_notes"
+  ]
+ },
+ {
+  "name": "the stop's read never reaches the capture",
+  "file": "lagdoctor/capture/session.py",
+  "old": "            inventory[\"power_end\"] = dict(self._power_end)",
+  "new": "            pass",
+  "tests": [
+   "tests/test_session.py::test_the_power_settings_are_read_again_as_the_recording_stops_before_anything_is_stopped"
+  ]
+ },
+ {
+  "name": "the session's own reader reads nothing",
+  "file": "lagdoctor/capture/session.py",
+  "old": "    return inventory.read_power()",
+  "new": "    return None",
+  "tests": [
+   "tests/test_session.py::test_read_power_end_is_the_inventorys_own_power_read"
+  ]
+ },
+ {
+  "name": "the inventory's power read drops its errors",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    return _power(errors), errors",
+  "new": "    return _power({}), errors",
+  "tests": [
+   "tests/test_session.py::test_read_power_end_is_the_inventorys_own_power_read"
+  ]
+ },
+ {
+  "name": "a stop's read that is not a dict is judged",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        self.power_end = end if isinstance(end, dict) and end else None",
+  "new": "        self.power_end = end if end is not None else None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_capture_without_a_stop_read_is_judged_as_before"
+  ]
+ },
+ {
+  "name": "an unread power source at one read reads as plugged in",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if p.get(\"on_battery\") is None:\n        out.add(\"battery\")",
+  "new": "    if False:\n        out.add(\"battery\")",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "an unread battery saver at one read reads as off",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if p.get(\"saver\") is None:\n        out.add(\"saver\")",
+  "new": "    if False:\n        out.add(\"saver\")",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "an unread power mode at one read reads as not saving",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if labels.power_mode(p) is None and not (labels.plan_has_power_mode(p) is False",
+  "new": "    if False and not (labels.plan_has_power_mode(p) is False",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "a plan judged by its settings at one read and its name at the other",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    out |= {\"plan_cpu\", \"plan_cooling\"} if _plan_held_back(e, p) is None else {\"plan_name\"}",
+  "new": "    out |= {\"plan_cpu\", \"plan_cooling\"} if _plan_held_back(e, p) is None else set()",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "an unread plan name at one read reads as no quiet mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if _text(p.get(\"scheme_name\"), 80) is None:\n        out |= {\"oem\", \"plan_name\"}",
+  "new": "    if False:\n        out |= {\"oem\", \"plan_name\"}",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_quiet_plan_switched_away_before_the_stop_still_offers_the_switch_from_the_start"
+  ]
+ },
+ {
+  "name": "a kind the stop could not judge is not held",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return ([(k, t) for k, t in start if k in end_kinds or k in unread_end],",
+  "new": "    return ([(k, t) for k, t in start if k in end_kinds],",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "a kind only the stop could judge is dropped",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            [(k, t) for k, t in end if k not in start_kinds and k in unread_start],",
+  "new": "            [],",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "a kind the stop could not judge is gone",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            [(k, t) for k, t in start if k not in end_kinds and k not in unread_end],",
+  "new": "            [(k, t) for k, t in start if k not in end_kinds],",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "a kind the start could not judge is new",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            [(k, t) for k, t in end if k not in start_kinds and k not in unread_start])",
+  "new": "            [(k, t) for k, t in end if k not in start_kinds])",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "power saving at one read only weighs as both",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        c.support(\"static\", W_STATIC, \"; \".join(moved))",
+  "new": "        c.support(\"static\", W_DIRECT, \"; \".join(moved))",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_power_mode_gone_by_the_stop_is_power_saving_for_part_of_the_time_only",
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "power saving at one read only is cleared",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if not problems and not gone and not came:",
+  "new": "    if not problems:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_power_mode_gone_by_the_stop_is_power_saving_for_part_of_the_time_only",
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "both reads said where only the start's ran",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    both = \", read when the recording started and again when it stopped\" if e.power_end is not None else \"\"",
+  "new": "    both = \", read when the recording started and again when it stopped\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_capture_without_a_stop_read_is_judged_as_before"
+  ]
+ },
+ {
+  "name": "what only one read showed beside what held is not said",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        c.neutral(\"static\", text)",
+  "new": "        pass",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_both_reads_show_holds_as_before_and_says_both_reads_found_it"
+  ]
+ },
+ {
+  "name": "the stop's fixes never offered",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if e.power_end is not None and from_end:",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes",
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+  ]
+ },
+ {
+  "name": "the quiet mode named from the start's read only",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    quiet_mode = _oem_quiet_mode(e) or (_oem_quiet_mode(e, e.power_end) if e.power_end is not None else None)",
+  "new": "    quiet_mode = _oem_quiet_mode(e)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_quiet_plan_switched_away_before_the_stop_still_offers_the_switch_from_the_start"
+  ]
+ },
+ {
+  "name": "a power problem one read only showed hints at throttling",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    for kind, why in _power_split(c.env)[0]:     # held at both reads, where the stop's was read",
+  "new": "    for kind, why in _power_problems(c.env):     # held at both reads, where the stop's was read",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_power_problem_one_read_only_showed_is_no_hint_for_throttling"
+  ]
+ },
+ {
+  "name": "the GPU's lowered limit counted for any power problem",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    lowered = _gpu_limit_lowered(e) if any(k == \"oem\" for k, _ in problems) else None",
+  "new": "    lowered = _gpu_limit_lowered(e)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_plan_never_counts_the_gpu_as_support"
+  ]
+ },
+ {
+  "name": "the battery fix for any power problem",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if \"battery\" in kinds:",
+  "new": "    if True:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes",
+   "tests/test_analysis_rules.py::test_a_power_mode_gone_by_the_stop_is_power_saving_for_part_of_the_time_only"
+  ]
+ },
+ {
+  "name": "the PC details never say what the stop's read changed",
+  "file": "lagdoctor/report/html.py",
+  "old": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\"))) if a != b] if end else []",
+  "new": "        moved = []",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_what_the_stops_read_found_changed"
+  ]
+ },
+ {
+  "name": "the PC details repeat what the stop's read kept",
+  "file": "lagdoctor/report/html.py",
+  "old": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\"))) if a != b] if end else []",
+  "new": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\")))] if end else []",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_what_the_stops_read_found_changed"
+  ]
+ }
+]

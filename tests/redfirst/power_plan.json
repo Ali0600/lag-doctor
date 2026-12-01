@@ -30,8 +30,8 @@
  {
   "name": "the power mode advised on a plan without one",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if labels.plan_has_power_mode(p) is not False and (labels.power_mode(p) == \"best_efficiency\"",
-  "new": "    if (labels.power_mode(p) == \"best_efficiency\"",
+  "old": "    if \"mode\" in kinds and labels.plan_has_power_mode(p) is not False:",
+  "new": "    if \"mode\" in kinds:",
   "tests": [
    "tests/test_analysis_rules.py::test_power_plan_never_advises_the_power_mode_on_a_plan_without_one"
   ]
@@ -39,8 +39,8 @@
  {
   "name": "the power mode not advised when the plan's type is unknown",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if labels.plan_has_power_mode(p) is not False and (",
-  "new": "    if labels.plan_has_power_mode(p) is True and (",
+  "old": "    if \"mode\" in kinds and labels.plan_has_power_mode(p) is not False:",
+  "new": "    if \"mode\" in kinds and labels.plan_has_power_mode(p) is True:",
   "tests": [
    "tests/test_analysis_rules.py::test_power_plan_never_advises_the_power_mode_on_a_plan_without_one"
   ]
@@ -157,8 +157,8 @@
  {
   "name": "the switch offered for a plan that holds nothing back",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        quiet = bool(held)",
-  "new": "        quiet = True",
+  "old": "    better = _better_scheme(e, p) if kinds & PLAN_KINDS else None",
+  "new": "    better = _better_scheme(e, p)",
   "tests": [
    "tests/test_analysis_rules.py::test_on_battery_the_plans_battery_settings_count_and_passive_cooling_is_windows_own"
   ]
@@ -166,8 +166,8 @@
  {
   "name": "a switch of Windows plan offered for Armoury Crate's mode",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        quiet = quiet_mode is None and name is not None and _has_word(name, QUIET_PLAN_WORDS)",
-  "new": "        quiet = name is not None and _has_word(name, QUIET_PLAN_WORDS)",
+  "old": "PLAN_KINDS = frozenset({\"plan_cpu\", \"plan_cooling\", \"plan_name\"})",
+  "new": "PLAN_KINDS = frozenset({\"plan_cpu\", \"plan_cooling\", \"plan_name\", \"oem\"})",
   "tests": [
    "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_it_switches_to"
   ]

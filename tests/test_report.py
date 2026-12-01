@@ -686,6 +686,26 @@ def test_the_pc_details_say_mains_power_on_a_pc_without_a_battery(laptop, on_bat
             in html_report.render(make_diagnosis(), cap))
 
 
+@pytest.mark.parametrize("end, tail", [
+    # the power mode moved: only that part, as the stop's read said it
+    ({"scheme_name": "Balanced", "personality": "balanced", "slider": "best_performance", "on_battery": False},
+     "; when the recording stopped: power mode best performance"),
+    # every part moved, in the start's order
+    ({"scheme_name": "Silent", "personality": "balanced", "slider": None, "on_battery": True},
+     "; when the recording stopped: plan Silent; power mode ?; on battery"),
+    ({"scheme_name": "Balanced", "personality": "balanced", "slider": "best_efficiency", "on_battery": False}, ""),
+    ({}, ""),                                           # the stop's read failed outright: nothing to say of it
+    ("best_performance", ""),                           # nor of one that is not a reading
+])
+def test_the_pc_details_name_what_the_stops_read_found_changed(end, tail):
+    cap = make_capture()
+    cap.inventory["power"] = {"scheme_name": "Balanced", "personality": "balanced", "slider": "best_efficiency",
+                              "on_battery": False}
+    cap.inventory["power_end"] = end
+    assert (f"<tr><th>Power</th><td>plan Balanced; power mode best efficiency; plugged in{tail}</td></tr>"
+            in html_report.render(make_diagnosis(), cap))
+
+
 def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():
     cap = make_capture()
     cap.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"}
