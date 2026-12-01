@@ -522,6 +522,25 @@ def test_results_name_every_chart_series_in_words_and_say_why_a_source_is_missin
     assert [e["t"] for e in v["events"]] == sorted(e["t"] for e in v["events"])
 
 
+NV_CARDS = {"nv_clock", "nv_temp", "nv_slow"}
+
+
+def test_results_leave_out_the_nvidia_cards_on_a_pc_listing_no_nvidia_gpu_and_say_why_once(demo):
+    from lagdoctor.capture.session import NO_NVIDIA
+    from lagdoctor.model import SourceStatus
+    home, _ = demo
+    entry = next(e for e in entries_of(home) if e.game == app_demo.MARKUP_TITLE)
+    cap, d, main = _load(entry)
+    kept = views.results_view(entry, d, cap, main, has_report=False)     # a game on the Intel GPU: NVIDIA's is there
+    assert NV_CARDS <= {c["id"] for c in kept["charts"]}
+    cap.sources["gpu"] = SourceStatus("off", NO_NVIDIA)
+    v = views.results_view(entry, d, cap, main, has_report=False)
+    assert [c["id"] for c in v["charts"]] == [c["id"] for c in kept["charts"] if c["id"] not in NV_CARDS]
+    assert "cpu_gpu" in {c["id"] for c in v["charts"]}
+    assert ["NVIDIA telemetry (NVML)", NO_NVIDIA] in v["not_measured"]
+    assert json.dumps(v).count(NO_NVIDIA) == 1                            # said once, in Not measured
+
+
 def test_the_frame_times_go_over_as_doubles_times_first_with_gaps_as_nan():
     main = {"t": [0.0, 0.01, "junk", 0.03, 0.04], "frame_ms": [10.0, None, 7.0, -1.0, 12.5]}
     data, n = views.frame_bytes(main)

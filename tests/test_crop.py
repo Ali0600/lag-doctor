@@ -471,9 +471,15 @@ def _pacing_capture() -> Capture:
     return synth.laglab("pace", duration_s=60.0).cap
 
 
+def _slow_pacing_capture() -> Capture:
+    # under the low-frame-rate bar too (about 40 FPS), so the headline is mixed: "Several problems: ..."
+    return synth.laglab("pace", duration_s=60.0, pace_short_ms=6.0, pace_long_ms=40.0).cap
+
+
 @pytest.mark.parametrize("make,t0,t1", [
     (lambda: synth.startup_then_smooth(startup_s=200.0, total_s=300.0), 150.0, 300.0),   # shader_compile, early
     (_pacing_capture, 20.0, 60.0),                                                     # the headline's pacing share
+    (_slow_pacing_capture, 20.0, 60.0),                                                # the same, in a mixed headline
     (_wifi_capture, 60.0, 90.0),                                                       # no Wi-Fi scan in the part
 ])
 def test_the_words_name_the_measured_part_once_the_capture_is_cut(make, t0, t1):

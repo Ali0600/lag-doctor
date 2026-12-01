@@ -177,6 +177,72 @@ def test_missing_sources_are_named_in_words_in_both_reports():
         assert not re.search(r"\b(net_flows|future_probe)\b", out)
 
 
+def test_a_pc_listing_no_nvidia_gpu_is_said_once_in_both_reports():
+    # A capture whose start found no NVIDIA GPU listed says so where an older one said "not recorded in this capture"
+    # (kept above): once, in Not measured; a cause that needed the NVIDIA GPU points there, never repeating it
+    from lagdoctor.capture.session import NO_NVIDIA
+    cap = make_capture(adapter_name="Radeon RX")
+    cap.inventory["adapters"][0]["vendor"] = "amd"
+    cap.sources["gpu"] = SourceStatus("off", NO_NVIDIA)
+    d = diagnose(cap)
+    assert d.measured["gpu"] == NO_NVIDIA and d.unchecked["gpu_throttle"] == labels.needs_source("gpu")
+    text = " ".join(console.render(d, cap, width=300).split())
+    page = " ".join(_visible(html_report.render(d, cap)).split())
+    for out in (text, page):
+        assert out.count(NO_NVIDIA) == 1 and f"NVIDIA telemetry (NVML): {NO_NVIDIA}" in out
+        assert "NVIDIA telemetry (NVML): not recorded in this capture" not in out
+    assert labels.sources_without_hardware(cap.sources) == frozenset({"gpu"})
+
+
+def test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_both_reports():
+    # The system sampler stays "ok" there (every other column was read), so only its note knows the zone is missing:
+    # Not measured names the CPU's heat limit once, and an ok sampler without the note, or a failed one, never does
+    from lagdoctor.capture.sysmon import NO_ZONE
+    line = "the CPU's heat limit (ACPI thermal zone): this PC has none: Windows lists no thermal zone"
+    cap = make_capture()
+    cap.sources["system"] = SourceStatus("ok", f"120 rows at 4 Hz; {NO_ZONE}")
+    d = diagnose(cap)
+    text = " ".join(console.render(d, cap, width=300).split())
+    page = " ".join(_visible(html_report.render(d, cap)).split())
+    for out in (text, page):
+        assert out.count(line) == 1, out
+        assert "the system sampler" not in out
+    assert labels.NO_ZONE_LINE in labels.not_measured(cap.sources, d.measured)
+    for other in (SourceStatus("ok", "120 rows at 4 Hz"), SourceStatus("partial", NO_ZONE)):
+        assert labels.NO_ZONE_LINE not in labels.not_measured({"system": other}, {}), other
+
+
+def _absence_cases():
+    from lagdoctor.capture.fanmon import NO_DEVICE, TOOL
+    from lagdoctor.capture.session import NO_NVIDIA
+    return [
+        ({"gpu": SourceStatus("off", NO_NVIDIA)}, {"gpu"}),
+        ({"fans": SourceStatus("unavailable", NO_DEVICE, TOOL)}, {"fans"}),
+        ({"gpu": SourceStatus("off", NO_NVIDIA), "fans": SourceStatus("unavailable", NO_DEVICE, TOOL)},
+         {"gpu", "fans"}),
+        # no proof: a game on another GPU, NVML missing on an NVIDIA PC, a choice, a failure, refused access
+        ({"gpu": SourceStatus("off", "the game renders on Intel(R) UHD Graphics (intel), not an NVIDIA GPU; NVML was "
+                                     "not started, so a sleeping NVIDIA GPU stays asleep")}, set()),
+        ({"gpu": SourceStatus("unavailable", "NVML did not load and nvidia-smi was not found")}, set()),
+        ({"gpu": SourceStatus("off", "turned off for this recording (--no-network)")}, set()),
+        ({"gpu": SourceStatus("failed", NO_NVIDIA)}, set()),                 # the words, in another state
+        ({"gpu": SourceStatus("ok")}, set()),
+        ({"fans": SourceStatus("unavailable", "Windows refused lag-doctor access to the ASUS System Control "
+                                              "Interface", TOOL)}, set()),
+        ({"fans": SourceStatus("failed", NO_DEVICE, TOOL)}, set()),
+        ({"fans": SourceStatus("off", NO_DEVICE, TOOL)}, set()),
+        ({"gpu": "damaged", "fans": {"state": "unavailable", "detail": NO_DEVICE}}, set()),     # not SourceStatus
+        ({}, set()),
+        ("damaged", set()),
+        (None, set()),
+    ]
+
+
+def test_only_the_missing_hardwares_own_reason_hides_its_charts():
+    for sources, absent in _absence_cases():
+        assert labels.sources_without_hardware(sources) == frozenset(absent), sources
+
+
 def test_lost_pings_are_drawn_as_marks():
     page = html_report.render(make_diagnosis(), make_capture())
     net = page[page.index("<h2>Network</h2>"):page.index("<h2>Worst moments</h2>")]
@@ -601,6 +667,23 @@ def test_the_pc_details_name_a_power_mode_only_where_the_plan_has_one(power, tex
     cap = make_capture()
     cap.inventory["power"] = power
     assert f"<tr><th>Power</th><td>{text}</td></tr>" in html_report.render(make_diagnosis(), cap)
+
+
+@pytest.mark.parametrize("laptop, on_battery, said", [
+    (False, False, "mains power (no battery)"),        # inventory "laptop" False: no system battery to plug in
+    (False, None, "power source unknown"),
+    (False, True, "on battery"),
+    (True, False, "plugged in"),
+    (None, False, "plugged in"),
+    ("no", False, "plugged in"),                        # not a reading of either kind
+])
+def test_the_pc_details_say_mains_power_on_a_pc_without_a_battery(laptop, on_battery, said):
+    cap = make_capture()
+    cap.inventory["laptop"] = laptop
+    cap.inventory["power"] = {"scheme_name": "Balanced", "personality": "balanced", "slider": "balanced",
+                              "on_battery": on_battery}
+    assert (f"<tr><th>Power</th><td>plan Balanced; power mode balanced; {said}</td></tr>"
+            in html_report.render(make_diagnosis(), cap))
 
 
 def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():

@@ -2,8 +2,8 @@
  {
   "name": "the CPU below its base clock claims no moments",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "                          \"there.\", fixes, _first_cause_ids(e, (\"cpu_throttle\",)))\n",
-  "new": "                          \"there.\", fixes)\n",
+  "old": "                          f\"limit; {outside} can hold it there.\", fixes, _first_cause_ids(e, (\"cpu_throttle\",)))\n",
+  "new": "                          f\"limit; {outside} can hold it there.\", fixes)\n",
   "tests": [
    "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
   ]
@@ -20,8 +20,8 @@
  {
   "name": "a throttled GPU claims no moments",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "_heat_fixes(verdict), _first_cause_ids(e, (\"gpu_throttle\",)))\n",
-  "new": "_heat_fixes(verdict))\n",
+  "old": "_heat_fixes(verdict, e.laptop),\n                     _first_cause_ids(e, (\"gpu_throttle\",)))\n",
+  "new": "_heat_fixes(verdict, e.laptop))\n",
   "tests": [
    "tests/test_analysis_rules.py::test_a_finding_claims_the_moments_its_cause_explained_best"
   ]

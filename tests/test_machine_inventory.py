@@ -376,6 +376,14 @@ def test_oem_tools_among_process_names(machine):
     assert collect(machine, process_names=[])["oem"]["tools"] == []
 
 
+@pytest.mark.parametrize("name", ["GHelper.exe", "ghelper.exe", "GHelper (1).exe"])
+def test_g_helper_is_listed_by_its_own_name_and_as_a_renamed_download(machine, name):
+    # G-Helper's process is GHelper.exe (AssemblyName in its app/GHelper.csproj); it ships as a bare exe, so a second
+    # download keeps the name with a number added
+    names = ["explorer.exe", name, "ghelper.dll", "notghelper.exe", "MyGHelper.exe"]
+    assert collect(machine, process_names=names)["oem"]["tools"] == [name]
+
+
 # ======================================================================== Win32_DeviceGuard
 
 @pytest.mark.parametrize("running, enabled", [([2], True), ([1, 2], True), ([0], False), ([], False)])

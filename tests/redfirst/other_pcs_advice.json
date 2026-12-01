@@ -1,0 +1,322 @@
+[
+ {
+  "name": "the laptop flag kept whatever its type",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        self.laptop = laptop if isinstance(laptop, bool) else None",
+  "new": "        self.laptop = laptop",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_laptop_flag_that_is_not_true_or_false_reads_as_unknown"
+  ]
+ },
+ {
+  "name": "the laptop flag compared by equality (1 reads as True)",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        self.laptop = laptop if isinstance(laptop, bool) else None",
+  "new": "        self.laptop = laptop if laptop in (True, False) else None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_laptop_flag_that_is_not_true_or_false_reads_as_unknown"
+  ]
+ },
+ {
+  "name": "an unknown kind of PC read as a laptop",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        self.laptop = laptop if isinstance(laptop, bool) else None",
+  "new": "        self.laptop = laptop if isinstance(laptop, bool) else True",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_laptop_flag_that_is_not_true_or_false_reads_as_unknown",
+   "tests/test_analysis_rules.py::test_gpu_heat_advice_is_a_laptops_only_on_a_laptop",
+   "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "hybrid copy: a desktop told of a laptop's MUX",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    elif e.laptop is False:         # a desktop: the screen hangs off the motherboard's port, so move the cable",
+  "new": "    elif False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "hybrid copy: an unknown kind told of a laptop's MUX only",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    elif e.laptop is None:          # either kind: the card's own port, or a laptop's MUX",
+  "new": "    elif False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "hybrid copy: a desktop's card never named",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        card = (_name(game, \"\") if _is_discrete(game) else \"\") or \"the graphics card\"",
+  "new": "        card = \"the graphics card\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "hybrid copy: a desktop's unnamed card called a GPU",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        card = (_name(game, \"\") if _is_discrete(game) else \"\") or \"the graphics card\"",
+  "new": "        card = _name(game)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "hybrid copy: an unknown kind loses Armoury Crate's Ultimate mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                         f\"mode{ultimate}; switching usually needs a reboot.\"),",
+  "new": "                         \"mode; switching usually needs a reboot.\"),",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "heat advice: a desktop told to raise a laptop's back",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if laptop is False:\n        return [_advice(\"Give the case more air flow\"",
+  "new": "    if False:\n        return [_advice(\"Give the case more air flow\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_gpu_heat_advice_is_a_laptops_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "heat advice: an unknown kind given a laptop's words",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if laptop is None:\n        return [_advice(\"Give the PC more air\"",
+  "new": "    if False:\n        return [_advice(\"Give the PC more air\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_gpu_heat_advice_is_a_laptops_only_on_a_laptop",
+   "tests/test_analysis_rules.py::test_cpu_throttle_advice_and_what_holds_a_slow_cpu_fit_the_kind_of_pc"
+  ]
+ },
+ {
+  "name": "heat advice: air first ignores the kind of PC",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return _cooling_advice(laptop) + [cap]",
+  "new": "    return _cooling_advice(True) + [cap]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_gpu_heat_advice_is_a_laptops_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "heat advice: the GPU finding passes a laptop whatever the PC",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "_heat_fixes(verdict, e.laptop),",
+  "new": "_heat_fixes(verdict, True),",
+  "tests": [
+   "tests/test_analysis_rules.py::test_gpu_heat_advice_is_a_laptops_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "power cap: a desktop's lowered cap blamed on a battery",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        lowered = \"set lower by a quiet mode or a tuning tool\" if e.laptop is False else \"on battery or in a quiet mode\"",
+  "new": "        lowered = \"on battery or in a quiet mode\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_power_cap_lines_name_no_laptop_and_a_desktops_cap_no_battery"
+  ]
+ },
+ {
+  "name": "power cap: an unknown kind's lowered cap read as a desktop's",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        lowered = \"set lower by a quiet mode or a tuning tool\" if e.laptop is False else \"on battery or in a quiet mode\"",
+  "new": "        lowered = \"set lower by a quiet mode or a tuning tool\" if not e.laptop else \"on battery or in a quiet mode\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_power_cap_lines_name_no_laptop_and_a_desktops_cap_no_battery"
+  ]
+ },
+ {
+  "name": "cpu throttle: a desktop told to plug in",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if e.laptop is False:                 # a desktop: no charger or maker's quiet mode, its cooler instead",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_cpu_throttle_advice_and_what_holds_a_slow_cpu_fit_the_kind_of_pc"
+  ]
+ },
+ {
+  "name": "cpu throttle: an unknown kind's slow CPU blamed on a laptop maker",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        outside = (\"a power mode set outside Windows, such as the laptop maker's quiet mode,\" if e.laptop else",
+  "new": "        outside = (\"a power mode set outside Windows, such as the laptop maker's quiet mode,\" if True else",
+  "tests": [
+   "tests/test_analysis_rules.py::test_cpu_throttle_advice_and_what_holds_a_slow_cpu_fit_the_kind_of_pc"
+  ]
+ },
+ {
+  "name": "cpu throttle: an unknown kind given a laptop's advice",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        cooling = _cooling_advice(e.laptop)[::-1]",
+  "new": "        cooling = _cooling_advice(True)[::-1]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_cpu_throttle_advice_and_what_holds_a_slow_cpu_fit_the_kind_of_pc"
+  ]
+ },
+ {
+  "name": "cpu throttle: air before the power source",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        cooling = _cooling_advice(e.laptop)[::-1]",
+  "new": "        cooling = _cooling_advice(e.laptop)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_cpu_throttle_advice_and_what_holds_a_slow_cpu_fit_the_kind_of_pc"
+  ]
+ },
+ {
+  "name": "on battery: always the laptop",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        out.append((\"battery\", f\"the {'laptop' if e.laptop else 'PC'} ran on battery\"",
+  "new": "        out.append((\"battery\", f\"the laptop ran on battery\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_on_battery_names_the_laptop_only_on_a_laptop",
+   "tests/test_analysis_rules.py::test_a_laptop_flag_that_is_not_true_or_false_reads_as_unknown"
+  ]
+ },
+ {
+  "name": "Armoury Crate's quiet mode read on a desktop",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if e.laptop is False:      # the plan switching was read on a laptop only: a desktop's plan is judged by its settings",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "Armoury Crate's quiet mode title always says the laptop",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        return c.conclude(f\"Armoury Crate's quiet mode is holding the {'laptop' if e.laptop else 'PC'} back\",",
+  "new": "        return c.conclude(\"Armoury Crate's quiet mode is holding the laptop back\",",
+  "tests": [
+   "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "Armoury Crate's quiet mode title never says the laptop",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        return c.conclude(f\"Armoury Crate's quiet mode is holding the {'laptop' if e.laptop else 'PC'} back\",",
+  "new": "        return c.conclude(\"Armoury Crate's quiet mode is holding the PC back\",",
+  "tests": [
+   "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_it_switches_to"
+  ]
+ },
+ {
+  "name": "power plan fine: a desktop said to be plugged in",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        mains = \"on mains power\" if e.laptop is False else \"plugged in\"      # a desktop has nothing to unplug",
+  "new": "        mains = \"plugged in\"",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_plan_fine_on_a_pc_without_a_battery_says_mains_power_and_no_battery_saver",
+   "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_only_on_a_laptop"
+  ]
+ },
+ {
+  "name": "power plan fine: a desktop's battery saver said to be off",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if p.get(\"saver\") is False and e.laptop is not False:               # nor a battery to save",
+  "new": "        if p.get(\"saver\") is False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_plan_fine_on_a_pc_without_a_battery_says_mains_power_and_no_battery_saver"
+  ]
+ },
+ {
+  "name": "G-Helper never named",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if _ghelper(e) and (labels.power_mode(p) == \"best_efficiency\" or p.get(\"effective_mode\") == \"better_battery\"):",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "G-Helper blamed for battery saver too",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if _ghelper(e) and (labels.power_mode(p) == \"best_efficiency\" or p.get(\"effective_mode\") == \"better_battery\"):",
+  "new": "        if _ghelper(e):",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "G-Helper not seen through Windows' effective mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if _ghelper(e) and (labels.power_mode(p) == \"best_efficiency\" or p.get(\"effective_mode\") == \"better_battery\"):",
+  "new": "        if _ghelper(e) and labels.power_mode(p) == \"best_efficiency\":",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "G-Helper's switch put after Windows' setting",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            fixes.insert(0, _advice(\"Switch G-Helper to Balanced or Turbo\",",
+  "new": "            fixes.append(_advice(\"Switch G-Helper to Balanced or Turbo\",",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "G-Helper known by its exact name only",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return isinstance(tools, list) and any(isinstance(t, str) and t.lower().startswith(\"ghelper\") for t in tools)",
+  "new": "    return isinstance(tools, list) and any(t == \"GHelper.exe\" for t in tools)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "any tool list read as G-Helper",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return isinstance(tools, list) and any(isinstance(t, str) and t.lower().startswith(\"ghelper\") for t in tools)",
+  "new": "    return isinstance(tools, list) and bool(tools)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "inventory: a renamed G-Helper download missed",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "OEM_PREFIXES = (\"lghub\", \"ghelper\")",
+  "new": "OEM_PREFIXES = (\"lghub\",)",
+  "tests": [
+   "tests/test_machine_inventory.py::test_g_helper_is_listed_by_its_own_name_and_as_a_renamed_download"
+  ]
+ },
+ {
+  "name": "PC details: a PC without a battery said to be plugged in",
+  "file": "lagdoctor/report/html.py",
+  "old": "                   \"mains power (no battery)\" if on_battery is False and inv.get(\"laptop\") is False else",
+  "new": "                   \"mains power (no battery)\" if False else",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
+  ]
+ },
+ {
+  "name": "PC details: an unknown kind said to have no battery",
+  "file": "lagdoctor/report/html.py",
+  "old": "                   \"mains power (no battery)\" if on_battery is False and inv.get(\"laptop\") is False else",
+  "new": "                   \"mains power (no battery)\" if on_battery is False and not inv.get(\"laptop\") else",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
+  ]
+ },
+ {
+  "name": "G-Helper: a tool name that is not text crashes the rule",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "any(isinstance(t, str) and t.lower().startswith(\"ghelper\") for t in tools)",
+  "new": "any(t.lower().startswith(\"ghelper\") for t in tools)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "hybrid copy: a screen already on the card is told to move its cable",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if _is_discrete(shown_on) and not _is_discrete(game):     # the screen is already on the card: the game is not",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_with_the_screen_already_on_the_card_says_to_run_the_game_there_on_any_pc"
+  ]
+ }
+]

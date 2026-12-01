@@ -15,7 +15,8 @@ from lagdoctor.report.charts import fmt_elapsed
 
 STANDARD_SOURCES = ("frames", "system", "gpu", "network", "net_flows")   # DESIGN, result() table
 LOW_FPS_FRAC = 0.80          # LC 2.4 (S18, CHI '23), DECISIONS 2026-11-04: under 80 % of the target is low FPS
-LOW_FPS_NO_REFRESH = 60.0    # [inferred] the target when the display's refresh rate is unknown
+LOW_FPS_BASE_HZ = 60.0       # DECISIONS 2026-11-30, the owner's pick: the target is the refresh up to 60 Hz, and 60
+                             # on a faster screen or an unknown one: players on fast screens still often aim for 60
 OWN_TARGET = ("capped", "vsync")   # the game holds its own rate (a cap, a VSync lock): that rate is its target
 MIXED_FRAC = 0.5             # [inferred] a runner-up with half the leader's lag time or more makes the lag "mixed"
 NET_MIN_EVENTS = 2           # [inferred] (A8) one network event never names the lag "network" on its own ...
@@ -223,9 +224,9 @@ def lag_time(evs: list[LagEvent], findings: list[Finding], stats: dict[str, Any]
 
     - stutter: the stutter events' spans; low_fps: the FPS drops, plus the steady time of a game whose steady
       frame rate (bound "steady_fps": outside stutters and FPS drops, so freezes never lower it, A1) is under 80 %
-      of its target (the refresh rate; a cap or a VSync lock is its own target, so never low FPS), whatever holds
-      it there, the CPU, the GPU or neither (A6). A cadence other programs' GPU work may set is no cap (A7:
-      frames.bound says "unknown" then).
+      of its target (the refresh rate up to 60 Hz, else 60: steady_low_s; a cap or a VSync lock is its own target,
+      so never low FPS), whatever holds it there, the CPU, the GPU or neither (A6). A cadence other programs' GPU
+      work may set is no cap (A7: frames.bound says "unknown" then).
     - pacing: only where a confident pacing finding claims it (a cap's uneven display hold is the cap's setting,
       not the game's pacing), or where any confident finding claims dropped-frame judder (`dropped`: frames never
       shown jerk the picture whichever rule names them, A11); never the time of a stutter or FPS drop (A1).
@@ -258,9 +259,12 @@ def lag_time(evs: list[LagEvent], findings: list[Finding], stats: dict[str, Any]
 
 def steady_low_s(b: dict[str, Any], frames_ok: bool) -> float:
     """The steady seconds that count as low FPS (A6): the steady time of a game whose steady frame rate is under 80 %
-    of its target, whatever holds it there; none for a cap or a VSync lock, which is its own target."""
+    of its target, whatever holds it there; none for a cap or a VSync lock, which is its own target. The target is the
+    refresh rate up to LOW_FPS_BASE_HZ and that base above it or when the refresh is unknown, so under 48 FPS on any
+    screen of 60 Hz or more and under 40 on a 50 Hz one. An FPS drop is still judged against the game's own usual rate
+    (events.fps_target)."""
     fps, hz = rules._fin(b.get("steady_fps")), rules._fin(b.get("refresh_hz"))
-    target = hz if hz is not None and hz > 0 else LOW_FPS_NO_REFRESH
+    target = min(hz, LOW_FPS_BASE_HZ) if hz is not None and hz > 0 else LOW_FPS_BASE_HZ
     if frames_ok and b.get("verdict") not in OWN_TARGET and fps is not None and fps < LOW_FPS_FRAC * target:
         return max(0.0, rules._fin(b.get("steady_s")) or 0.0)
     return 0.0

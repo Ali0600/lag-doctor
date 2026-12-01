@@ -266,8 +266,8 @@
  {
   "name": "power cap counted as throttling",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        c.neutral(\"gpu_telemetry\", f\"the GPU sat at its software power cap {share:.0f}% of the time: the design limit \"",
-  "new": "        c.support(\"gpu_telemetry\", W_DIRECT, f\"the GPU sat at its software power cap {share:.0f}% of the time: the design limit \"",
+  "old": "        c.neutral(\"gpu_telemetry\", f\"the GPU sat at its software power cap {share:.0f}% of the time: the normal limit \"",
+  "new": "        c.support(\"gpu_telemetry\", W_DIRECT, f\"the GPU sat at its software power cap {share:.0f}% of the time: the normal limit \"",
   "tests": [
    "tests/test_analysis_rules.py::test_gpu_throttle_at_the_power_limit_alone_is_normal_not_a_fault"
   ]

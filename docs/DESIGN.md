@@ -962,13 +962,19 @@ about 16 ms and 5–6 % of one CPU per tick here):
   (single samples reached 3,652 %, WT verify log). Game GPU % = the game's busiest engine type on its adapter.
 - `cpu_total_pct` / `cpu_max_core_pct` from `% User Time + % Privileged Time` per CPU over 1 s;
   `cpu_perf_pct` from `% Processor Performance`, `cpu_perf_limit_pct` from `% Performance Limit` (_Total);
-  `thermal_limit_pct` = lowest `% Passive Limit`; `dpc_pct` / `interrupt_pct` = busiest CPU.
+  `thermal_limit_pct` = lowest `% Passive Limit`; `dpc_pct` / `interrupt_pct` = busiest CPU. A PC with no ACPI
+  thermal zone (its set lists no instance on every tick whose collect worked, or the set is not registered:
+  `PDH_CSTATUS_NO_OBJECT`) keeps the thermal columns None and its status `ok` with a note (`sysmon.NO_ZONE`), which
+  the Not measured list names once as the CPU's heat limit; a zone that read and then listed none, or fails another
+  way, is a failed reading as before.
 - `game_focused` from `windows.foreground_pid() == game pid`.
 - `game_pids` (reported for the network tracker) = the target plus any process whose `ppid` chain leads to
   it, `create_time` checked so a reused PID never joins.
 
 **gpu (WT 4.4).** NVML via ctypes at 1 Hz, started only when the game's adapter is the NVIDIA GPU or still
-unknown (do not wake a sleeping dGPU, WT 11.5.7). NVML refreshes its values together every ~500 ms, so each row
+unknown (do not wake a sleeping dGPU, WT 11.5.7). Where the adapters read at the start are a list naming no NVIDIA GPU,
+the session records the source `off`, "Windows lists no NVIDIA GPU on this PC" (`session.NO_NVIDIA`; a failed adapters
+read writes nothing), and the reports leave the NVIDIA charts out and say why once, in Not measured. NVML refreshes its values together every ~500 ms, so each row
 is read just after a refresh (a rate between free-running reads is quantised). `nv_throttle_pct` =
 Δ(cumulative sw_thermal + hw_thermal + hw_power_brake ns) / Δt, and `nv_power_cap_pct` the same for
 sw_power_cap, which during GPU-bound play is the design limit, not throttling (LC 4.1, 4.2); a share over an
@@ -987,7 +993,8 @@ method. A status's high word must be 1 (present); the low word is hundreds of RP
 laptop lacks (no presence word, or the driver's ERROR_INVALID_FUNCTION, as a two-fan laptop answers for the middle
 fan) is never read again and stays None; a failed reading is None for that second (`partial`, counted); 0 RPM is
 a fan standing still. No device (any other PC, CI's runner): `unavailable`, "this PC has no ASUS System Control
-Interface". A device that answers for no fan: `unavailable`, and no rows are kept.
+Interface", and the reports leave the fan chart out and say why once, in Not measured
+(`labels.sources_without_hardware`). A device that answers for no fan: `unavailable`, and no rows are kept.
 
 **network (NE 1–3, 8).** One row per 0.5 s probe round: the gateway, the internet anchor (`1.1.1.1`,
 configurable) and the game server (once `net_flows` reports one, or `--server`) are each pinged once per
@@ -1065,7 +1072,8 @@ os        {name, build, ubr, version}                    e.g. {"name": "Windows 
           update Windows Update last installed, version is DisplayVersion; each None when absent or of another type
 cpu       {name, cores, threads, hybrid, p_threads, e_threads}   GetSystemCpuSetInformation EfficiencyClass
 ram_gb    float                                          GiB to 0.1, GlobalMemoryStatusEx (winapi/memory.py)
-laptop    bool                                           a battery is present
+laptop    bool|None                                      a system battery is present (GetSystemPowerStatus): False is
+          a desktop, None when Windows did not know; the rules word laptop-only advice by it (rules._Env.laptop)
 bios      {version, date}                                HKLM\HARDWARE\DESCRIPTION\System\BIOS's BIOSVersion and
           BIOSReleaseDate (month first) as "2021-04-07"; the firmware's own fields (SMBIOS type 0), read unelevated.
           Nothing else from that key (the system's and the board's names, the SKU); the version itself can carry the
@@ -1714,7 +1722,14 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   (`rules._probable_gpu`, the GPU gate's own reading); else, and under `unknown`, that it could not be judged.
 - `hybrid_copy`: the game rendered on one adapter while its window is on a display driven by the other
   (`HybridPresent = 1` is strong evidence, 0 is not evidence). At the display's rate its summary says the copy costs
-  no frames seen, only delay; its rank stays.
+  no frames seen, only delay; its rank stays. Its advice follows the direction and the kind of PC: a game on the
+  integrated GPU while the discrete one drives the screen is told to run on that GPU (in words: `wrong_gpu` offers the
+  setting); otherwise a laptop is told of its MUX, a desktop to plug the monitor into the card, and an unknown kind
+  both.
+- Laptop-only advice is worded by `inventory.laptop` (`rules._Env.laptop`, read as a strict bool): True keeps the
+  laptop's words, False (a desktop) gets the case's airflow and the CPU cooler instead of "give the laptop more air"
+  and "plug in", and None gets words that fit both (`_heat_fixes`, `cpu_throttle`, the power cap's line, "the PC ran
+  on battery").
 - `gpu_contention`: other programs keep the game's GPU ≥ 10 % busy (median of steady 1 s windows); stronger when
   the game looks starved; names the top other GPU user on the game's adapter.
 - `gpu_throttle`: `nv_throttle_pct` (heat and power brake only); the power cap is context, the power-limit
@@ -1752,7 +1767,11 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   maker's quiet mode: Armoury Crate switches the Windows plan to one named for its mode (163 switches in this
   laptop's System log), so a quiet-named plan while Armoury Crate runs is that mode ("Armoury Crate's quiet mode is
   holding the laptop back"), with the GPU's power limit held below its default as evidence and Armoury's own
-  setting as the advice. GPU heat is never its evidence (that is `gpu_throttle`'s); the switch to Balanced is
+  setting as the advice; never on a desktop (`inventory.laptop` False), where the plan switching was never read.
+  G-Helper keeps the plan Balanced and pairs its Silent mode with Windows' Best power efficiency by default, so where
+  the power mode was set to save power and a G-Helper process runs (`inventory.oem.tools`, matched by the `ghelper`
+  prefix), the advice leads with "Switch G-Helper to Balanced or Turbo" before the Windows setting. GPU heat is never
+  its evidence (that is `gpu_throttle`'s); the switch to Balanced is
   offered only for a plan whose own settings hold the PC back. `gpu_throttle` takes the same problems as a hint,
   but never a CPU-only plan setting (a cap, boost off). The power mode (the slider) is cited and advised only where
   the plan has one: never on a High performance or Power saver type plan (`inventory.power.personality`;
@@ -1936,8 +1955,10 @@ last second, which the relay counts as `unattributed_bytes` once the child has g
 
 ### Lag type and headline (analysis/diagnose.py)
 - Lag time per category: **stutter** = stutter spans; **low FPS** = fps_drop spans, plus the steady time when the
-  steady rate (`bound.steady_fps`, so freezes never lower it) is under 80 % of the target (the refresh rate; 60 Hz
-  when unknown) for every verdict except `capped` and `vsync`, whose own cap or lock is the target; **pacing** =
+  steady rate (`bound.steady_fps`, so freezes never lower it) is under 80 % of the target (the refresh rate up to
+  60 Hz, and 60 above it or when unknown: under 48 FPS on any screen of 60 Hz or more, the owner's base, DECISIONS
+  2026-11-30) for every verdict except `capped` and `vsync`, whose own cap or lock is the target; fps_drop spans stay
+  judged against the game's own rate; **pacing** =
   pacing claimed by a confident pacing finding or dropped-frame judder, minus stutter and fps_drop spans;
   **network** = network events without router-only losses (unless an internet, server or non-local gap overlaps)
   and without "local" gaps, named only with ≥ 2 events or ≥ max(1 s, 1 % of the capture).
@@ -2055,7 +2076,8 @@ itself: the fixes' own messages name internal values, which the terminal prints 
 - **HTML** (`report/html.py`): one self-contained file (inline CSS + SVG, no script, no URL), light/dark via
   `prefers-color-scheme`: the player's note under the header when the capture has one ("Your note: ...", through
   `e()`, never as prose), verdict, stat tiles, frame-time chart (main swap chain only) with stutters and marks,
-  CPU/GPU chart, fan chart (an ASUS laptop's fans in RPM; elsewhere "Not measured" with the reason), VRAM chart,
+  CPU/GPU chart, fan chart (an ASUS laptop's fans in RPM; left out on a PC with no ASUS device, "Not measured" with
+  the reason where the reader failed), VRAM chart,
   ping chart (lost pings from the collector's own record), marks on every time chart,
   finding cards, marked moments, worst moments, checked-and-fine, system snapshot, not measured. Each section
   falls back to a note on odd values instead of failing the page.

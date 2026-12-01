@@ -219,8 +219,8 @@ class GpuPreferenceFix(StringFieldFix):
               "numbers (0 unspecified, 1 minimum power, 2 high performance), not this registry format. Some "
               "games (OpenGL, some Vulkan) pick a GPU themselves and ignore it.")
     description = ("Sets the per-app graphics preference for the game's exe (the same setting as Settings > "
-                   "System > Display > Graphics) to high performance, so a hybrid laptop renders it on the "
-                   "discrete GPU. Other fields in the same value are kept. Windows applies it the next time the "
+                   "System > Display > Graphics) to high performance, so a PC with two GPUs renders it on the "
+                   "discrete one. Other fields in the same value are kept. Windows applies it the next time the "
                    "game starts, and lag-doctor checks which GPU the game really used in the next capture. "
                    + caveat)
 

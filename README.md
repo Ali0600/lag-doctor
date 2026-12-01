@@ -217,8 +217,9 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   game-server tracker does not).
 - **Frame caps a hair under the refresh rate** (about 143.3–144 FPS on a 144 Hz screen) can still count a
   frame held one refresh longer than usual as a stutter.
-- **The low-frame-rate threshold** (80 % of the refresh rate) comes from a study of 60–120 Hz screens and is
-  not tuned above that.
+- **The low-frame-rate threshold** is 80 % of a 60 FPS base: a steady rate under 48 FPS is low on any screen of
+  60 Hz or more, since most players aim for 60 FPS whatever their screen. A faster game held back below its screen's
+  rate is still named by the GPU or CPU limit findings, and a sudden dip is judged against the game's own usual rate.
 - **Time behind another window is not judged.** While another window is in front and covers the game's, Windows
   shows almost none of its frames, so lag-doctor leaves that time out, and the verdict says how long it was (or, if
   that was all of it, that frame timing could not be judged). Only which window is in front is recorded, not what

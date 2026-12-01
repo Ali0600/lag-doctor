@@ -288,6 +288,10 @@ class _Env:
         self.adapters = [a for a in self.inv.get("adapters") or [] if isinstance(a, dict) and a.get("software") is not True]
         self.game_adapter = self.adapter(self.target.get("adapter_luid"))
         self.power = _dict(self.inv.get("power"))
+        # The inventory's "laptop" (power.battery_present): True with a system battery, False for a PC without one (a
+        # desktop), None when unknown. Advice meant for a laptop says so only for True; None words fit both kinds.
+        laptop = self.inv.get("laptop")
+        self.laptop = laptop if isinstance(laptop, bool) else None
         self.settings = _dict(self.inv.get("settings"))
         self.game = _dict(self.inv.get("game"))
         self.offline = ev_mod.game_offline(cap)       # the game received nothing over the network (events.py)
@@ -843,10 +847,24 @@ def _hybrid_copy(cap: Capture, ctx: dict) -> Any:
                                   "game creates its swap chain while lag-doctor records")   # PM 9
     oem = [t for t in _dict(e.inv.get("oem")).get("tools") or [] if isinstance(t, str)]
     armoury = any("armoury" in t.lower() for t in oem)
-    fixes = [_advice("Let the discrete GPU drive the screen directly",
-                     "Use the laptop's MUX / dGPU-only mode" + (" (Armoury Crate GPU mode \"Ultimate\")" if armoury
-                                                                else "") + "; switching usually needs a reboot."),
-             _advice("Or play on a monitor wired to the discrete GPU", "Its frames then need no copy.")]
+    ultimate = " (Armoury Crate GPU mode \"Ultimate\")" if armoury else ""
+    if _is_discrete(shown_on) and not _is_discrete(game):     # the screen is already on the card: the game is not
+        fixes = [_advice(f"Run the game on {_name(shown_on)}",
+                         "The screen is already on that GPU, so a game rendering there needs no copy: set the game "
+                         "to High performance in Windows' graphics settings or the GPU maker's control panel.")]
+    elif e.laptop is False:         # a desktop: the screen hangs off the motherboard's port, so move the cable
+        card = (_name(game, "") if _is_discrete(game) else "") or "the graphics card"
+        fixes = [_advice("Plug the monitor into the graphics card",
+                         f"Use a port on {card} itself, not the motherboard's: its frames then need no copy.")]
+    elif e.laptop is None:          # either kind: the card's own port, or a laptop's MUX
+        fixes = [_advice("Let the discrete GPU drive the screen directly",
+                         "Plug the screen into the graphics card's own port, or on a laptop use its MUX / dGPU-only "
+                         f"mode{ultimate}; switching usually needs a reboot."),
+                 _advice("Or play on a monitor wired to the discrete GPU", "Its frames then need no copy.")]
+    else:
+        fixes = [_advice("Let the discrete GPU drive the screen directly",
+                         "Use the laptop's MUX / dGPU-only mode" + ultimate + "; switching usually needs a reboot."),
+                 _advice("Or play on a monitor wired to the discrete GPU", "Its frames then need no copy.")]
     cost = (f"At {e.avg_fps:.0f} FPS the game already reaches the {e.refresh:.0f} Hz display, so the copy costs it no "
             "frames now, but it adds delay." if _gpu_reaches_display(e) else "That costs frame rate and adds delay.")
     return c.conclude(f"Frames are copied from {_name(game)} to {_name(shown_on)}, which drives the screen",
@@ -1485,7 +1503,8 @@ def _gpu_throttle(cap: Capture, ctx: dict) -> Any:
     verdict = attribute.fan_verdict(cap) if held else None
     res = c.conclude("The GPU slows down from heat or power limits",
                      f"The NVIDIA driver held the GPU's clock down for much of {c.env.part}, which lowers the frame "
-                     "rate while the GPU is the limit.", _heat_fixes(verdict), _first_cause_ids(e, ("gpu_throttle",)))
+                     "rate while the GPU is the limit.", _heat_fixes(verdict, e.laptop),
+                     _first_cause_ids(e, ("gpu_throttle",)))
     if isinstance(res, Finding):        # how deep, second: context after scoring, never a point for or against
         depth = _nv_depth_text(e, power=limited and not held)
         if depth:
@@ -1496,9 +1515,23 @@ def _gpu_throttle(cap: Capture, ctx: dict) -> Any:
     return res
 
 
-def _heat_fixes(v: attribute.FanVerdict | None) -> list[FixSuggestion]:
+def _cooling_advice(laptop: bool | None) -> list[FixSuggestion]:
+    """More air, then the power source and mode, worded for the kind of PC (_Env.laptop): a laptop's (True), a
+    desktop's (False: no charger and no maker's quiet mode, so that item goes), or words that fit both (None)."""
+    if laptop is False:
+        return [_advice("Give the case more air flow", "Keep its fans and dust filters clean and unblocked, and check "
+                        "the graphics card's own fans speed up when it is hot.")]
+    if laptop is None:
+        return [_advice("Give the PC more air", "Keep its vents and fans clear of dust; raise a laptop's back."),
+                _advice("On a laptop, plug in and use the maker's performance mode rather than a quiet or silent one")]
+    return [_advice("Give the laptop more air", "Raise its back, keep the vents clear and clean."),
+            _advice("Plug in, and use the maker's performance mode rather than a quiet or silent one")]
+
+
+def _heat_fixes(v: attribute.FanVerdict | None, laptop: bool | None) -> list[FixSuggestion]:
     """The GPU heat finding's advice, led by what the fans say (attribute.fan_verdict): cleaning when the CPU and GPU
-    fans likely ran at full speed, the maker's own fan mode when one was held back, else air first."""
+    fans likely ran at full speed, the maker's own fan mode when one was held back, else air first. Only an ASUS
+    laptop's fans are read, so those two keep a laptop's words; air first is worded for the kind of PC."""
     air = _advice("Give the laptop more air", "Raise its back, keep the vents clear and clean.")
     plug = _advice("Plug in, and use the maker's performance mode rather than a quiet or silent one")
     cap = _advice("Cap the frame rate a little lower", "A capped GPU runs cooler and holds its clock.")
@@ -1513,7 +1546,7 @@ def _heat_fixes(v: attribute.FanVerdict | None) -> list[FixSuggestion]:
                         f"fan curve: {fans} did not keep up while the GPU was hot."
                         + (" A fan that still stands still there needs a repair." if v.stopped else "")),
                 air, plug, cap]
-    return [air, plug, cap]
+    return _cooling_advice(laptop) + [cap]
 
 
 def _power_cap_item(c: _Case) -> bool:
@@ -1535,13 +1568,15 @@ def _power_cap_item(c: _Case) -> bool:
     limit = st.median(limits) if limits else None
     default = _fin(_dict(e.inv.get("nvidia")).get("power_default_w"))
     if share >= NV_THROTTLE_PCT and limit is not None and default and limit < default:
+        # a desktop has no battery, so its lower cap comes from a quiet mode or a tuning tool (an overclocking utility)
+        lowered = "set lower by a quiet mode or a tuning tool" if e.laptop is False else "on battery or in a quiet mode"
         c.support("gpu_telemetry", W_STEADY, f"the GPU sat at its power cap {share:.0f}% of the time with the cap at "
-                                             f"{limit:.0f} W, below its {default:.0f} W default (on battery or in a "
-                                             f"quiet mode){only}", share, "%", NV_THROTTLE_PCT)   # LC 4.2
+                                             f"{limit:.0f} W, below its {default:.0f} W default ({lowered}){only}",
+                  share, "%", NV_THROTTLE_PCT)   # LC 4.2
         return True
     if share > 0:
-        c.neutral("gpu_telemetry", f"the GPU sat at its software power cap {share:.0f}% of the time: the design limit "
-                                   "of a GPU-bound laptop, not throttling"   # LC 4.1
+        c.neutral("gpu_telemetry", f"the GPU sat at its software power cap {share:.0f}% of the time: the normal limit "
+                                   "of a GPU running flat out, not throttling"   # LC 4.1
                   + ("" if default else "; whether the cap was below the GPU's default was not recorded") + only,
                   share, "%", NV_THROTTLE_PCT)
     return False
@@ -1616,14 +1651,19 @@ def _cpu_throttle(cap: Capture, ctx: dict) -> Any:
     if _dict(e.causes.get("cpu_throttle")).get("label") == "supports":       # LC 4.5: as gpu_throttle
         _event_link(c, "cpu_throttle", "cpu_limits", "the CPU slowing down")
     _quiet_power_hint(c, gpu=False)
-    fixes = [_advice("Plug in, and use the maker's performance mode rather than a quiet or silent one"),
-             _advice("Give the laptop more air", "Raise its back, keep the vents clear and clean."),
-             _advice("Cap the frame rate a little lower", "Less CPU work per second means less heat.")]
+    if e.laptop is False:                 # a desktop: no charger or maker's quiet mode, its cooler instead
+        cooling = [_advice("Check the CPU cooler", "Make sure its fan spins and its heatsink and the case's filters are "
+                           "free of dust.")]
+        outside = "a power limit or eco mode set outside Windows, in the BIOS or the board maker's tool,"
+    else:                                 # the power source and mode first here, then air
+        cooling = _cooling_advice(e.laptop)[::-1]
+        outside = ("a power mode set outside Windows, such as the laptop maker's quiet mode," if e.laptop else
+                   "a power mode set outside Windows, such as a laptop maker's quiet mode or a power limit in the BIOS,")
+    fixes = cooling + [_advice("Cap the frame rate a little lower", "Less CPU work per second means less heat.")]
     if slow and not held:                 # only the level: no limit Windows saw, so no heat or power claim either
         return c.conclude("The CPU ran below its base clock",
                           f"The processor ran below its base clock for most of {e.part} while Windows reported no "
-                          "limit; a power mode set outside Windows, such as the laptop maker's quiet mode, can hold it "
-                          "there.", fixes, _first_cause_ids(e, ("cpu_throttle",)))
+                          f"limit; {outside} can hold it there.", fixes, _first_cause_ids(e, ("cpu_throttle",)))
     return c.conclude("The CPU slows down from heat or power limits",
                       "Windows reported the processor running below its full speed while the game needed it.", fixes,
                       _first_cause_ids(e, ("cpu_throttle",)))
@@ -1767,7 +1807,8 @@ def _power_problems(e: _Env) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     if p.get("on_battery") is True:
         pct = fa._bounded(p.get("battery_pct"))
-        out.append(("battery", "the laptop ran on battery" + (f" ({pct:.0f}%)" if pct is not None else "")))
+        out.append(("battery", f"the {'laptop' if e.laptop else 'PC'} ran on battery"
+                    + (f" ({pct:.0f}%)" if pct is not None else "")))
     if p.get("saver") is True:
         out.append(("saver", "battery saver is on"))
     mode = p.get("effective_mode")
@@ -1824,9 +1865,18 @@ def _oem_quiet_mode(e: _Env) -> str | None:
     while Armoury Crate runs is its quiet mode, whatever the plan's own Windows settings say."""
     name = _text(e.power.get("scheme_name"), 80)
     tools = [t for t in _dict(e.inv.get("oem")).get("tools") or [] if isinstance(t, str)]
+    if e.laptop is False:      # the plan switching was read on a laptop only: a desktop's plan is judged by its settings
+        return None
     if name and _has_word(name, QUIET_PLAN_WORDS) and any("armoury" in t.lower() for t in tools):
         return name
     return None
+
+
+def _ghelper(e: _Env) -> bool:
+    """G-Helper ran while lag-doctor recorded (inventory oem.tools), under its own name or a renamed download such as
+    "GHelper (1).exe". A tool alone is never a problem: only what it set is."""
+    tools = _dict(e.inv.get("oem")).get("tools")
+    return isinstance(tools, list) and any(isinstance(t, str) and t.lower().startswith("ghelper") for t in tools)
 
 
 def _gpu_limit_lowered(e: _Env) -> tuple[float, float] | None:
@@ -1881,8 +1931,9 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
     quiet_mode = _oem_quiet_mode(e)
     if not problems:
         name = _text(p.get("scheme_name"), 80)
-        parts = ["plugged in" if p.get("on_battery") is False else "power source unknown"]
-        if p.get("saver") is False:
+        mains = "on mains power" if e.laptop is False else "plugged in"      # a desktop has nothing to unplug
+        parts = [mains if p.get("on_battery") is False else "power source unknown"]
+        if p.get("saver") is False and e.laptop is not False:               # nor a battery to save
             parts.append("battery saver off")
         if name:
             parts.append(f"power plan \"{name}\"" + (", whose own settings let the CPU run at full speed"
@@ -1929,12 +1980,20 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
     if labels.plan_has_power_mode(p) is not False and (labels.power_mode(p) == "best_efficiency"
                                                          or p.get("effective_mode") in LOW_POWER_MODES):
         fixes.append(_advice("Set the power mode to Best performance", "Settings > System > Power & battery."))
+        # G-Helper's Silent mode switches Windows' power mode to Best power efficiency by default, and sets it again
+        # each time it applies its own mode (G-Helper's source at f4b1435: app/Mode/ModeControl.cs, SetPerformanceMode;
+        # app/Mode/PowerNative.cs, SetPowerMode), so its own mode is the one to change, first.
+        if _ghelper(e) and (labels.power_mode(p) == "best_efficiency" or p.get("effective_mode") == "better_battery"):
+            fixes.insert(0, _advice("Switch G-Helper to Balanced or Turbo",
+                                    "G-Helper looks to have set this: by default it pairs its Silent mode with "
+                                    "Windows' Best power efficiency, and Silent also lowers the laptop's own fan and "
+                                    "power mode, which Windows' power mode setting does not change."))
     if quiet_mode:
         fixes.append(_advice("Set Armoury Crate's operating mode to Performance or Turbo",
                              "Its quiet mode lowers fan speed and power limits, which no Windows plan setting shows."))
     windows = [text for kind, text in problems if kind != "oem"]
     if not windows:                           # only the maker's quiet mode
-        return c.conclude("Armoury Crate's quiet mode is holding the laptop back",
+        return c.conclude(f"Armoury Crate's quiet mode is holding the {'laptop' if e.laptop else 'PC'} back",
                           f"The active power plan \"{quiet_mode}\" is the one Armoury Crate switches to in its quiet "
                           "mode, which lowers fan speed and power limits, so the CPU and GPU run slower to stay quiet.",
                           fixes)

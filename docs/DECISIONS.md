@@ -2,6 +2,17 @@
 
 ## Backlog: alternatives worth trying later
 
+- **Read the power mode again when the recording stops**, and say when it moved: the power plan, the slider and the
+  effective mode are read once, at the start, and on an ASUS laptop recordings have shown fans and a GPU power limit
+  that rose after it, so "the power mode was Best power efficiency" may describe only the first minute
+  (2026-11-30, PCs unlike the owner's). Revisit hook: `session.py`'s power read at the start and `rules._power_plan`.
+- **Name a maker's tool whose quiet mode leaves no sign in Windows** (Lenovo Legion Toolkit on its default mapping,
+  Alienware Command Center, MSI Center on a desktop) as a hedged hint beside a heat or power-limit finding that already
+  fired, once their process names have a primary source (2026-11-30). Revisit hook: `inventory.OEM_TOOLS` and
+  `rules._heat_fixes`.
+- **Decide a missing NVIDIA GPU from an older capture too**, from its inventory's adapters, for captures saved before
+  the session wrote the reason (2026-11-30). Worth it only if older captures from other PCs turn up. Revisit hook:
+  `labels.sources_without_hardware`.
 - **Let short gaps in the GPU readings still clear Game Bar** (a few missing seconds in a long part), as a review
   suggested: Game Bar's recording runs without a break while the game runs, so a gap of a few seconds cannot hide it.
   Worth it if recordings with missing GPU readings turn up; none of the owner's 51 had one (2026-11-30). Revisit hook:
@@ -256,6 +267,82 @@
   after "Keep the MSI", with `id-token` and `attestations` rights), so anyone can check which workflow and commit built
   the file; worth trying with signing. Release immutability, a repository setting that is the owner's, would attest
   each published release on its own (2026-11-26, Stage 5). Revisit hook: ci.yml's msi job.
+
+---
+
+## 2026-11-30: PCs unlike the owner's: a 60 FPS base for low frame rate, desktop advice and absent hardware
+
+The owner picked ROADMAP's "PCs unlike the owner's" ("PCs unlike mine"). A read of the code showed what a desktop, a
+PC with no NVIDIA GPU, or a PC that is not an ASUS laptop met: laptop advice, empty NVIDIA and fan cards, a "partial"
+system sampler for a thermal zone it does not have, and "Low frame rate" for 180 FPS on a 240 Hz screen.
+
+**The low-frame-rate bar on a fast screen.** A steady rate was low under 80 % of the refresh rate, with no ceiling.
+- **A 60 Hz base: low under 80 % of min(refresh, 60), so under 48 FPS on any screen of 60 Hz or more (the owner's
+  choice)**. Offered a ceiling at 144, 120 or 165 Hz, the owner answered: "60 Hz should be the base, it is more
+  common for people have a monitor with high Hz rates but still target 60fps". Then, asked whether that meant under 48
+  or under 60, "Under 48 FPS". The 48-59 FPS a 144 Hz screen used to call low is still named by the GPU and CPU limit
+  findings, which keep the real refresh. Revisit hook: `diagnose.steady_low_s`, `LOW_FPS_BASE_HZ`.
+- **Under 60 FPS (rejected by the owner)**: a game holding 57-59 FPS would be called low.
+- **A ceiling at 144 Hz (rejected by the owner)**: it would have changed nothing at or below 144 Hz.
+- **A ceiling at 120 Hz, the top of the one study behind the 80 % rule (rejected by the owner)**.
+- **A ceiling at 165 Hz (rejected by the owner)**.
+- **Dips judged against the bar too (rejected by the owner, who chose "Yes, as today")**: a fall from 144 to 90 FPS
+  for a few seconds is still an `fps_drop`, judged against the game's own normal rate, so its cause is still named.
+
+The forks below were the lead's defaults; the owner was not asked.
+
+**What a PC whose kind is unknown is told** (`inventory.laptop` None: Windows did not know if a battery is present).
+- **Wording that fits both kinds (chosen)**: "Give the PC more air", "On a laptop, plug in...". It is right either way,
+  and None is rare: every recording since the inventory began holds the flag. Revisit hook: `rules._Env.laptop`.
+- **The laptop wording (rejected)**: a known-wrong line for a desktop Windows could not classify.
+- **No advice that depends on the kind (rejected)**: it drops useful advice (cleaning, a frame cap) with it.
+
+**What replaces "Plug in, and use the maker's performance mode" on a desktop.**
+- **Nothing for GPU heat; "Check the CPU cooler" for CPU throttling (chosen)**: no source gives a desktop equivalent
+  of a laptop maker's performance mode.
+- **"The board maker's performance mode" (rejected)**: it would claim tool behaviour nobody measured.
+
+**Armoury Crate's quiet mode on a desktop** (ASUS boards ship Armoury Crate too).
+- **Not inferred on a desktop (chosen)**: the 163 plan switches behind the inference were read on this laptop only, so
+  a desktop's quiet-named plan is judged by its settings and name, as on any PC.
+- **Inferred, worded "the PC" (rejected)**: it would tell a desktop to change a mode it may not have.
+
+**How lag-doctor knows a PC is a laptop.**
+- **A system battery, as recorded since the inventory began (chosen)**: old recordings get the right advice too.
+- **A second signal, SMBIOS's chassis type or a lid (deferred)**: it needs its own source and a live readout first,
+  and helps only new recordings. Revisit hook: `inventory.py`'s `laptop` entry.
+
+**Where "no NVIDIA GPU" is decided.**
+- **At record time (chosen)**: the session writes the gpu source `off`, "Windows lists no NVIDIA GPU on this PC", next
+  to the frames and network `off` entries, when the adapters read at the start are a list naming no NVIDIA GPU. A
+  failed adapters read proves nothing and writes nothing. "Lists", not "has": a laptop's NVIDIA GPU switched off in an
+  Eco mode is not listed either. Revisit hook: `session._lists_no_nvidia`.
+- **At view time, from the inventory (deferred, Backlog)**: it would cover older captures too, but every renderer would
+  have to call it.
+
+**What hides a chart.**
+- **Only the exact reason of absent hardware (chosen)**: the gpu source `off` with the reason above, the fans source
+  `unavailable` with the fan reader's no-device reason (`labels.sources_without_hardware`). A failure, refused access,
+  NVML missing on an NVIDIA PC or a game on another GPU keep their card, which says why it is empty.
+- **Any `off` source (rejected)**: it would also hide a choice such as `--no-network`.
+- **The fan reader's no-device state changed to `off` (rejected)**: it changes the source contract for no gain.
+
+**A PC with no ACPI thermal zone.**
+- **A note in the system sampler's status, which stays `ok`, and one line in Not measured (chosen)**: the line names
+  only the CPU's heat limit, since every other system column was read. A set that is not registered
+  (`PDH_CSTATUS_NO_OBJECT`) counts as absent too; a zone that read and then vanished, or fails another way, is still a
+  failed reading. A review found that the note first reached no report; Not measured now reads it.
+- **A new `thermal_zone` key in the capture (deferred)**: no rule needs it yet. Revisit hook: `sysmon.NO_ZONE`.
+
+**Another maker's quiet mode.** The ROADMAP planned to widen the Armoury Crate check by process name.
+- **G-Helper named where the power-mode overlay already shows its Silent mode (chosen)**: G-Helper keeps the plan
+  Balanced and pairs Silent with Windows' Best power efficiency by default (its `ModeControl.cs` and `PowerNative.cs`),
+  which `power_plan` already reads. So when G-Helper runs, `power_plan` leads with "Switch G-Helper to Balanced or
+  Turbo", whose Silent mode also lowers the firmware's own fan and power mode, and keeps the Windows fix after it.
+- **By process name alone (rejected)**: under G-Helper the plan stays Balanced (its `PowerNative.cs`), so a
+  quiet-named plan never appears, and no primary source shows Lenovo, MSI, HP or Dell tools switching to one.
+- **A hedged hint for tools whose quiet mode is firmware only (deferred, Backlog)**: their process names have no
+  primary source yet.
 
 ---
 
