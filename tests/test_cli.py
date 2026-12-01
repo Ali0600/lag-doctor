@@ -1507,6 +1507,7 @@ from lagdoctor.capture.base import Collector
 
 sess.CAPTURE_LOCK_NAME = lock_name
 tracelock.NAME = "Global" + lock_name[len("Local"):]       # this test's own trace lock too, never the PC's
+sess._read_power_end = lambda: None      # tests/conftest.py's stand-in: a made-up inventory meets no real power read
 
 
 class Slow(Collector):

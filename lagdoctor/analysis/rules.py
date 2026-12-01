@@ -158,6 +158,8 @@ PLAN_BOOST_OFF = 0           # PERFBOOSTMODE 0 = Disabled
 PLAN_COOLING_PASSIVE = 0     # SYSCOOLPOL 0 = Passive: slow the CPU before speeding up the fans (Windows' battery default)
 LOW_POWER_MODES = ("battery_saver", "better_battery")    # LC 4.12: effective mode 0 / 1
 PLAN_KINDS = frozenset({"plan_cpu", "plan_cooling", "plan_name"})   # _power_problems' kinds a plan switch fixes
+EFFECTIVE_MODES_MASKING = ("game_mode", "mixed_reality")   # Windows' effective mode while a game or headset has the PC
+BOTH_READS = ", read when the recording started and again when it stopped"   # power_plan: inventory power and power_end
 HARD_DISK = "HDD"            # DESIGN inventory game.media (WT 9.5)
 SOLID_STATE = "SSD"
 # Values that end up in a fix's params come from the capture file, so they are checked for shape first.
@@ -1590,7 +1592,8 @@ def _power_cap_item(c: _Case) -> bool:
 def _quiet_power_hint(c: _Case, *, gpu: bool) -> None:
     """LC 4.2, 4.5, 4.12: a quiet power plan, battery or power saving make throttling more likely (static, +1). For
     the GPU never a CPU-only plan setting (its cap, boost off): a Windows plan sets no GPU limit."""
-    for kind, why in _power_split(c.env)[0]:     # held at both reads, where the stop's was read
+    held, held_end = _power_split(c.env)[:2]
+    for kind, why in held + held_end:        # what held, on either read's word
         if gpu and kind == "plan_cpu":
             continue
         c.support("static", W_STATIC, why)
@@ -1925,40 +1928,60 @@ def _better_scheme(e: _Env, p: dict | None = None) -> tuple[str, str] | None:
     return None
 
 
+def _power_group(kind: str) -> str:
+    """The setting a kind of _power_problems is about: the plan's own settings and its name are one, the plan."""
+    return "plan" if kind in PLAN_KINDS else kind
+
+
 def _unread_power_kinds(e: _Env, p: dict) -> set[str]:
     """The kinds of _power_problems that the power settings `p` cannot show either way, since what each is judged from
-    was not read there: a read missing a kind tells nothing of it, so the kind never counts as gone or new by it. A
-    plan whose own settings were read is never judged by its name, and one whose settings were not, never by them."""
+    was not read there, or never shows it: a read missing a kind tells nothing of it, so the kind never counts as gone
+    or new by that read. A plan whose own settings were read is never judged by its name, and one whose settings were
+    not, never by them; on battery a passive plan is Windows' own default, never a problem there. Windows' effective
+    mode while a game or a headset has the PC says nothing of the power mode set, so it judges nothing."""
     out = set()
     if p.get("on_battery") is None:
         out.add("battery")
     if p.get("saver") is None:
         out.add("saver")
     if labels.power_mode(p) is None and not (labels.plan_has_power_mode(p) is False
-                                             and p.get("effective_mode") is not None):
+                                             and p.get("effective_mode") not in (None,) + EFFECTIVE_MODES_MASKING):
         out.add("mode")
     out |= {"plan_cpu", "plan_cooling"} if _plan_held_back(e, p) is None else {"plan_name"}
+    if p.get("on_battery") is True:
+        out.add("plan_cooling")
     if _text(p.get("scheme_name"), 80) is None:
         out |= {"oem", "plan_name"}
     return out
 
 
 def _power_split(e: _Env) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[tuple[str, str]],
-                                   list[tuple[str, str]]]:
-    """The power problems by kind, from the settings read as the recording started and again as it stopped (inventory
-    power_end): (held, held on the stop's word, start only, stop only). Held: both reads show it, in the start's words.
-    Held on the stop's word: the stop's read shows it where the start's could not judge it. Start only and stop only:
-    the other read could judge it and did not show it. A capture without the stop's read holds the start's alone."""
+                                   list[tuple[str, str]], set[str]]:
+    """The power problems from the settings read as the recording started and again as it stopped (inventory
+    power_end), compared by the setting each is about (_power_group): (held, held on the stop's word, start only, stop
+    only, the settings both reads showed a problem of). Held: both reads show the setting holding the PC back, said in
+    the start's words, or the start's read alone does where the stop's could not judge the kinds it showed. Held on the
+    stop's word: the stop's read alone shows it, where the start's could not judge it. Start only and stop only: the
+    other read could judge it and showed nothing of it. A capture without the stop's read holds the start's alone."""
     start = _power_problems(e)
     if e.power_end is None:
-        return start, [], [], []
+        return start, [], [], [], set()
     end = _power_problems(e, e.power_end)
-    start_kinds, end_kinds = {k for k, _ in start}, {k for k, _ in end}
     unread_start, unread_end = _unread_power_kinds(e, e.power), _unread_power_kinds(e, e.power_end)
-    return ([(k, t) for k, t in start if k in end_kinds or k in unread_end],
-            [(k, t) for k, t in end if k not in start_kinds and k in unread_start],
-            [(k, t) for k, t in start if k not in end_kinds and k not in unread_end],
-            [(k, t) for k, t in end if k not in start_kinds and k not in unread_start])
+    start_groups, end_groups = {_power_group(k) for k, _ in start}, {_power_group(k) for k, _ in end}
+
+    def judged(items: list[tuple[str, str]], group: str, unread: set[str]) -> bool:
+        """The other read could judge every kind of `group` that `items` show."""
+        return not ({k for k, _ in items if _power_group(k) == group} & unread)
+    return ([(k, t) for k, t in start
+             if _power_group(k) in end_groups or not judged(start, _power_group(k), unread_end)],
+            [(k, t) for k, t in end
+             if _power_group(k) not in start_groups and not judged(end, _power_group(k), unread_start)],
+            [(k, t) for k, t in start
+             if _power_group(k) not in end_groups and judged(start, _power_group(k), unread_end)],
+            [(k, t) for k, t in end
+             if _power_group(k) not in start_groups and judged(end, _power_group(k), unread_start)],
+            start_groups & end_groups)
 
 
 def _power_fixes(e: _Env, p: dict, kinds: set[str]) -> list[FixSuggestion]:
@@ -1996,12 +2019,28 @@ def _power_fixes(e: _Env, p: dict, kinds: set[str]) -> list[FixSuggestion]:
 
 def _both_reads_fixes(e: _Env, from_start: list[tuple[str, str]],
                       from_end: list[tuple[str, str]]) -> list[FixSuggestion]:
-    """_power_fixes for the problems the start's read showed, then for those the stop's read showed. Their kinds never
-    overlap, and no two kinds share a fix."""
+    """_power_fixes for the problems the start's read showed, then for those the stop's read showed. _power_split never
+    puts one setting on both sides, so no fix comes twice: only the plan's kinds share one, and they are one setting."""
     fixes = _power_fixes(e, e.power, {k for k, _ in from_start})
     if e.power_end is not None and from_end:
         fixes += _power_fixes(e, e.power_end, {k for k, _ in from_end})
     return fixes
+
+
+def _cleared_power_parts(e: _Env, p: dict) -> dict[str, str]:
+    """What power_plan's cleared text says of the power settings `p`, by setting, in the order it says them."""
+    out = {"source": ("on mains power" if e.laptop is False else "plugged in")      # a desktop has nothing to unplug
+                     if p.get("on_battery") is False else "power source unknown"}
+    if p.get("saver") is False and e.laptop is not False:               # nor a battery to save
+        out["saver"] = "battery saver off"
+    name = _text(p.get("scheme_name"), 80)
+    if name:
+        out["plan"] = f"power plan \"{name}\"" + (", whose own settings let the CPU run at full speed"
+                                                  if _plan_held_back(e, p) == [] else "")
+    mode = labels.power_mode(p)          # a plan type without the slider has no power mode to cite
+    if mode:
+        out["mode"] = f"power mode {mode.replace('_', ' ')}"
+    return out
 
 
 def _power_plan(cap: Capture, ctx: dict) -> Any:
@@ -2012,39 +2051,40 @@ def _power_plan(cap: Capture, ctx: dict) -> Any:
     if not known:
         c.lack("static", W_DIRECT, "the power settings were not read")
         return c.conclude()
-    held_start, held_end, gone, came = _power_split(e)
+    held_start, held_end, gone, came, both = _power_split(e)
     problems = held_start + held_end
-    held = _plan_held_back(e)
-    both = ", read when the recording started and again when it stopped" if e.power_end is not None else ""
     if not problems and not gone and not came:
-        name = _text(p.get("scheme_name"), 80)
-        mains = "on mains power" if e.laptop is False else "plugged in"      # a desktop has nothing to unplug
-        parts = [mains if p.get("on_battery") is False else "power source unknown"]
-        if p.get("saver") is False and e.laptop is not False:               # nor a battery to save
-            parts.append("battery saver off")
-        if name:
-            parts.append(f"power plan \"{name}\"" + (", whose own settings let the CPU run at full speed"
-                                                     if held == [] else ""))
-        mode = labels.power_mode(p)          # a plan type without the slider has no power mode to cite
-        if mode:
-            parts.append(f"power mode {mode.replace('_', ' ')}")
-        c.against("static", W_DIRECT, ", ".join(parts) + both)
+        said = _cleared_power_parts(e, p)
+        text = ", ".join(said.values())
+        if e.power_end is not None:
+            end = _cleared_power_parts(e, e.power_end)
+            changed = [v for k, v in end.items() if said.get(k) != v]
+            text += (BOTH_READS if end == said else
+                     f"; when the recording stopped, {', '.join(changed)}" if changed else "")
+        c.against("static", W_DIRECT, text)
         return c.conclude()
-    moved = ([f"at the start, {'; '.join(t for _, t in gone)}, but no longer when the recording stopped"] if gone
-             else []) + ([f"when the recording stopped, {'; '.join(t for _, t in came)}, though not at its start"]
-                         if came else [])
+    moved = ([f"{'; '.join(t for _, t in gone)}. That was so when the recording started, but no longer when it "
+              "stopped"] if gone else []) + \
+        ([f"{'; '.join(t for _, t in came)}. That was so when the recording stopped, though not when it started"]
+         if came else [])
     if not problems:
         # One read only showed it: it held for some part, and when it changed was not recorded, so it is static support
         # at its lowest weight, and the CPU's limits are no evidence for it: they may have had any other cause.
-        c.support("static", W_STATIC, "; ".join(moved))
+        c.support("static", W_STATIC, " ".join(_sentence(m) for m in moved))
         lead = ("Power saving was on when the recording started but not when it stopped" if not came else
                 "Power saving was off when the recording started but on when it stopped" if not gone else
                 "Power saving differed between the recording's start and its stop")
+        held_back = ("the CPU" if all(k in ("plan_cpu", "plan_cooling") for k, _ in gone + came) else
+                     "the CPU and GPU")       # a Windows plan's own settings hold the CPU alone
         return c.conclude("Power saving was on only part of the time",
-                          f"{lead}, so it held the CPU and GPU back for part of the time. lag-doctor reads the power "
+                          f"{lead}, so it held {held_back} back for part of the time. lag-doctor reads the power "
                           "settings only at those two moments, so when it changed is not known.",
                           _both_reads_fixes(e, gone, came))
-    c.support("static", W_DIRECT, "; ".join(text for _, text in problems) + both)
+    # Both reads named only for what both showed; what one read alone held, on that read's word, is said as before.
+    twice = [t for k, t in held_start if _power_group(k) in both]
+    once = [t for k, t in problems if not (_power_group(k) in both and (k, t) in held_start)]
+    c.support("static", W_DIRECT, "; ".join(twice) + (BOTH_READS if twice else "")
+              + ("; " if twice and once else "") + "; ".join(once))
     for text in moved:
         c.neutral("static", text)
     limit = e.sys(S.CPU_PERF_LIMIT_PCT)

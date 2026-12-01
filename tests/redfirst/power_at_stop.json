@@ -36,6 +36,15 @@
   ]
  },
  {
+  "name": "a stop's read that answers nothing is unpacked",
+  "file": "lagdoctor/capture/session.py",
+  "old": "        if got is None:\n            return\n        power, errors = got",
+  "new": "        if False:\n            return\n        power, errors = got",
+  "tests": [
+   "tests/test_session.py::test_a_stops_read_that_fails_leaves_no_power_end_and_the_recording_goes_on"
+  ]
+ },
+ {
   "name": "a stop's read that is not a dict is taken",
   "file": "lagdoctor/capture/session.py",
   "old": "        if not isinstance(power, dict):\n            self.notes.append(\"The power settings could not",
@@ -113,7 +122,7 @@
   "old": "    if p.get(\"on_battery\") is None:\n        out.add(\"battery\")",
   "new": "    if False:\n        out.add(\"battery\")",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
  },
  {
@@ -122,7 +131,7 @@
   "old": "    if p.get(\"saver\") is None:\n        out.add(\"saver\")",
   "new": "    if False:\n        out.add(\"saver\")",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
  },
  {
@@ -131,7 +140,25 @@
   "old": "    if labels.power_mode(p) is None and not (labels.plan_has_power_mode(p) is False",
   "new": "    if False and not (labels.plan_has_power_mode(p) is False",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
+  ]
+ },
+ {
+  "name": "a plan without a power mode never judged by Windows' effective mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "                                             and p.get(\"effective_mode\") not in (None,) + EFFECTIVE_MODES_MASKING):",
+  "new": "                                             and False):",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_holds_it"
+  ]
+ },
+ {
+  "name": "Windows' effective mode in a game judges the power mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "EFFECTIVE_MODES_MASKING = (\"game_mode\", \"mixed_reality\")",
+  "new": "EFFECTIVE_MODES_MASKING = (\"mixed_reality\",)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_without_a_power_mode_is_judged_by_windows_effective_mode_unless_a_game_holds_it"
   ]
  },
  {
@@ -140,7 +167,16 @@
   "old": "    out |= {\"plan_cpu\", \"plan_cooling\"} if _plan_held_back(e, p) is None else {\"plan_name\"}",
   "new": "    out |= {\"plan_cpu\", \"plan_cooling\"} if _plan_held_back(e, p) is None else set()",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_the_plan_is_one_setting_whether_judged_by_its_settings_or_its_name"
+  ]
+ },
+ {
+  "name": "a passive plan read on battery reads as gone",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if p.get(\"on_battery\") is True:\n        out.add(\"plan_cooling\")",
+  "new": "    if False:\n        out.add(\"plan_cooling\")",
+  "tests": [
+   "tests/test_analysis_rules.py::test_the_plan_is_one_setting_whether_judged_by_its_settings_or_its_name"
   ]
  },
  {
@@ -153,46 +189,73 @@
   ]
  },
  {
-  "name": "a kind the stop could not judge is not held",
+  "name": "the plan's settings and its name are two settings",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    return ([(k, t) for k, t in start if k in end_kinds or k in unread_end],",
-  "new": "    return ([(k, t) for k, t in start if k in end_kinds],",
+  "old": "    return \"plan\" if kind in PLAN_KINDS else kind",
+  "new": "    return kind",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_the_plan_is_one_setting_whether_judged_by_its_settings_or_its_name"
   ]
  },
  {
-  "name": "a kind only the stop could judge is dropped",
+  "name": "every kind counts as judged by the other read",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "            [(k, t) for k, t in end if k not in start_kinds and k in unread_start],",
-  "new": "            [],",
+  "old": "        return not ({k for k, _ in items if _power_group(k) == group} & unread)",
+  "new": "        return True",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
  },
  {
-  "name": "a kind the stop could not judge is gone",
+  "name": "a setting the stop could not judge is not held",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "            [(k, t) for k, t in start if k not in end_kinds and k not in unread_end],",
-  "new": "            [(k, t) for k, t in start if k not in end_kinds],",
+  "old": "             if _power_group(k) in end_groups or not judged(start, _power_group(k), unread_end)],",
+  "new": "             if _power_group(k) in end_groups],",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
  },
  {
-  "name": "a kind the start could not judge is new",
+  "name": "a setting only the stop could judge is dropped",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "            [(k, t) for k, t in end if k not in start_kinds and k not in unread_start])",
-  "new": "            [(k, t) for k, t in end if k not in start_kinds])",
+  "old": "             if _power_group(k) not in start_groups and not judged(end, _power_group(k), unread_start)],",
+  "new": "             if False],",
   "tests": [
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
+  ]
+ },
+ {
+  "name": "a setting the stop could not judge is gone",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "             if _power_group(k) not in end_groups and judged(start, _power_group(k), unread_end)],",
+  "new": "             if _power_group(k) not in end_groups],",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
+  ]
+ },
+ {
+  "name": "a setting the start could not judge is new",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "             if _power_group(k) not in start_groups and judged(end, _power_group(k), unread_start)],",
+  "new": "             if _power_group(k) not in start_groups],",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
+  ]
+ },
+ {
+  "name": "both reads never said to have found it",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            start_groups & end_groups)",
+  "new": "            set())",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_both_reads_show_holds_as_before_and_says_both_reads_found_it"
   ]
  },
  {
   "name": "power saving at one read only weighs as both",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        c.support(\"static\", W_STATIC, \"; \".join(moved))",
-  "new": "        c.support(\"static\", W_DIRECT, \"; \".join(moved))",
+  "old": "        c.support(\"static\", W_STATIC, \" \".join(_sentence(m) for m in moved))",
+  "new": "        c.support(\"static\", W_DIRECT, \" \".join(_sentence(m) for m in moved))",
   "tests": [
    "tests/test_analysis_rules.py::test_a_power_mode_gone_by_the_stop_is_power_saving_for_part_of_the_time_only",
    "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
@@ -209,10 +272,28 @@
   ]
  },
  {
+  "name": "a plan's own settings said to hold the GPU back too",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        held_back = (\"the CPU\" if all(k in (\"plan_cpu\", \"plan_cooling\") for k, _ in gone + came) else",
+  "new": "        held_back = (\"the CPU\" if False else",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "both reads said of what one read alone showed",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    twice = [t for k, t in held_start if _power_group(k) in both]",
+  "new": "    twice = [t for k, t in held_start]",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
+  ]
+ },
+ {
   "name": "both reads said where only the start's ran",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    both = \", read when the recording started and again when it stopped\" if e.power_end is not None else \"\"",
-  "new": "    both = \", read when the recording started and again when it stopped\"",
+  "old": "    c.support(\"static\", W_DIRECT, \"; \".join(twice) + (BOTH_READS if twice else \"\")",
+  "new": "    c.support(\"static\", W_DIRECT, \"; \".join(twice) + (BOTH_READS if True else \"\")",
   "tests": [
    "tests/test_analysis_rules.py::test_a_capture_without_a_stop_read_is_judged_as_before"
   ]
@@ -233,7 +314,7 @@
   "new": "    if False:",
   "tests": [
    "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes",
-   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read"
+   "tests/test_analysis_rules.py::test_a_read_that_could_not_judge_a_setting_leaves_it_to_the_other_read_and_names_only_the_read_that_did"
   ]
  },
  {
@@ -246,21 +327,12 @@
   ]
  },
  {
-  "name": "a power problem one read only showed hints at throttling",
-  "file": "lagdoctor/analysis/rules.py",
-  "old": "    for kind, why in _power_split(c.env)[0]:     # held at both reads, where the stop's was read",
-  "new": "    for kind, why in _power_problems(c.env):     # held at both reads, where the stop's was read",
-  "tests": [
-   "tests/test_analysis_rules.py::test_a_power_problem_one_read_only_showed_is_no_hint_for_throttling"
-  ]
- },
- {
   "name": "the GPU's lowered limit counted for any power problem",
   "file": "lagdoctor/analysis/rules.py",
   "old": "    lowered = _gpu_limit_lowered(e) if any(k == \"oem\" for k, _ in problems) else None",
   "new": "    lowered = _gpu_limit_lowered(e)",
   "tests": [
-   "tests/test_analysis_rules.py::test_power_plan_never_counts_the_gpu_as_support"
+   "tests/test_analysis_rules.py::test_the_gpus_lowered_limit_never_counts_for_a_windows_power_setting"
   ]
  },
  {
@@ -271,6 +343,132 @@
   "tests": [
    "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes",
    "tests/test_analysis_rules.py::test_a_power_mode_gone_by_the_stop_is_power_saving_for_part_of_the_time_only"
+  ]
+ },
+ {
+  "name": "a power problem one read only showed hints at throttling",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    for kind, why in held + held_end:        # what held, on either read's word",
+  "new": "    for kind, why in _power_problems(c.env):",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_power_problem_one_read_only_showed_is_no_hint_for_throttling"
+  ]
+ },
+ {
+  "name": "a power problem held on the stop's word is no hint for throttling",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    for kind, why in held + held_end:        # what held, on either read's word",
+  "new": "    for kind, why in held:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_power_problem_one_read_only_showed_is_no_hint_for_throttling"
+  ]
+ },
+ {
+  "name": "the cleared text never reads the stop's settings",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "        if e.power_end is not None:\n            end = _cleared_power_parts(e, e.power_end)",
+  "new": "        if False:\n            end = _cleared_power_parts(e, e.power_end)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_settings_fine_at_both_reads_are_cleared_saying_what_the_stops_read_found"
+  ]
+ },
+ {
+  "name": "the cleared text says both reads found what they did not",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            text += (BOTH_READS if end == said else",
+  "new": "            text += (BOTH_READS if True else",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_settings_fine_at_both_reads_are_cleared_saying_what_the_stops_read_found"
+  ]
+ },
+ {
+  "name": "the cleared text never names what the stop's read changed",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "            changed = [v for k, v in end.items() if said.get(k) != v]",
+  "new": "            changed = []",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_settings_fine_at_both_reads_are_cleared_saying_what_the_stops_read_found"
+  ]
+ },
+ {
+  "name": "the switch judged against the start's active plan",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    better = _better_scheme(e, p) if kinds & PLAN_KINDS else None",
+  "new": "    better = _better_scheme(e) if kinds & PLAN_KINDS else None",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "the better plan picked beside the start's active plan",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    active = str((e.power if p is None else p).get(\"scheme_guid\") or \"\").lower()",
+  "new": "    active = str(e.power.get(\"scheme_guid\") or \"\").lower()",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "the switch named from the start's plan",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    name = _text(p.get(\"scheme_name\"), 80)\n    # Switch plans only for",
+  "new": "    name = _text(e.power.get(\"scheme_name\"), 80)\n    # Switch plans only for",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "the plan's settings read at the start whatever read is judged",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    p = e.power if p is None else p\n    plan = _dict(p.get(\"plan\"))",
+  "new": "    p = e.power\n    plan = _dict(p.get(\"plan\"))",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "the stop's problems are the start's",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    p = e.power if p is None else p\n    out: list[tuple[str, str]] = []",
+  "new": "    p = e.power\n    out: list[tuple[str, str]] = []",
+  "tests": [
+   "tests/test_analysis_rules.py::test_power_saving_that_began_before_the_stop_is_said_with_the_stops_own_words_and_fixes"
+  ]
+ },
+ {
+  "name": "the plan's held-back settings read at the start in each read's problems",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    held = _plan_held_back(e, p)\n    for kind in (\"plan_cpu\", \"plan_cooling\"):",
+  "new": "    held = _plan_held_back(e)\n    for kind in (\"plan_cpu\", \"plan_cooling\"):",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_plan_setting_only_one_read_showed_holds_the_cpu_back_and_is_fixed_by_that_reads_plan"
+  ]
+ },
+ {
+  "name": "the quiet mode read at the start in each read's problems",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    quiet_mode = _oem_quiet_mode(e, p)\n    if quiet_mode:",
+  "new": "    quiet_mode = _oem_quiet_mode(e)\n    if quiet_mode:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_quiet_plan_switched_away_before_the_stop_still_offers_the_switch_from_the_start"
+  ]
+ },
+ {
+  "name": "the quiet mode named by the start's plan whatever read is judged",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    name = _text((e.power if p is None else p).get(\"scheme_name\"), 80)",
+  "new": "    name = _text(e.power.get(\"scheme_name\"), 80)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_a_quiet_plan_switched_away_before_the_stop_still_offers_the_switch_from_the_start"
+  ]
+ },
+ {
+  "name": "a quiet plan name counted beside Armoury Crate's quiet mode",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    elif held is None and name and _has_word(name, QUIET_PLAN_WORDS):      # its settings unknown: its name only",
+  "new": "    if held is None and name and _has_word(name, QUIET_PLAN_WORDS):      # its settings unknown: its name only",
+  "tests": [
+   "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_it_switches_to"
   ]
  },
  {
@@ -287,6 +485,15 @@
   "file": "lagdoctor/report/html.py",
   "old": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\"))) if a != b] if end else []",
   "new": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\")))] if end else []",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_what_the_stops_read_found_changed"
+  ]
+ },
+ {
+  "name": "the PC details read an empty stop's read",
+  "file": "lagdoctor/report/html.py",
+  "old": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\"))) if a != b] if end else []",
+  "new": "        moved = [b for a, b in zip(said, _power_parts(end, inv.get(\"laptop\"))) if a != b]",
   "tests": [
    "tests/test_report.py::test_the_pc_details_name_what_the_stops_read_found_changed"
   ]

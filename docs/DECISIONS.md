@@ -296,8 +296,14 @@ The forks below were the lead's defaults; the owner was not asked.
 **A setting one read could not judge.**
 - **Left to the other read (chosen)**: a slider Windows would not give at the stop says nothing of whether it moved,
   so the start's word holds, as in a recording without the stop's read; and the stop's word holds where the start's
-  read missed it.
+  read missed it. So do the reads that can never show a problem: passive cooling on battery (Windows' own default
+  there), and Windows' effective mode while a game or a headset has the PC.
 - **Counted as gone (rejected)**: a failed read would clear a real problem.
+
+**The plan's own settings and its name** (judged by its settings where they were read, by its name otherwise).
+- **One setting (chosen)**: a plan judged by its settings at one read and by its name at the other is one plan, so it
+  is one problem with one switch offered.
+- **Two kinds (rejected)**: the review found the same switch offered twice, and the same plan named twice.
 
 **What a problem one read alone showed counts for.**
 - **The lowest static weight, worth checking at most, the CPU's limits no evidence for it (chosen)**: it held for an

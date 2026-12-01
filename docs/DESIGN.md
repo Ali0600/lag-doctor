@@ -1097,7 +1097,7 @@ power_end the same keys as power                         read again as the recor
           leaves); a section it could not read is None inside it, its reason in errors as "power_end.<section>" and
           a note; absent in a capture saved before this read, or where the read failed (a note says so). tests/
           conftest.py stands in for session._read_power_end, so a test's made-up inventory never meets this PC's
-          own settings
+          own settings (a session in a child process sets the same stand-in, as test_cli.py's CONSOLE_CHILD does)
 settings  {game_mode, game_dvr, background_recording, hags, windowed_optimizations, vrr, memory_integrity}
           bools or None; hags = for the game's adapter (else any discrete adapter)
 game      {exe, drive, media, free_gb, gpu_preference, monitor_device, launcher, exe_bytes, exe_modified, drop_ins,
@@ -1780,13 +1780,18 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   prefix), the advice leads with "Switch G-Helper to Balanced or Turbo" before the Windows setting. GPU heat is never
   its evidence (that is `gpu_throttle`'s); the switch to Balanced is
   offered only for a plan whose own settings hold the PC back. Where the capture holds the settings read again at the
-  stop (`inventory.power_end`), the problems are compared by kind (battery, saver, mode, the plan's settings or name,
-  the maker's quiet mode), and a read that could not judge a kind (its source None there) leaves it to the other:
-  what both reads show is judged as before, in the start's words, with "read when the recording started and again
-  when it stopped"; what one read alone shows is "Power saving was on only part of the time", at the lowest static
-  weight (`W_STATIC`, so never more than worth checking, and never lifted by the CPU's limits), since when it changed
-  was not recorded, with the fixes of the read that showed it; beside a problem that held it is a note. The throttle
-  rules' power hint (`_quiet_power_hint`) takes only what held. `gpu_throttle` takes the same problems as a hint,
+  stop (`inventory.power_end`), the problems are compared by the setting each is about (`_power_group`: the power
+  source, battery saver, the power mode, the maker's quiet mode, and the plan, whose own settings and name are one
+  setting). A read that could not judge what the other read showed leaves it to that read (`_unread_power_kinds`: its
+  source None there; the plan judged by settings at one read and by name at the other; passive cooling on battery,
+  Windows' own default there; Windows' effective mode while a game or a headset has the PC). What both reads show is
+  judged as before, in the start's words, "read when the recording started and again when it stopped" said only of
+  that; what one read alone could judge is said as before, on its word. What one read alone shows where the other
+  could judge it is "Power saving was on only part of the time", at the lowest static weight (`W_STATIC`, so never
+  more than worth checking, and never lifted by the CPU's limits), since when it changed was not recorded, with the
+  fixes of the read that showed it ("the CPU" alone where only a plan's settings changed); beside a problem that held
+  it is a note. The cleared text says when the stop's read found the same, or what it found otherwise. The throttle
+  rules' power hint (`_quiet_power_hint`) takes what held, on either read's word. `gpu_throttle` takes the same problems as a hint,
   but never a CPU-only plan setting (a cap, boost off). The power mode (the slider) is cited and advised only where
   the plan has one: never on a High performance or Power saver type plan (`inventory.power.personality`;
   `labels.plan_has_power_mode`), whatever slider position the capture holds.
