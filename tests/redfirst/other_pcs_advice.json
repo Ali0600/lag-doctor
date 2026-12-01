@@ -31,8 +31,8 @@
  {
   "name": "hybrid copy: a desktop told of a laptop's MUX",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "    if e.laptop is False:           # a desktop: the screen hangs off the motherboard's port, so move the cable",
-  "new": "    if False:",
+  "old": "    elif e.laptop is False:         # a desktop: the screen hangs off the motherboard's port, so move the cable",
+  "new": "    elif False:",
   "tests": [
    "tests/test_analysis_rules.py::test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop"
   ]
