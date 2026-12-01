@@ -13,7 +13,7 @@ import pytest
 
 from lagdoctor.analysis import attribute, rules
 from lagdoctor.model import F, G, S, Finding, LagEvent, SourceStatus
-from lagdoctor.report import labels
+from lagdoctor.report import labels, summary
 from tests import synth
 
 NV, INTEL = synth.NVIDIA_LUID, synth.INTEL_LUID
@@ -1023,7 +1023,7 @@ def test_the_clock_depth_leaves_idle_readings_out():
     cap = nv_cap(heat(idle=16))
     assert attribute.nvidia_depth(cap)["clock_mhz"] == 780.0 and attribute.nvidia_depth(cap)["readings"] == 14
     assert attribute.nvidia_stats(cap) == {"gpu_clock_mhz": 780.0, "gpu_clock_max_mhz": 2100.0, "gpu_power_w": 61.0,
-                                           "gpu_power_limit_w": 102.8}
+                                           "gpu_power_limit_w": 102.8, "gpu_heat_pct": 97.0, "gpu_held_by": "heat"}
 
 
 def test_the_clock_depth_takes_the_inventorys_top_clock_and_drops_absurd_readings():
@@ -1288,6 +1288,28 @@ def test_an_earlier_capture_counts_only_the_readings_that_named_heat_or_the_brak
         assert res.confidence == "high" and "counting only the 15 of 30 readings that named one" in res.evidence[0].text
     else:
         assert "only 7 of 30 readings named heat or the power brake" in res.text
+
+
+@pytest.mark.parametrize("gpu, share, held", [
+    (heat(), 97.0, "heat"),
+    (heat(reasons="sw_thermal_slowdown,hw_power_brake_slowdown", share=64.0), 64.0, "heat or its power brake"),
+    (saved_before_the_power_cap_split(100.0, "sw_power_cap", 2), 50.0, "heat"),   # only half the readings named heat
+])
+def test_the_stats_keep_gpu_throttles_own_heat_share_and_its_words(gpu, share, held):
+    # Results and Compare show gpu_heat_pct beside the clock: it must be the very share the GPU throttling finding
+    # judged, the earlier captures' count of only the readings naming heat or the brake included
+    cap = nv_cap(gpu)
+    res = run("gpu_throttle", cap, bound={"verdict": "gpu"})
+    assert is_finding(res, "high") and res.evidence[0].value == pytest.approx(share)
+    s = attribute.nvidia_stats(cap)
+    assert s["gpu_heat_pct"] == pytest.approx(share) and s["gpu_held_by"] == held
+    assert held in summary.CHOICES["gpu_held_by"]                     # the summary keeps it as one of its own words
+    assert res.evidence[0].text.startswith(f"The NVIDIA GPU was held down by {held} ")
+
+
+def test_the_stats_have_no_heat_share_without_nvidia_readings():
+    s = attribute.nvidia_stats(make(adapter=NV, ok=("frames", "system")))
+    assert s["gpu_heat_pct"] is None and s["gpu_held_by"] is None
 
 
 def test_an_earlier_captures_low_share_still_rules_throttling_out():

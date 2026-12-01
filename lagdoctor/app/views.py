@@ -944,6 +944,10 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
             return None
         return pattern.format(x) + (f" of {pattern.format(y)}" if y is not None else "") + unit
 
+    def heat(n):                     # the share of the time heat or the HW power brake held the NVIDIA GPU down
+        x = number(n.get("gpu_heat_pct"))
+        return None if x is None else f"{x:.0f}% of the time, by {n.get('gpu_held_by') or 'heat or its power brake'}"
+
     def fans(n):                     # the median CPU and GPU fan speeds, the fans source's own words
         cpu, gpu = number(n.get("fan_cpu_rpm")), number(n.get("fan_gpu_rpm"))
         said_ = [f"{w} {x:,.0f} RPM" for w, x in (("CPU", cpu), ("GPU", gpu)) if x is not None]
@@ -987,6 +991,7 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
                     row("Busiest game thread", "busiest_thread_pct", suffix="% of a CPU"),
                     said("NVIDIA GPU clock", of(na, "gpu_clock_mhz", "gpu_clock_max_mhz", "{:,.0f}", " MHz"),
                          of(nb, "gpu_clock_mhz", "gpu_clock_max_mhz", "{:,.0f}", " MHz")),
+                    said("NVIDIA GPU held down", heat(na), heat(nb)),
                     said("Fans (median)", fans(na), fans(nb)),
                     said("Headroom", na.get("headroom"), nb.get("headroom"))],
         # The player's own words come first: what they say they changed, beside what lag-doctor saw change.
@@ -1024,6 +1029,20 @@ def previous_recording(entries: list[Entry], entry: Entry) -> Entry | None:
     return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording), None)
 
 
+def _clock_moved(na: dict[str, Any], nb: dict[str, Any]) -> list[str]:
+    """Results' GPU line, when both recordings read the NVIDIA GPU's clock: "NVIDIA GPU clock 990 → 780 MHz", and
+    when both also read how much of the time heat held it down, "(held down by heat 95% → 97% of the time)". A GPU at
+    its heat limit in both runs only as fast as the cooling lets it, so the clock is what moves."""
+    a, b = number(na.get("gpu_clock_mhz")), number(nb.get("gpu_clock_mhz"))
+    if a is None or b is None:
+        return []
+    heat_a, heat_b = number(na.get("gpu_heat_pct")), number(nb.get("gpu_heat_pct"))
+    by = "heat" if na.get("gpu_held_by") == nb.get("gpu_held_by") == "heat" else "heat or its power brake"
+    heat = (f" (held down by {by} {fmt(heat_a)}% → {fmt(heat_b)}% of the time)"
+            if heat_a is not None and heat_b is not None else "")
+    return [f"NVIDIA GPU clock {fmt(a, '{:,.0f}')} → {fmt(b, '{:,.0f}')} MHz{heat}"]
+
+
 def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
     """Results' "since the game's previous recording": what Compare would mark as changed between the two, beside how
     the numbers moved. It names the changes and blames none of them, and says nothing changed only when both
@@ -1035,6 +1054,7 @@ def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
     moved = [f"{name} {fmt(na.get(key))} → {fmt(nb.get(key))}" for name, key in (("1% low FPS", "low1_fps"),
                                                                                   ("average FPS", "avg_fps"))
              if number(na.get(key)) is not None and number(nb.get(key)) is not None]
+    moved += _clock_moved(na, nb)
     def kept(e: Entry) -> bool:
         return e.summary is not None and e.summary.get(PC_KEY) is not None
 

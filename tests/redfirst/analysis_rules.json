@@ -1272,8 +1272,8 @@
  },
  {
   "name": "power plan counts an earlier capture's power cap as heat",
-  "file": "lagdoctor/analysis/rules.py",
-  "old": "    share = st.mean([x if named else 0.0 for x, named in rows]) if attribute.cap_in_throttle(e.cap) else full",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    share = st.mean([x if named else 0.0 for x, named in rows]) if cap_in_throttle(cap) else full",
   "new": "    share = full",
   "tests": [
    "tests/test_analysis_rules.py::test_an_earlier_captures_power_cap_is_never_read_as_throttling",

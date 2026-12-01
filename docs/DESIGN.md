@@ -1406,6 +1406,10 @@ headroom, headroom_note                    str | None      the sentence and labe
                                                            gpu_limit or cpu_limit finding carries it (headroom_line)
 gpu_clock_mhz, gpu_clock_max_mhz           float           NVIDIA: median clock, readings not naming gpu_idle; top
 gpu_power_w, gpu_power_limit_w             float           NVIDIA: median power drawn, enforced limit, same readings
+gpu_heat_pct, gpu_held_by                  float, str      NVIDIA: the share of the time heat or the HW power brake
+                                                           held it down (attribute.heat_share, gpu_throttle's own
+                                                           figure), and attribute.held_by's words for which; each None
+                                                           without readings
 fan_cpu_rpm, fan_gpu_rpm                   float | None    ASUS: each fan's median speed (attribute.fan_stats), None
                                                            without readings
 refresh_hz, present_mode, runtime          float, str, str     the game's display; most common mode and runtime
@@ -2542,10 +2546,10 @@ spike, which passed the owner's run.
   null), bytes, modified], ...] (at most 30), more}`, with `state` `checked`, `not_checked` (the reason in `why`) or,
   for `unreal_config`, `not_unreal`; an Unreal game's `~mods` paks are among `drop_ins`; and `note`, the capture's
   note through `model.clean_note`; and what limited the frame rate with how close the other parts were
-  (`summary.headroom_fields`): `bound` and `next_limit` (each only as one of its own words), `steady_fps`,
-  `bound_gpu_ms`, `bound_frame_ms`, `busiest_thread_pct`, `gpu_ceiling_fps`, `cpu_ceiling_low_fps`,
+  (`summary.headroom_fields`): `bound`, `next_limit` and `gpu_held_by` (each only as one of its own words),
+  `steady_fps`, `bound_gpu_ms`, `bound_frame_ms`, `busiest_thread_pct`, `gpu_ceiling_fps`, `cpu_ceiling_low_fps`,
   `cpu_ceiling_high_fps`, `speedup_low`, `speedup_high`, `gpu_clock_mhz`, `gpu_clock_max_mhz`, `gpu_power_w`,
-  `gpu_power_limit_w` and `headroom`, the sentence (Headroom); and `fan_cpu_rpm` and `fan_gpu_rpm` (`FAN_NUMBERS`,
+  `gpu_power_limit_w`, `gpu_heat_pct` and `headroom`, the sentence (Headroom); and `fan_cpu_rpm` and `fan_gpu_rpm` (`FAN_NUMBERS`,
   an ASUS laptop's fans); and `pc`, what the PC ran (`summary.pc_facts`, from the inventory): `windows`,
   `windows_version`, `build` ("26200.4321", the build with its update revision, None without one), `bios`,
   `bios_date`, `gpus` `[{name, driver, date, nvidia}, ...]` (at most 8; NVIDIA's own number on NVIDIA GPUs alone),
@@ -2569,7 +2573,8 @@ spike, which passed the owner's run.
   (`analysis.window` 5 s either side
   of an event, at most 120 s of it), `compare_view` (the numbers with the better side marked, then what limited the
   frame rate: the FPS outside lag moments (higher is better), "Limited by", GPU busy per frame ("16.1 of 16.9 ms"),
-  the busiest game thread, the NVIDIA GPU clock ("780 of 2,100 MHz"), the fans' medians ("CPU 3,500 RPM, GPU 5,800
+  the busiest game thread, the NVIDIA GPU clock ("780 of 2,100 MHz"), how long it was held down ("97% of the time, by
+  heat", `gpu_heat_pct` in `gpu_held_by`'s words), the fans' medians ("CPU 3,500 RPM, GPU 5,800
   RPM") and the headroom sentence, "-" in a summary from
   before them, with `labels.HEADROOM_NOTE` in the note when either side has a sentence; beside the conditions:
   first "Your note", each recording's note or "-", differing only when both have one and they differ; then
@@ -2592,7 +2597,10 @@ spike, which passed the owner's run.
   could not tell.
   Results says what changed since the game's previous recording (`previous_recording`: the next recording, a
   capture on disk, in the library's newest-first list with its game key, as Compare accepts; `since_view`): the 1%
-  low and average FPS of both, then every condition Compare marks as differing but the note, the measured length and
+  low and average FPS of both, and where both read the NVIDIA GPU's clock, "NVIDIA GPU clock 990 → 780 MHz", with
+  "(held down by heat 95% → 97% of the time)" where both read that share (`_clock_moved`; "heat or its power brake"
+  unless both readings named heat alone): a laptop at its heat limit in both runs as fast as its cooling lets it, so
+  the clock is what moves; then every condition Compare marks as differing but the note, the measured length and
   how frames were timed, "old → new"; `SINCE_NOTHING` when none does and both recordings hold their record of the PC,
   `SINCE_OLDER` when the previous one holds none (older, or its summary lost) and `SINCE_UNREAD` when this one's
   cannot be read. It names the changes beside the numbers and blames none of them.
