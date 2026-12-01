@@ -127,5 +127,32 @@
    "tests/test_sysmon_sampler.py::test_a_thermal_zone_that_read_and_then_listed_none_missed_those_readings",
    "tests/test_sysmon_sampler.py::test_live_sampler_says_no_thermal_zone_exactly_where_none_is_declared"
   ]
+ },
+ {
+  "name": "no zone: the cold tick counts as a warm read",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        if self._warm:\n            self._warm_reads += 1",
+  "new": "        if True:\n            self._warm_reads += 1",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_pc_whose_windows_lists_no_thermal_zone_says_so_once_and_stays_ok"
+  ]
+ },
+ {
+  "name": "no zone: Not measured never names the missing zone",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    if _no_thermal_zone(sources.get(\"system\")):",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_report.py::test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_both_reports"
+  ]
+ },
+ {
+  "name": "no zone: named under a sampler that did not run cleanly too",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    return getattr(st, \"state\", None) == \"ok\" and isinstance(detail, str) and NO_ZONE in detail",
+  "new": "    return isinstance(detail, str) and NO_ZONE in detail",
+  "tests": [
+   "tests/test_report.py::test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_both_reports"
+  ]
  }
 ]

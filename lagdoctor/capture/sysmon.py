@@ -100,8 +100,9 @@ PDH_PATHS = (P_UTILITY, P_PERF, P_LIMIT, P_LIMIT_FLAGS, P_DPC, P_ISR, P_USER, P_
 # is PDH_NO_DATA for a "(*)" path whose set lists no instance: measured 2026-11-30 on four such sets, through
 # PdhQuery); where the set is not registered at all, the add fails with PDH_CSTATUS_NO_OBJECT
 # (windows-telemetry.md, section 1.3). Either is hardware that is not there, not a reading that failed: the status
-# says so in a note and stays "ok", as fanmon's NO_DEVICE does. A zone that read and then listed none, or that fails
-# another way, is still a failed reading.
+# says so in a note and stays "ok", so the other system columns are not listed as not measured; the reports' Not
+# measured list names the missing zone from that note (report/labels.not_measured). A zone that read and then listed
+# none, or that fails another way, is still a failed reading.
 THERMAL_PATHS = (T_TEMP, T_PASSIVE)
 NO_ZONE = "this PC has no ACPI thermal zone (Windows lists none), so the CPU's heat limit was not read"
 

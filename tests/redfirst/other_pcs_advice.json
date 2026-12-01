@@ -300,5 +300,23 @@
   "tests": [
    "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
   ]
+ },
+ {
+  "name": "G-Helper: a tool name that is not text crashes the rule",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "any(isinstance(t, str) and t.lower().startswith(\"ghelper\") for t in tools)",
+  "new": "any(t.lower().startswith(\"ghelper\") for t in tools)",
+  "tests": [
+   "tests/test_analysis_rules.py::test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power"
+  ]
+ },
+ {
+  "name": "hybrid copy: a screen already on the card is told to move its cable",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    if _is_discrete(shown_on) and not _is_discrete(game):     # the screen is already on the card: the game is not",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_analysis_rules.py::test_hybrid_copy_with_the_screen_already_on_the_card_says_to_run_the_game_there_on_any_pc"
+  ]
  }
 ]

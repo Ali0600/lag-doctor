@@ -481,7 +481,20 @@ def not_measured(sources: Any, measured: Any) -> list[tuple[str, str]]:
             out.append((source_text(str(src)), _why(measured[src])))
     out += [(source_text(str(src)), _why(why)) for src, why in sorted(measured.items(), key=lambda kv: str(kv[0]))
             if why != "ok" and src not in sources]
+    if _no_thermal_zone(sources.get("system")):
+        out.append(NO_ZONE_LINE)
     return out
+
+
+# A system sampler that ran cleanly on a PC with no ACPI thermal zone (capture/sysmon.NO_ZONE in its note): every
+# other system column was read, so only the CPU's heat limit is listed, once.
+NO_ZONE_LINE = ("the CPU's heat limit (ACPI thermal zone)", "this PC has none: Windows lists no thermal zone")
+
+
+def _no_thermal_zone(st: Any) -> bool:
+    from lagdoctor.capture.sysmon import NO_ZONE
+    detail = getattr(st, "detail", None)
+    return getattr(st, "state", None) == "ok" and isinstance(detail, str) and NO_ZONE in detail
 
 
 def sources_without_hardware(sources: Any) -> frozenset[str]:

@@ -194,6 +194,24 @@ def test_a_pc_listing_no_nvidia_gpu_is_said_once_in_both_reports():
     assert labels.sources_without_hardware(cap.sources) == frozenset({"gpu"})
 
 
+def test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_both_reports():
+    # The system sampler stays "ok" there (every other column was read), so only its note knows the zone is missing:
+    # Not measured names the CPU's heat limit once, and an ok sampler without the note, or a failed one, never does
+    from lagdoctor.capture.sysmon import NO_ZONE
+    line = "the CPU's heat limit (ACPI thermal zone): this PC has none: Windows lists no thermal zone"
+    cap = make_capture()
+    cap.sources["system"] = SourceStatus("ok", f"120 rows at 4 Hz; {NO_ZONE}")
+    d = diagnose(cap)
+    text = " ".join(console.render(d, cap, width=300).split())
+    page = " ".join(_visible(html_report.render(d, cap)).split())
+    for out in (text, page):
+        assert out.count(line) == 1, out
+        assert "the system sampler" not in out
+    assert labels.NO_ZONE_LINE in labels.not_measured(cap.sources, d.measured)
+    for other in (SourceStatus("ok", "120 rows at 4 Hz"), SourceStatus("partial", NO_ZONE)):
+        assert labels.NO_ZONE_LINE not in labels.not_measured({"system": other}, {}), other
+
+
 def _absence_cases():
     from lagdoctor.capture.fanmon import NO_DEVICE, TOOL
     from lagdoctor.capture.session import NO_NVIDIA

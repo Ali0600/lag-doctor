@@ -848,7 +848,11 @@ def _hybrid_copy(cap: Capture, ctx: dict) -> Any:
     oem = [t for t in _dict(e.inv.get("oem")).get("tools") or [] if isinstance(t, str)]
     armoury = any("armoury" in t.lower() for t in oem)
     ultimate = " (Armoury Crate GPU mode \"Ultimate\")" if armoury else ""
-    if e.laptop is False:           # a desktop: the screen hangs off the motherboard's port, so move the cable
+    if _is_discrete(shown_on) and not _is_discrete(game):     # the screen is already on the card: the game is not
+        fixes = [_advice(f"Run the game on {_name(shown_on)}",
+                         "The screen is already on that GPU, so a game rendering there needs no copy: set the game "
+                         "to High performance in Windows' graphics settings or the GPU maker's control panel.")]
+    elif e.laptop is False:         # a desktop: the screen hangs off the motherboard's port, so move the cable
         card = (_name(game, "") if _is_discrete(game) else "") or "the graphics card"
         fixes = [_advice("Plug the monitor into the graphics card",
                          f"Use a port on {card} itself, not the motherboard's: its frames then need no copy.")]

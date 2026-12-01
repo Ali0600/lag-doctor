@@ -534,6 +534,21 @@ def test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop():
                                                     "its frames then need no copy.")]
 
 
+def test_hybrid_copy_with_the_screen_already_on_the_card_says_to_run_the_game_there_on_any_pc():
+    # The other way round: the game renders on the integrated GPU while the discrete card drives the screen. Moving the
+    # cable or a MUX cannot help there (the screen is already on the card); the game must render on the card
+    on_card = dict(DISPLAY, adapter_luid=NV, internal=False, name="External monitor")
+    run_there = [("Run the game on NVIDIA GeForce RTX 3070 Laptop GPU",
+                  "The screen is already on that GPU, so a game rendering there needs no copy: set the game to High "
+                  "performance in Windows' graphics settings or the GPU maker's control panel.")]
+    for laptop in (True, False, None):
+        res = run("hybrid_copy", make(adapter=INTEL, inventory={"laptop": laptop, "displays": [on_card]}),
+                  bound={"verdict": "gpu"})
+        assert is_finding(res), (laptop, res)
+        assert [(f.title, f.detail) for f in res.fixes] == run_there, laptop
+        assert all(f.fix_id is None for f in res.fixes)          # wrong_gpu offers the setting itself: never twice
+
+
 # ------------------------------------------------------------------------------- GPU limit ---
 
 def engine(pct):
