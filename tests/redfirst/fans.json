@@ -419,7 +419,7 @@
  {
   "name": "the report has no fan chart",
   "file": "lagdoctor/report/html.py",
-  "old": "        f\"<h2>Fans</h2>{_section(lambda: _fan_chart(d, cap))}\"\n",
+  "old": "        f\"{_section(lambda: _fans(d, cap))}\"\n",
   "new": "",
   "tests": [
    "tests/test_fans.py::test_the_report_draws_the_fans_and_says_why_when_they_were_not_measured"

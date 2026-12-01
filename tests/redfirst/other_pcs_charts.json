@@ -1,0 +1,140 @@
+[
+ {
+  "name": "a PC listing no NVIDIA GPU never says so",
+  "file": "lagdoctor/capture/session.py",
+  "old": "        if \"gpu\" not in sources and _lists_no_nvidia(self.inventory):",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_session.py::test_a_pc_whose_adapters_list_no_nvidia_gpu_says_so_where_the_gpu_source_would_be"
+  ]
+ },
+ {
+  "name": "the no-NVIDIA reason overwrites what a gpu collector said",
+  "file": "lagdoctor/capture/session.py",
+  "old": "        if \"gpu\" not in sources and _lists_no_nvidia(self.inventory):",
+  "new": "        if _lists_no_nvidia(self.inventory):",
+  "tests": [
+   "tests/test_session.py::test_a_gpu_collector_that_ran_keeps_its_own_state_on_a_pc_listing_no_nvidia_gpu",
+   "tests/test_session.py::test_results_land_where_the_design_says"
+  ]
+ },
+ {
+  "name": "a failed adapters read is taken for a PC without an NVIDIA GPU",
+  "file": "lagdoctor/capture/session.py",
+  "old": "    if not isinstance(adapters, list):\n        return False",
+  "new": "    if adapters is None:\n        adapters = []",
+  "tests": [
+   "tests/test_session.py::test_no_proof_of_a_pc_without_an_nvidia_gpu_leaves_the_gpu_source_unsaid"
+  ]
+ },
+ {
+  "name": "an NVIDIA GPU the game is not on counts as none",
+  "file": "lagdoctor/capture/session.py",
+  "old": "    return all(adapter_vendor(a) not in (None, \"nvidia\") for a in adapters)",
+  "new": "    return all(adapter_vendor(a) is not None for a in adapters)",
+  "tests": [
+   "tests/test_session.py::test_no_proof_of_a_pc_without_an_nvidia_gpu_leaves_the_gpu_source_unsaid"
+  ]
+ },
+ {
+  "name": "an adapter of unknown vendor counts as not NVIDIA's",
+  "file": "lagdoctor/capture/session.py",
+  "old": "    return all(adapter_vendor(a) not in (None, \"nvidia\") for a in adapters)",
+  "new": "    return all(adapter_vendor(a) != \"nvidia\" for a in adapters)",
+  "tests": [
+   "tests/test_session.py::test_no_proof_of_a_pc_without_an_nvidia_gpu_leaves_the_gpu_source_unsaid"
+  ]
+ },
+ {
+  "name": "the reason claims more than Windows listed",
+  "file": "lagdoctor/capture/session.py",
+  "old": "NO_NVIDIA = \"Windows lists no NVIDIA GPU on this PC\"",
+  "new": "NO_NVIDIA = \"this PC has no NVIDIA GPU\"",
+  "tests": [
+   "tests/test_session.py::test_a_pc_whose_adapters_list_no_nvidia_gpu_says_so_where_the_gpu_source_would_be"
+  ]
+ },
+ {
+  "name": "no NVIDIA GPU listed never hides the NVIDIA charts",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    for name, state, why in ((\"gpu\", \"off\", NO_NVIDIA),",
+  "new": "    for name, state, why in ((\"gpu\", \"off\", None),",
+  "tests": [
+   "tests/test_report.py::test_only_the_missing_hardwares_own_reason_hides_its_charts",
+   "tests/test_report.py::test_a_pc_listing_no_nvidia_gpu_is_said_once_in_both_reports",
+   "tests/test_app_views.py::test_results_leave_out_the_nvidia_cards_on_a_pc_listing_no_nvidia_gpu_and_say_why_once"
+  ]
+ },
+ {
+  "name": "no ASUS device never hides the fan charts",
+  "file": "lagdoctor/report/labels.py",
+  "old": "                             (\"fans\", \"unavailable\", NO_DEVICE)):",
+  "new": "                             (\"fans\", \"unavailable\", None)):",
+  "tests": [
+   "tests/test_fans.py::test_the_report_draws_the_fans_and_says_why_when_they_were_not_measured",
+   "tests/test_fans.py::test_results_chart_the_fans_and_say_why_they_are_missing",
+   "tests/test_report.py::test_only_the_missing_hardwares_own_reason_hides_its_charts"
+  ]
+ },
+ {
+  "name": "absence judged by the words alone, whatever the state",
+  "file": "lagdoctor/report/labels.py",
+  "old": "        if getattr(st, \"state\", None) == state and getattr(st, \"detail\", None) == why:",
+  "new": "        if getattr(st, \"detail\", None) == why:",
+  "tests": [
+   "tests/test_report.py::test_only_the_missing_hardwares_own_reason_hides_its_charts",
+   "tests/test_fans.py::test_fans_that_failed_another_way_keep_their_section_and_say_why",
+   "tests/test_fans.py::test_results_chart_the_fans_and_say_why_they_are_missing"
+  ]
+ },
+ {
+  "name": "absence judged by the state alone, whatever the reason",
+  "file": "lagdoctor/report/labels.py",
+  "old": "        if getattr(st, \"state\", None) == state and getattr(st, \"detail\", None) == why:",
+  "new": "        if getattr(st, \"state\", None) == state:",
+  "tests": [
+   "tests/test_report.py::test_only_the_missing_hardwares_own_reason_hides_its_charts",
+   "tests/test_app_views.py::test_results_name_every_chart_series_in_words_and_say_why_a_source_is_missing",
+   "tests/test_app_views.py::test_results_leave_out_the_nvidia_cards_on_a_pc_listing_no_nvidia_gpu_and_say_why_once",
+   "tests/test_fans.py::test_fans_that_failed_another_way_keep_their_section_and_say_why",
+   "tests/test_fans.py::test_results_chart_the_fans_and_say_why_they_are_missing"
+  ]
+ },
+ {
+  "name": "a damaged sources list breaks the absence check",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    by_name = sources if isinstance(sources, dict) else {}",
+  "new": "    by_name = sources",
+  "tests": [
+   "tests/test_report.py::test_only_the_missing_hardwares_own_reason_hides_its_charts"
+  ]
+ },
+ {
+  "name": "Results keep a card for hardware the PC does not have",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return [_chart(cap, spec) for spec in CHARTS if spec[4] not in absent]",
+  "new": "    return [_chart(cap, spec) for spec in CHARTS]",
+  "tests": [
+   "tests/test_app_views.py::test_results_leave_out_the_nvidia_cards_on_a_pc_listing_no_nvidia_gpu_and_say_why_once",
+   "tests/test_fans.py::test_results_chart_the_fans_and_say_why_they_are_missing"
+  ]
+ },
+ {
+  "name": "Results draw every card, past the absence check",
+  "file": "lagdoctor/app/views.py",
+  "old": "    charts = results_charts(cap)",
+  "new": "    charts = [_chart(cap, spec) for spec in CHARTS]",
+  "tests": [
+   "tests/test_app_views.py::test_results_leave_out_the_nvidia_cards_on_a_pc_listing_no_nvidia_gpu_and_say_why_once"
+  ]
+ },
+ {
+  "name": "the report keeps a Fans section on a PC with no ASUS device",
+  "file": "lagdoctor/report/html.py",
+  "old": "    if \"fans\" in labels.sources_without_hardware(cap.sources):\n        return \"\"",
+  "new": "    if False:\n        return \"\"",
+  "tests": [
+   "tests/test_fans.py::test_the_report_draws_the_fans_and_says_why_when_they_were_not_measured"
+  ]
+ }
+]

@@ -598,6 +598,13 @@ def _chart(cap: Capture, spec: tuple, table: Any = None) -> dict[str, Any]:
     return {"id": cid, "title": title, "unit": unit, "t": t, "series": series}
 
 
+def results_charts(cap: Capture) -> list[dict[str, Any]]:
+    """Results' charts besides frame times (CHARTS), with no card for hardware this PC does not have (an NVIDIA GPU,
+    ASUS fans, labels.sources_without_hardware): the Not measured list says why, once."""
+    absent = labels.sources_without_hardware(cap.sources)
+    return [_chart(cap, spec) for spec in CHARTS if spec[4] not in absent]
+
+
 def frame_bytes(main: dict[str, list]) -> tuple[bytes, int]:
     """The main swap chain's times and frame times as little-endian doubles, all times first, then all frame times;
     a missing frame time is NaN. (bytes, frame count)."""
@@ -670,7 +677,7 @@ def results_view(entry: Entry, d: Diagnosis, cap: Capture, main: dict[str, list]
                  "summary": f.summary, "evidence": [x.text for x in f.evidence if isinstance(x.text, str)],
                  "fixes": _fixes(f, apply_ids, is_last)} for f in d.findings]
     last_only = any(fx["last_only"] for f in findings for fx in f["fixes"])
-    charts = [_chart(cap, spec) for spec in CHARTS]
+    charts = results_charts(cap)
     # The charts' right edge: the recording's length, or the last sample when that is later (report/html._x1).
     end = max([v for v in (number(cap.duration_s), *(number(x) for x in _list(main.get("t"))[-1:]),
                            *(number(c["t"][-1]) for c in charts if c.get("t"))) if v is not None] or [0.0])
