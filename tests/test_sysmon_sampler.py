@@ -20,9 +20,10 @@ from lagdoctor.capture import target as tgt
 from lagdoctor.capture.sysmon import GpuSample, ProcessRates, SystemSampler
 from lagdoctor.model import S
 from lagdoctor.winapi import folders as winfolders
-from lagdoctor.winapi import ntquery
+from lagdoctor.winapi import ntquery, pdh
 from lagdoctor.winapi.ntquery import ProcInfo, ThreadInfo
-from lagdoctor.winapi.pdh import PdhError
+from lagdoctor.winapi.pdh import PdhError, PdhQuery
+from tests import capabilities
 
 NV, INTEL = "0x00000000_0x00010f83", "0x00000000_0x00010c49"
 MIB = 1 << 20
@@ -617,11 +618,15 @@ GAME, CHILD = 100, 104
 
 
 class FakePdh:
-    """Counter values per tick; collect() on the ticks in `fail` raises."""
+    """Counter values per tick; collect() on the ticks in `fail` raises. As PdhQuery's do, a read sets `last_status`:
+    a path in `never` fails its whole read (PDH_CSTATUS_INVALID_DATA), one in `none` lists no instance (PDH_NO_DATA:
+    a counter set Windows has with nothing in it), and `add_errors` (path -> status) failed when it was added."""
 
-    def __init__(self, paths, fail=(), never=()):
+    def __init__(self, paths, fail=(), never=(), none=(), add_errors=None):
         self.ticks, self.fail, self.never = 0, set(fail), set(never)
-        self.add_errors = {}
+        self.none = set(none)
+        self.add_errors = dict(add_errors or {})
+        self.last_status = {}
         self.closed = False
 
     def collect(self):
@@ -633,8 +638,15 @@ class FakePdh:
 
     def read(self, path):
         k = self.ticks
-        if path in self.never:
+        if path in self.add_errors:
             return {}
+        if path in self.never:
+            self.last_status[path] = pdh.PDH_CSTATUS_INVALID_DATA
+            return {}
+        if path in self.none:
+            self.last_status[path] = pdh.PDH_NO_DATA
+            return {}
+        self.last_status[path] = 0
         return {
             sysmon.P_USER: {"0,0": 40.0, "0,1": 10.0, "_Total": 25.0},
             sysmon.P_PRIV: {"0,0": 10.0, "0,1": 0.0, "_Total": 5.0},
@@ -835,6 +847,116 @@ def test_a_counter_that_never_reads_makes_the_source_partial():
     assert st.state == "partial" and r"\GPU Engine(*)\Utilization Percentage gave no reading" in st.detail
 
 
+# ---------------------------------------------------------------- a PC with no thermal zone ---
+
+THERMAL_SET = r"\Thermal Zone Information"
+
+
+def _sampled(make_pdh, ticks=8):
+    """The sampler on FakeSnap and the PDH `make_pdh` builds: (result, status, warm ticks, the fake PDH)."""
+    made = {}
+    s = SystemSampler({"pid": GAME, "create_time": 1100}, period_s=0.05,
+                      pdh_factory=lambda paths: made.setdefault("q", make_pdh(paths)), snapshotter=FakeSnap(),
+                      foreground=lambda: GAME, layout_check=lambda snapshotter: None,
+                      system_folders=sysmon.SystemFolders([SYS32], path_of=lambda pid: None),
+                      service_names=sysmon.ServiceNames(lambda: {}))
+    r = _run(s, ticks, 0.05)
+    assert made["q"].ticks == s.cost.n             # one collect a tick: the warm ticks are all but the first
+    return r, s.status(), s.cost.n - 1, made["q"]
+
+
+@pytest.mark.parametrize("fail", [(), {3}], ids=["every-collect-worked", "one-collect-failed"])
+def test_a_pc_whose_windows_lists_no_thermal_zone_says_so_once_and_stays_ok(fail):
+    # A desktop, or GitHub's runner: the set is there and lists no instance, on every tick. Every other column is
+    # recorded, so this is hardware the PC lacks, never a failed sampler; a collect that failed is said on its own and
+    # does not turn the zone's absence back into missed readings.
+    r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, fail=fail, none=sysmon.THERMAL_PATHS))
+    cols = r["columns"]
+    assert st.state == "ok", st
+    assert st.detail.count(sysmon.NO_ZONE) == 1 and "gave no reading" not in st.detail, st.detail
+    assert THERMAL_SET not in st.detail, st.detail
+    assert ("PDH collect failed in 1 of" in st.detail) == bool(fail), st.detail
+    assert len(cols[S.T]) == warm and all(v is None for v in cols[S.THERMAL_LIMIT_PCT])
+    assert sum(v is not None for v in cols[S.RAM_AVAIL_MB]) == warm - len(fail)
+
+
+def test_a_pc_without_the_thermal_counter_set_says_no_zone_and_stays_ok():
+    # The set is not registered at all: both paths fail when added, with PDH_CSTATUS_NO_OBJECT
+    no_set = dict.fromkeys(sysmon.THERMAL_PATHS, pdh.PDH_CSTATUS_NO_OBJECT)
+    r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, add_errors=no_set))
+    assert st.state == "ok", st
+    assert st.detail.count(sysmon.NO_ZONE) == 1, st.detail
+    assert "unavailable" not in st.detail and THERMAL_SET not in st.detail, st.detail
+    assert all(v is None for v in r["columns"][S.THERMAL_LIMIT_PCT])
+    assert all(v is not None for v in r["columns"][S.RAM_AVAIL_MB])
+
+
+@pytest.mark.parametrize("how", ["read-fails", "no-such-counter"])
+def test_a_thermal_zone_that_fails_another_way_is_a_failed_reading(how):
+    # Only "lists no instance" and "no such set" say the zone is not there: a read that fails whole, or a counter the
+    # set does not have, is a reading lag-doctor missed
+    fake = ({"never": sysmon.THERMAL_PATHS} if how == "read-fails"
+            else {"add_errors": {sysmon.T_PASSIVE: pdh.PDH_CSTATUS_NO_COUNTER}})
+    _r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, **fake))
+    assert st.state == "partial", st
+    assert sysmon.NO_ZONE not in st.detail, st.detail
+    if how == "read-fails":
+        for path in sysmon.THERMAL_PATHS:
+            assert f"{path} gave no reading in {warm} of {warm} ticks" in st.detail, st.detail
+    else:
+        assert f"counter {sysmon.T_PASSIVE} is unavailable (PDH_CSTATUS_NO_COUNTER)" in st.detail, st.detail
+
+
+@pytest.mark.parametrize("how", ["lists-none", "no-such-set"])
+def test_only_the_thermal_set_can_be_missing_without_a_failure(how):
+    # A disk counter that lists no instance, or a GPU set that is not there, is a reading lag-doctor missed: the
+    # absence that is fine belongs to the thermal zone alone
+    fake = ({"none": {sysmon.D_IDLE}} if how == "lists-none"
+            else {"add_errors": {sysmon.G_ADAPTER_DED: pdh.PDH_CSTATUS_NO_OBJECT}})
+    _r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, **fake))
+    assert st.state == "partial", st
+    assert sysmon.NO_ZONE not in st.detail, st.detail
+    if how == "lists-none":
+        assert f"{sysmon.D_IDLE} gave no reading in {warm} of {warm} ticks" in st.detail, st.detail
+    else:
+        assert f"counter {sysmon.G_ADAPTER_DED} is unavailable (PDH_CSTATUS_NO_OBJECT)" in st.detail, st.detail
+
+
+class ZoneGonePdh(FakePdh):
+    """The thermal zone lists an instance on the first `gone_after` ticks, then none."""
+
+    def __init__(self, paths, gone_after):
+        super().__init__(paths)
+        self.gone_after = gone_after
+
+    def read(self, path):
+        if path in sysmon.THERMAL_PATHS and self.ticks > self.gone_after:
+            self.last_status[path] = pdh.PDH_NO_DATA
+            return {}
+        return super().read(path)
+
+
+@pytest.mark.parametrize("gone_after", [1, 3])
+def test_a_thermal_zone_that_read_and_then_listed_none_missed_those_readings(gone_after):
+    # It was there (on the first tick alone, the baseline, or longer) and then was not: each tick after is a missed
+    # reading, said as such, and the PC has a zone, so no note says it has none
+    r, st, warm, _q = _sampled(lambda paths: ZoneGonePdh(paths, gone_after))
+    missed = warm + 1 - gone_after
+    assert sysmon.NO_ZONE not in st.detail, st.detail
+    for path in sysmon.THERMAL_PATHS:
+        assert f"{path} gave no reading in {missed} of {warm} ticks" in st.detail, st.detail
+    assert st.state == ("partial" if missed == warm else "ok"), st
+    limit = r["columns"][S.THERMAL_LIMIT_PCT]          # row j holds tick j + 2: the fake's 1.0 while the zone read
+    assert limit == [1.0] * (gone_after - 1) + [None] * missed
+
+
+def test_a_zone_that_no_tick_after_the_first_could_read_is_not_said_missing():
+    # Every collect after the first failed: no warm tick read the zone, so nothing says whether it is there
+    _r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, fail=range(2, 10_000), none=sysmon.THERMAL_PATHS))
+    assert f"PDH collect failed in {warm} of {warm + 1} ticks" in st.detail, st.detail
+    assert sysmon.NO_ZONE not in st.detail and THERMAL_SET not in st.detail, st.detail
+
+
 def test_a_layout_drift_keeps_the_counters_but_drops_the_process_data():
     def drift(snapshotter):
         raise RuntimeError("the NtQuerySystemInformation layout does not match")
@@ -959,6 +1081,32 @@ def test_live_sampler_on_a_spinning_child_and_its_spinning_grandchild():
     print(f"\nper-tick cost: median {cost['median_ms']} ms, mean {cost['mean_ms']} ms, max {cost['max_ms']} ms "
           f"over {cost['ticks']} ticks; status: {st.detail}")
     assert cost["median_ms"] < 50.0
+
+
+def test_live_sampler_says_no_thermal_zone_exactly_where_none_is_declared():
+    # No needs mark: on GitHub's runner, which declares thermal_zone absent, Windows lists no zone, and the note must
+    # say so instead of a failed reading; on a PC with a zone (the owner's laptop) the note must not show, and the
+    # zone's limit is read. The game is this test's own process; nothing reads the PC's services or program paths.
+    absent = "thermal_zone" in capabilities.absent_capabilities(os.environ)
+    me = ntquery.Snapshotter().snapshot()[os.getpid()]
+    made = {}
+    s = SystemSampler({"pid": me.pid, "create_time": me.create_time},
+                      pdh_factory=lambda paths: made.setdefault("q", PdhQuery(paths)),
+                      system_folders=sysmon.SystemFolders([SYS32], path_of=lambda pid: None),
+                      service_names=sysmon.ServiceNames(lambda: {}))
+    r = _run(s, 4, sysmon.PERIOD_S)
+    st, q = s.status(), made["q"]
+    # what PDH said of each thermal path, for the message: its add error, else its last read's status
+    said = {path: pdh.status_name(q.add_errors[path]) if path in q.add_errors
+            else pdh.status_name(q.last_status.get(path, 0)) for path in sysmon.THERMAL_PATHS}
+    limit = r["columns"][S.THERMAL_LIMIT_PCT]
+    assert len(limit) >= 3, (limit, st)
+    if absent:
+        assert sysmon.NO_ZONE in st.detail and THERMAL_SET not in st.detail, (st.detail, said)
+        assert all(v is None for v in limit), (limit, said)
+    else:
+        assert sysmon.NO_ZONE not in st.detail, (st.detail, said)
+        assert any(v is not None for v in limit), (limit, said)
 
 
 class ChurnSnap(FakeSnap):

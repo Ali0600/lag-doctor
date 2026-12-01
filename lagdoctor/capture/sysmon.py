@@ -23,6 +23,8 @@ explorer.exe in the Windows folder itself).
   (BcastDVRUserService, in svchost.exe) held the game GPU's VideoEncode engine at 6-27 % for as long as the game ran,
   and turning the setting off mid-game did not stop it until the game closed.
 - A failed read is None in the row, never 0. Nothing here opens a handle to any process.
+- A PC with no ACPI thermal zone (THERMAL_PATHS list none, or their set is not there) has None thermal columns, and
+  its status says so in a note (NO_ZONE) and stays "ok": that is hardware the PC lacks, not a reading that failed.
 """
 from __future__ import annotations
 
@@ -41,7 +43,7 @@ from lagdoctor.winapi import folders as winfolders
 from lagdoctor.winapi import ntquery, windows
 from lagdoctor.winapi import service as winservice
 from lagdoctor.winapi.ntquery import ProcInfo
-from lagdoctor.winapi.pdh import PdhQuery, status_name
+from lagdoctor.winapi.pdh import PDH_CSTATUS_NO_OBJECT, PDH_NO_DATA, PdhQuery, status_name
 
 PERIOD_S = 0.25
 WINDOW_SAMPLES = 4            # the trailing 1 s at 4 Hz
@@ -92,6 +94,16 @@ PDH_PATHS = (P_UTILITY, P_PERF, P_LIMIT, P_LIMIT_FLAGS, P_DPC, P_ISR, P_USER, P_
              D_IDLE, D_READ_S, D_WRITE_S, D_READ_BPS, D_WRITE_BPS, D_QUEUE,
              G_ENGINE, G_ADAPTER_DED, G_ADAPTER_SHARED, G_PROC_DED, G_PROC_SHARED,
              T_TEMP, T_PASSIVE)
+
+# A PC with no ACPI thermal zone (a desktop without one; GitHub's windows-2025 runner, CI run 42374947710) still has
+# the Thermal Zone Information set, but Windows lists no instance of it, so each read is {} (PdhQuery's last_status
+# is PDH_NO_DATA for a "(*)" path whose set lists no instance: measured 2026-11-30 on four such sets, through
+# PdhQuery); where the set is not registered at all, the add fails with PDH_CSTATUS_NO_OBJECT
+# (windows-telemetry.md, section 1.3). Either is hardware that is not there, not a reading that failed: the status
+# says so in a note and stays "ok", as fanmon's NO_DEVICE does. A zone that read and then listed none, or that fails
+# another way, is still a failed reading.
+THERMAL_PATHS = (T_TEMP, T_PASSIVE)
+NO_ZONE = "this PC has no ACPI thermal zone (Windows lists none), so the CPU's heat limit was not read"
 
 CPU_INSTANCE = re.compile(r"^\d+,\d+$")      # Processor Information instances are "group,index" (WT 2.1)
 
@@ -764,6 +776,10 @@ class SystemSampler(Collector):
         self._system = system_folders if system_folders is not None else SystemFolders()
         self._services = service_names if service_names is not None else ServiceNames()
         self._read_failures: dict[str, int] = {}
+        self._none_listed: dict[str, int] = {}     # thermal path -> warm ticks on which Windows listed no instance
+        self._zone_read: set[str] = set()          # thermal paths that listed an instance on some tick
+        self._no_zone_set: set[str] = set()        # thermal paths whose counter set Windows does not have
+        self._warm_reads = 0                       # warm ticks whose collect worked, so that every path was read
         self._snapshot_failures = 0
         self._last_snapshot_error = ""
         self._last_collect_error = ""
@@ -793,6 +809,9 @@ class SystemSampler(Collector):
         try:
             query = self._pdh_factory(list(PDH_PATHS))
             for path, st in query.add_errors.items():
+                if path in THERMAL_PATHS and st == PDH_CSTATUS_NO_OBJECT:
+                    self._no_zone_set.add(path)        # no thermal set at all: nothing there to read, none failed
+                    continue
                 self.problems.append(f"counter {path} is unavailable ({status_name(st)})")
         except OSError as exc:
             self.problems.append(f"performance counters are unavailable: {exc}")
@@ -831,14 +850,21 @@ class SystemSampler(Collector):
             self._read_failures["(collect)"] = self._read_failures.get("(collect)", 0) + 1
             self._last_collect_error = str(exc)
             return None
+        if self._warm:
+            self._warm_reads += 1
         out = {}
         for path in PDH_PATHS:
             if path in query.add_errors:
                 out[path] = {}
                 continue
             out[path] = query.read(path)
+            if out[path] and path in THERMAL_PATHS:
+                self._zone_read.add(path)              # the first tick's too: a zone that was there and went
             if self._warm and not out[path]:
-                self._read_failures[path] = self._read_failures.get(path, 0) + 1
+                if path in THERMAL_PATHS and query.last_status.get(path) == PDH_NO_DATA:
+                    self._none_listed[path] = self._none_listed.get(path, 0) + 1      # Windows listed no zone
+                else:
+                    self._read_failures[path] = self._read_failures.get(path, 0) + 1
         return out
 
     def _tick(self, query, snap) -> None:
@@ -941,7 +967,17 @@ class SystemSampler(Collector):
                      f"after a {self._setup_s:.2f} s setup")
         degraded = bool(self.problems)
         warm_ticks = max(0, self.cost.n - 1)
-        for path, n in sorted(self._read_failures.items()):
+        failures = dict(self._read_failures)
+        absent = set(self._no_zone_set)
+        for path in THERMAL_PATHS:
+            none = self._none_listed.get(path, 0)
+            if path not in self._zone_read and self._warm_reads and none == self._warm_reads:
+                absent.add(path)          # Windows listed no zone on any tick that read it: no reading to miss
+            elif none:
+                failures[path] = failures.get(path, 0) + none     # a zone that read, then was gone: missed readings
+        if absent:
+            notes.append(NO_ZONE)
+        for path, n in sorted(failures.items()):
             if path == "(collect)":
                 notes.append(f"PDH collect failed in {n} of {self.cost.n} ticks ({self._last_collect_error})")
                 degraded = degraded or n >= self.cost.n
