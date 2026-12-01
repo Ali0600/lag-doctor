@@ -639,6 +639,140 @@ def test_the_selftest_marks_the_layout_verified_only_with_every_event_and_no_mis
         assert tr.status().state == "ok" and "verified by the self-test" in tr.status().detail
 
 
+def _answering(*servers, udp_only=()):
+    """A stand-in for nf.selftest_traffic (no socket): each server in `servers` answers both queries, each in
+    `udp_only` only the UDP one, the rest nothing, each try from ports of its own. Returns it and the servers asked."""
+    asked = []
+
+    def fake(server, udp_port=53, tcp_port=53, timeout=2.0):
+        n = len(asked)
+        asked.append(server)
+        both, udp = server in servers, server in servers or server in udp_only
+        return {"server": server, "udp_port": 5001 + n, "tcp_port": 6001 + n, "udp_reply": udp, "tcp_reply": both,
+                "errors": [] if both else ["tcp: refused"] + ([] if udp else ["udp: timed out"])}
+    return fake, asked
+
+
+def _selftest_events(tr, server, traffic, missing=()):
+    """The recorder's own four self-test events with `server`, the remote end where Kernel-Network puts it."""
+    me, u, c, now = os.getpid(), traffic["udp_port"], traffic["tcp_port"], tr.now()
+    tcp = struct.pack("<II", me, 31) + socket.inet_aton(server) + socket.inet_aton(LOCAL) + \
+        struct.pack(">HH", 53, c) + struct.pack("<IIII", 0, 0, 0, 0)                     # TCP send, 36 bytes
+    events = {"udp_send": _event(tr.origin, now, 42, _v4(me, 29, server, LOCAL, 53, u)),
+              "udp_recv": _event(tr.origin, now, 43, _v4(me, 45, LOCAL, server, u, 53)),
+              "tcp_send": _event(tr.origin, now, 10, tcp),
+              "tcp_recv": _event(tr.origin, now, 11, _v4(me, 47, server, LOCAL, 53, c))}
+    return [e for k, e in events.items() if k not in missing]
+
+
+def _selftest_done(tr):
+    return _wait(lambda: tr.health()["selftest"].get("reason") != "not run", 10.0)
+
+
+def test_a_selftest_server_that_does_not_answer_gives_way_to_the_dns_servers_toward_it(monkeypatch):
+    # A VPN may let DNS reach only its own servers: 1.1.1.1 did not answer, so the layout stayed unverified, an offline
+    # game could not be proven offline and the network checks ran for it. The servers of the route toward 1.1.1.1
+    # are asked next, this PC's own address left out.
+    fake, asked = _answering("198.51.100.53")
+    monkeypatch.setattr(nf, "selftest_traffic", fake)
+    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 20.0)
+    looked_up, made = [], []
+    tr = _tracker(made, selftest=True,
+                  fallback_servers=lambda dest: looked_up.append(dest) or [LOCAL, "198.51.100.53", "203.0.113.53"])
+    tr.start(clock.now())
+    try:
+        assert _wait(lambda: (tr.selftest_traffic or {}).get("server") == "198.51.100.53", 10.0), asked
+        made[0].feed(_selftest_events(tr, "198.51.100.53", tr.selftest_traffic))
+        assert _wait(lambda: tr.health()["selftest"].get("verified"), 10.0), tr.health()["selftest"]
+    finally:
+        tr.stop()
+    s = tr.result()["health"]["selftest"]
+    assert asked == ["1.1.1.1", "198.51.100.53"] and looked_up == ["1.1.1.1"]
+    assert s["traffic"]["server"] == "198.51.100.53" and [t["server"] for t in s["earlier"]] == ["1.1.1.1"]
+    assert tr.result()["layout"] == "verified" and "fallback_error" not in s
+
+
+def test_the_recorders_own_tracker_falls_back_to_the_servers_windows_lists_toward_1_1_1_1(monkeypatch):
+    # session.py builds its FlowTracker without fallback_servers: the default must be the route's DNS servers, read
+    # from Windows (made-up answers here, behind iphlp's own calls)
+    fake, asked = _answering("198.51.100.53")
+    monkeypatch.setattr(nf, "selftest_traffic", fake)
+    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 20.0)
+    monkeypatch.setattr(nf.iphlp, "best_route",
+                        lambda dest: {"if_index": 49, "next_hop": None, "source": LOCAL} if dest == "1.1.1.1" else None)
+    monkeypatch.setattr(nf.iphlp, "dns_servers", lambda i: ["198.51.100.53"] if i == 49 else [])
+    made = []
+    tr = _tracker(made, selftest=True)
+    tr.start(clock.now())
+    try:
+        assert _wait(lambda: (tr.selftest_traffic or {}).get("server") == "198.51.100.53", 10.0), asked
+        made[0].feed(_selftest_events(tr, "198.51.100.53", tr.selftest_traffic))
+        assert _wait(lambda: tr.health()["selftest"].get("verified"), 10.0), tr.health()["selftest"]
+    finally:
+        tr.stop()
+    assert asked == ["1.1.1.1", "198.51.100.53"] and tr.result()["layout"] == "verified"
+
+
+def test_a_selftest_server_that_answers_decides_and_nothing_else_is_asked(monkeypatch):
+    fake, asked = _answering("1.1.1.1")
+    monkeypatch.setattr(nf, "selftest_traffic", fake)
+    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 3.0)      # the events below arrive well within it
+    looked_up, made = [], []
+    tr = _tracker(made, selftest=True, fallback_servers=lambda dest: looked_up.append(dest) or ["198.51.100.53"])
+    tr.start(clock.now())
+    try:
+        assert _wait(lambda: tr.selftest_traffic is not None), asked
+        made[0].feed(_selftest_events(tr, "1.1.1.1", tr.selftest_traffic, missing=("tcp_recv",)))
+        assert _selftest_done(tr), tr.health()["selftest"]
+    finally:
+        tr.stop()
+    s = tr.result()["health"]["selftest"]
+    # It answered, so its own events decide: one missing is the trace's gap, which another server would not fill
+    assert asked == ["1.1.1.1"] and looked_up == [] and "earlier" not in s
+    assert s["verified"] is False and s["reason"] == "not seen: tcp_recv"
+
+
+@pytest.mark.parametrize("udp_only", [False, True])
+def test_when_no_server_answers_both_queries_the_selftest_says_so_and_lists_each_try(monkeypatch, udp_only):
+    fake, asked = _answering(udp_only=("1.1.1.1", "198.51.100.53", "203.0.113.53") if udp_only else ())
+    monkeypatch.setattr(nf, "selftest_traffic", fake)
+    monkeypatch.setattr(nf, "SELFTEST_WAIT_S", 20.0)      # a server that did not answer is never waited on
+    made = []
+    tr = _tracker(made, selftest=True, fallback_servers=lambda dest: ["198.51.100.53", "203.0.113.53", "192.0.2.53"])
+    tr.start(clock.now())
+    try:
+        assert _selftest_done(tr), tr.health()["selftest"]
+    finally:
+        tr.stop()
+    s = tr.result()["health"]["selftest"]
+    assert asked == ["1.1.1.1", "198.51.100.53", "203.0.113.53"]           # the first, then at most two more
+    assert [t["server"] for t in s["earlier"]] == ["1.1.1.1", "198.51.100.53"] and s["traffic"]["server"] == asked[-1]
+    assert s["verified"] is False
+    assert s["reason"] == "no answer to its DNS queries from any of the 3 servers it asked"
+    assert tr.result()["layout"] == "unverified" and s["reason"] in tr.status().detail
+
+
+@pytest.mark.parametrize("listed", ["raises", "none usable"])
+def test_without_servers_to_fall_back_on_the_selftest_ends_with_the_first(monkeypatch, listed):
+    fake, asked = _answering()
+    monkeypatch.setattr(nf, "selftest_traffic", fake)
+
+    def fallback(dest):
+        if listed == "raises":
+            raise OSError(5, "Access is denied")
+        return [LOCAL, "127.0.0.1"]
+    made = []
+    tr = _tracker(made, selftest=True, fallback_servers=fallback)
+    tr.start(clock.now())
+    try:
+        assert _selftest_done(tr), tr.health()["selftest"]
+    finally:
+        tr.stop()
+    s = tr.result()["health"]["selftest"]
+    assert asked == ["1.1.1.1"] and "earlier" not in s and s["reason"] == "no answer to its DNS queries"
+    assert (s.get("fallback_error") or "").startswith("OSError") == (listed == "raises"), s
+
+
 # ---------------------------------------------------------------- a real ETW consumer ---
 
 def test_the_tracker_over_a_real_private_etw_session_finds_the_server_and_a_delay_gap():

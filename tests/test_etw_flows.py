@@ -596,6 +596,31 @@ def test_selftest_ignores_other_processes_and_other_ports():
     assert nf.judge_selftest(noise, pid=100, udp_port=5001, tcp_port=6001, remote_ip=REMOTE)["verified"] is False
 
 
+def test_the_selftests_fallbacks_are_servers_a_query_reaches_off_this_pc(monkeypatch):
+    # what Windows may list for an interface: its unusable entries first, so each filter shows on its own
+    listed = ["fec0:0:0:ffff::1", "fe80::1%8", "fe80::1", "127.0.0.1", "::1", "0.0.0.0", "::", "224.0.0.251",
+              "ff02::fb", "240.0.0.1", "192.168.0.40", "1.1.1.1", None, "not an address", "198.51.100.53",
+              "198.51.100.53", "192.168.0.1", "2001:db8::53"]
+    local = {"192.168.0.40"}                                         # this PC's own address: a query to it proves nothing
+    assert nf.selftest_fallbacks(listed, local, "1.1.1.1") == ["198.51.100.53", "192.168.0.1"]   # at most two
+    monkeypatch.setattr(nf, "MAX_FALLBACK_SERVERS", 5)
+    assert nf.selftest_fallbacks(listed, local, "1.1.1.1") == ["198.51.100.53", "192.168.0.1", "2001:db8::53"]
+    assert nf.selftest_fallbacks(["192.168.0.40", "1.1.1.1"], set(), "1.1.1.1") == ["192.168.0.40"]
+    assert nf.selftest_fallbacks([], local, "1.1.1.1") == []
+    read = []                                                        # a long list is looked at only so far
+    assert nf.selftest_fallbacks((read.append(i) or "127.0.0.1" for i in range(10_000)), local, "1.1.1.1") == []
+    assert len(read) == nf.MAX_LISTED_SERVERS
+
+
+def test_route_dns_servers_are_the_interface_toward_the_server(monkeypatch):
+    monkeypatch.setattr(nf.iphlp, "best_route",
+                        lambda dest: {"if_index": 49, "next_hop": None, "source": "10.5.0.2"} if dest == "1.1.1.1"
+                        else None)
+    monkeypatch.setattr(nf.iphlp, "dns_servers", lambda i: ["198.51.100.53"] if i == 49 else ["192.0.2.1"])
+    assert nf.route_dns_servers("1.1.1.1") == ["198.51.100.53"]
+    assert nf.route_dns_servers("192.0.2.9") == []                   # no route toward it
+
+
 @pytest.mark.parametrize("bad_txid", [False, True])
 def test_selftest_traffic_sends_one_udp_and_one_tcp_query_from_the_ports_it_reports(bad_txid):
     dns = LoopbackDns(bad_txid)

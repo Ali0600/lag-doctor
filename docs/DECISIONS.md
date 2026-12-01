@@ -259,6 +259,30 @@
 
 ---
 
+## 2026-11-30: The network self-test when a VPN blocks DNS to 1.1.1.1
+
+A recording of an offline game made with a VPN connected read `layout` "unverified": the tracker's self-test sent its
+two DNS queries to 1.1.1.1, the VPN dropped the UDP one and Windows refused the TCP connection (WinError 10013), so no
+reply came back and the four events never all showed. `events.game_offline` needs a verified layout, so it failed
+closed although the game's bytes received were 0, and the report listed "Traffic goes through a VPN" (high) and the
+VPN's ping for a game that sent nothing. With that VPN connected, the PC's router refused DNS too, and the two DNS
+servers Windows lists for the VPN's tunnel answered both queries.
+
+How the self-test gets a reply when the VPN lets DNS reach only its own servers:
+- **A: ask 1.1.1.1 first, then at most two of the DNS servers on the interface toward it (chosen; the owner said
+  "do 1 and 2" to the proposal that named this road and B)**: the proof stays what it was, both fields seen on a
+  reply's events, and a PC whose 1.1.1.1 answers runs exactly as before. Revisit hook: `netflows._run_selftest`,
+  `selftest_fallbacks`.
+- **B: take other programs' received bytes as proof that the trace sees received traffic (rejected)**: it proves that
+  events arrive, not which payload field holds the remote end, which is what `layout` stands for, and it would loosen
+  `game_offline`'s proof rather than repair the test.
+- **C: ask the PC's own DNS server first (rejected)**: a home router may answer DNS on UDP alone, which would leave
+  unverified a PC that verifies today through 1.1.1.1.
+- **D: a TCP query to another port of 1.1.1.1, such as 443 (rejected)**: the UDP half would still need a server
+  that answers, and a second protocol per half doubles what can go wrong.
+
+---
+
 ## 2026-11-30: Game Bar's background recording, read from the GPU's video encoder
 
 Every recording read "Game Bar may be recording in the background ... check it": `HistoricalCaptureEnabled` is absent

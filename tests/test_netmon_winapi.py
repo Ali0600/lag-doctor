@@ -191,6 +191,7 @@ def test_best_route_refuses_a_bad_address(bad):
 # ---------------------------------------------------------------- adapter addresses ---
 
 ADAPTER, UNICAST = iphlp.IP_ADAPTER_ADDRESSES_LH, iphlp.IP_ADAPTER_UNICAST_ADDRESS_LH
+DNS = iphlp.IP_ADAPTER_DNS_SERVER_ADDRESS_XP
 
 
 def test_adapter_address_layouts_match_the_sdk():
@@ -199,6 +200,8 @@ def test_adapter_address_layouts_match_the_sdk():
             ADAPTER.OperStatus.offset, ADAPTER.Ipv6IfIndex.offset, ADAPTER.Luid.offset, ADAPTER.NetworkGuid.offset,
             ADAPTER.Dhcpv6Server.offset, ADAPTER.FirstDnsSuffix.offset) == (8, 24, 72, 104, 108, 224, 252, 280, 440)
     assert (UNICAST.Next.offset, UNICAST.Address.offset, UNICAST.OnLinkPrefixLength.offset) == (8, 16, 56)
+    assert (ctypes.sizeof(DNS), DNS.Next.offset, DNS.Address.offset, ADAPTER.FirstDnsServerAddress.offset) == (
+        32, 8, 16, 48)
 
 
 def _sockaddr_bytes(text: str) -> bytes:
@@ -214,14 +217,15 @@ class Adapters:
     """A buffer laid out as GetAdaptersAddresses writes one: the first adapter at its start, then names, address
     entries and socket addresses, 8-byte aligned, every pointer into the buffer itself. Built from literals, so a test
     can break one pointer or length at a time. Each adapter is (alias, IfIndex, Ipv6IfIndex, [address text or raw
-    socket address bytes])."""
+    socket address bytes]), and optionally its [DNS server text]."""
 
     def __init__(self, adapters: list[tuple], size: int = 4096) -> None:
         self.buf = (ctypes.c_ulonglong * (size // 8))()
         self.base, self.size, self.pos = ctypes.addressof(self.buf), size, 0
         self.entries: list[tuple] = []          # (adapter, [its unicast entries]), ctypes views into the buffer
+        self.servers: list[list] = []           # each adapter's DNS server entries, ctypes views too
         prev = None
-        for alias, if_index, v6_index, addresses in adapters:
+        for alias, if_index, v6_index, addresses, *dns in adapters:
             a = ADAPTER.from_buffer(self.buf, self.take(448))
             a.Length, a.IfIndex, a.Ipv6IfIndex = 448, if_index, v6_index
             a.FriendlyName = self.put(alias.encode("utf-16-le") + b"\0\0")
@@ -236,10 +240,22 @@ class Adapters:
                 else:
                     a.FirstUnicastAddress = ctypes.addressof(u)
                 units.append(u)
+            servers = []
+            for item in (dns[0] if dns else []):
+                d = DNS.from_buffer(self.buf, self.take(32))
+                d.Length = 32
+                raw = _sockaddr_bytes(item)
+                d.Address.lpSockaddr, d.Address.iSockaddrLength = self.put(raw), len(raw)
+                if servers:
+                    servers[-1].Next = ctypes.addressof(d)
+                else:
+                    a.FirstDnsServerAddress = ctypes.addressof(d)
+                servers.append(d)
             if prev is not None:
                 prev.Next = ctypes.addressof(a)
             prev = a
             self.entries.append((a, units))
+            self.servers.append(servers)
 
     def take(self, n: int) -> int:
         at = self.pos
@@ -252,8 +268,8 @@ class Adapters:
         ctypes.memmove(at, data, len(data))
         return at
 
-    def parse(self) -> list[dict]:
-        return iphlp._parse_adapters(self.base, self.size)
+    def parse(self, **kw) -> list[dict]:
+        return iphlp._parse_adapters(self.base, self.size, **kw)
 
 
 def _two() -> Adapters:
@@ -356,6 +372,68 @@ def test_lists_that_never_end_are_refused():
     adapters = _two()
     adapters.entries[-1][0].Next = adapters.base
     _refused(adapters, "adapter list never ended")
+
+
+def _with_dns() -> Adapters:
+    return Adapters([("Wi-Fi", 8, 8, ["192.168.0.40"], ["192.168.0.1", "fec0:0:0:ffff::1"]),
+                     ("VPN Tunnel", 49, 0, ["10.5.0.2"], ["198.51.100.53", "203.0.113.53", "2001:db8::53"]),
+                     ("Loopback Pseudo-Interface 1", 1, 1, ["127.0.0.1"])])
+
+
+ELSEWHERE_DNS = Adapters([("Elsewhere", 5, 5, ["198.51.100.20"], ["198.51.100.21"])])
+
+
+def test_each_adapters_dns_servers_are_read_only_when_asked_for():
+    adapters = _with_dns()
+    assert adapters.parse(dns=True) == [
+        {"alias": "Wi-Fi", "if_index": 8, "addresses": ["192.168.0.40"], "dns": ["192.168.0.1", "fec0:0:0:ffff::1"]},
+        {"alias": "VPN Tunnel", "if_index": 49, "addresses": ["10.5.0.2"],
+         "dns": ["198.51.100.53", "203.0.113.53", "2001:db8::53"]},
+        {"alias": "Loopback Pseudo-Interface 1", "if_index": 1, "addresses": ["127.0.0.1"], "dns": []}]
+    assert adapters.parse() == [{k: v for k, v in a.items() if k != "dns"} for a in adapters.parse(dns=True)]
+    # Without dns the list is never walked: a broken DNS pointer cannot fail the callers that read addresses only
+    adapters.entries[1][0].FirstDnsServerAddress = ctypes.addressof(ELSEWHERE_DNS.servers[0][0])
+    assert [a["alias"] for a in adapters.parse()] == ["Wi-Fi", "VPN Tunnel", "Loopback Pseudo-Interface 1"]
+    _refused_dns(adapters, "a DNS server at offset")
+
+
+def _refused_dns(adapters: Adapters, what: str) -> None:
+    with pytest.raises(OSError) as err:
+        adapters.parse(dns=True)
+    assert err.value.winerror == 13 and what in str(err.value), err.value
+
+
+def test_a_dns_server_entry_that_does_not_fit_or_never_ends_is_refused():
+    adapters = _with_dns()
+    adapters.servers[1][1].Length = 8
+    _refused_dns(adapters, "claims 8 bytes")
+    adapters = _with_dns()
+    adapters.servers[1][2].Address.lpSockaddr = ELSEWHERE_DNS.servers[0][0].Address.lpSockaddr
+    _refused_dns(adapters, "socket address points outside")
+    adapters = _with_dns()
+    adapters.servers[1][-1].Next = ctypes.addressof(adapters.servers[1][0])
+    _refused_dns(adapters, "DNS server list never ended")
+
+
+def test_the_dns_server_list_is_asked_of_windows_only_when_wanted(monkeypatch):
+    flags = []
+
+    def fake(family, flag, reserved, buf, size_ptr):
+        flags.append(flag)
+        return iphlp.ERROR_NO_DATA
+    monkeypatch.setattr(iphlp._iphlpapi, "GetAdaptersAddresses", fake)
+    assert iphlp.adapter_addresses() == [] and iphlp.adapter_addresses(dns=True) == []
+    skip_dns, others = iphlp.GAA_FLAG_SKIP_DNS_SERVER, iphlp.GAA_FLAG_SKIP_ANYCAST | iphlp.GAA_FLAG_SKIP_MULTICAST
+    assert flags == [others | skip_dns, others]
+
+
+def test_dns_servers_are_those_of_the_one_interface_asked_for(monkeypatch):
+    listed = [{"alias": "Wi-Fi", "if_index": 8, "addresses": [], "dns": ["192.168.0.1"]},
+              {"alias": "VPN Tunnel", "if_index": 49, "addresses": [], "dns": ["198.51.100.53", "203.0.113.53"]}]
+    asked = []
+    monkeypatch.setattr(iphlp, "adapter_addresses", lambda **kw: asked.append(kw) or listed)
+    assert iphlp.dns_servers(49) == ["198.51.100.53", "203.0.113.53"] and iphlp.dns_servers(8) == ["192.168.0.1"]
+    assert iphlp.dns_servers(7) == [] and asked == [{"dns": True}] * 3
 
 
 class FakeGetAdaptersAddresses:
