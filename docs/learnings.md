@@ -1641,3 +1641,27 @@ tests failed. The folder-wait tests had met the same collision on 2026-11-17. Sw
 for one whose `getpid()` returns 2000 reproduced it on every run, without changing the id anything else saw.
 **Takeaway**: give the code a seam for its own id, set it in fake worlds to a number no real allocator gives (a Windows
 PID that is not a multiple of 4), and reproduce such a flake by forcing the real id into the made-up range.
+
+### Scale a threshold by what the user aims for, not by the hardware's ceiling
+A bar set as a share of what the hardware can do (80 % of the screen's refresh rate) moves with the hardware, so the
+faster the screen, the more ordinary results it calls bad: 180 FPS on a 240 Hz screen read as "Low frame rate", and so
+did a steady 58 FPS on a 144 Hz one, though both players were getting what they aimed for.
+**Why it came up**: PR #92. The low-frame-rate rule took 80 % of the refresh with no ceiling. The owner set the base
+at 60 FPS, "it is more common for people have a monitor with high Hz rates but still target 60fps", so a steady rate
+is now low under 48 FPS on any screen of 60 Hz or more. Replayed over the owner's own recordings, most ~60 FPS runs on a
+144 Hz screen stopped leading with a low frame rate and led with the uneven pacing they actually had.
+**Takeaway**: anchor a "too low" bar to the user's goal, and let the hardware lower the bar (a 50 Hz screen) but never
+raise it past that goal; keep "is the hardware fully used?" as a separate finding.
+
+### Absent hardware is not a failure, but it still has to be said
+A source can be missing because its hardware does not exist (no thermal sensor, no NVIDIA GPU, no ASUS fan device) or
+because reading it failed. Treating the first as a failure makes a working PC look broken; turning it into "fine" can
+silently drop the only sign that something was never measured.
+**Why it came up**: PR #92. A PC with no ACPI thermal zone made the system sampler "partial", which every report listed
+as not measured. The fix marked it "ok" with a note, but the reports list only sources that are not ok, so the note
+reached no one and the CPU-heat check still read "checked and fine" until a review caught it. Absence is now decided
+from exact reasons only (an empty instance list or an unregistered counter set, an adapter list naming no NVIDIA GPU,
+the fan reader's no-device answer), charts whose hardware cannot exist are left out, and each reason is said once in
+Not measured.
+**Takeaway**: decide absence only from an answer that proves it (a failed read proves nothing), and test the rendered
+report for the sentence that says what was not measured, not the status object behind it.
