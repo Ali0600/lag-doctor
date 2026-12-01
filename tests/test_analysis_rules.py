@@ -37,8 +37,8 @@ def make(*, ok=("frames", "system"), src=None, system=None, gpu=None, adapter=IN
     cap.sources = synth.sources(ok, **(src or {}))
     cap.target = {"pid": 4242, "name": "game.exe", "exe": r"C:\Games\game.exe", "adapter_luid": adapter,
                   "pids": [4242], **(target or {})}
-    inv = {"cpu": {"threads": 16}, "ram_gb": 16.0, "adapters": copy.deepcopy(ADAPTERS), "displays": [dict(DISPLAY)],
-           "settings": dict(SETTINGS), "game": dict(GAME)}
+    inv = {"cpu": {"threads": 16}, "ram_gb": 16.0, "laptop": True, "adapters": copy.deepcopy(ADAPTERS),
+           "displays": [dict(DISPLAY)], "settings": dict(SETTINGS), "game": dict(GAME)}
     inv.update(inventory or {})
     cap.inventory = inv
     if gpu is not None:
@@ -497,6 +497,41 @@ def test_hybrid_copy_is_ruled_out_on_the_gpu_that_drives_the_screen_and_gated_of
     assert isinstance(run("hybrid_copy", make(adapter=INTEL), bound={"verdict": "gpu"}), rules.Cleared)
     res = run("hybrid_copy", make(adapter=NV), bound={"verdict": "cpu_main"})
     assert isinstance(res, rules.Cleared) and "not what limits" in res.text
+
+
+MONITOR_WIRED = ("Or play on a monitor wired to the discrete GPU", "Its frames then need no copy.")
+
+
+def test_hybrid_copy_advises_a_laptops_mux_only_on_a_laptop():
+    # The inventory's "laptop" (a system battery): a desktop (False) has no MUX, its screen hangs off the motherboard's
+    # port; where the kind is unknown (None) the advice fits both
+    def advice(laptop, tools=None, adapter=NV, **inventory):
+        inv = {"laptop": laptop, "oem": {"tools": tools}, **inventory}
+        res = run("hybrid_copy", make(adapter=adapter, inventory=inv), bound={"verdict": "gpu"})
+        assert is_finding(res), (laptop, res)
+        return [(f.title, f.detail) for f in res.fixes]
+
+    ultimate = " (Armoury Crate GPU mode \"Ultimate\")"
+    assert advice(True) == [("Let the discrete GPU drive the screen directly",
+                             "Use the laptop's MUX / dGPU-only mode; switching usually needs a reboot."), MONITOR_WIRED]
+    assert advice(True, ARMOURY["tools"])[0][1] == (f"Use the laptop's MUX / dGPU-only mode{ultimate}; switching "
+                                                    "usually needs a reboot.")
+    either = ("Let the discrete GPU drive the screen directly", "Plug the screen into the graphics card's own port, or "
+              "on a laptop use its MUX / dGPU-only mode; switching usually needs a reboot.")
+    assert advice(None) == [either, MONITOR_WIRED]
+    assert advice(None, ARMOURY["tools"])[0][1] == ("Plug the screen into the graphics card's own port, or on a "
+                                                    f"laptop use its MUX / dGPU-only mode{ultimate}; switching usually "
+                                                    "needs a reboot.")
+    card = copy.deepcopy(ADAPTERS)
+    card[0]["name"] = "NVIDIA GeForce RTX 4070"
+    desktop = [("Plug the monitor into the graphics card", "Use a port on NVIDIA GeForce RTX 4070 itself, not the "
+                                                           "motherboard's: its frames then need no copy.")]
+    assert advice(False, adapters=card) == desktop
+    assert advice(False, ARMOURY["tools"], adapters=card) == desktop          # no MUX or Armoury Crate words there
+    del card[0]["name"]                                                       # a card whose name was not read
+    assert advice(False, adapters=card) == [
+        ("Plug the monitor into the graphics card", "Use a port on the graphics card itself, not the motherboard's: "
+                                                    "its frames then need no copy.")]
 
 
 # ------------------------------------------------------------------------------- GPU limit ---
@@ -1250,6 +1285,44 @@ def test_the_power_cap_is_context_and_the_power_limit_variant_needs_a_limit_belo
         assert isinstance(res, rules.Cleared), (limit, default)
 
 
+@pytest.mark.parametrize("laptop, lowered", [(True, "on battery or in a quiet mode"),
+                                             (None, "on battery or in a quiet mode"),
+                                             (False, "set lower by a quiet mode or a tuning tool")])
+def test_the_power_cap_lines_name_no_laptop_and_a_desktops_cap_no_battery(laptop, lowered):
+    # The cap at its default is a GPU running flat out on any PC; one held below it is a battery or a quiet mode on a
+    # laptop, and on a PC without a battery a quiet mode or a tuning tool
+    def cap_of(limit_w, share, reasons):
+        inv = {"laptop": laptop, "nvidia": {"temp_target_c": 75, "power_default_w": 80.0}}
+        return make(adapter=NV, ok=("frames", "system", "gpu"), inventory=inv,
+                    gpu=nv(share, nv_power_cap_pct=90.0, nv_reasons=reasons, nv_power_limit_w=limit_w))
+    low = run("gpu_throttle", cap_of(35.0, 0.0, "sw_power_cap"), bound={"verdict": "gpu"})
+    assert is_finding(low, "medium")
+    assert low.evidence[0].text == ("The GPU sat at its power cap 90% of the time with the cap at 35 W, below its 80 W "
+                                    f"default ({lowered}).")
+    flat = run("gpu_throttle", cap_of(88.8, 80.0, "sw_thermal_slowdown,sw_power_cap"), bound={"verdict": "gpu"})
+    assert is_finding(flat)
+    assert ("The GPU sat at its software power cap 90% of the time: the normal limit of a GPU running flat out, not "
+            "throttling.") in [e.text for e in flat.evidence]
+
+
+GPU_CAP_ADVICE = ("Cap the frame rate a little lower", "A capped GPU runs cooler and holds its clock.")
+
+
+@pytest.mark.parametrize("laptop, advice", [
+    (True, [("Give the laptop more air", "Raise its back, keep the vents clear and clean."),
+            ("Plug in, and use the maker's performance mode rather than a quiet or silent one", "")]),
+    (False, [("Give the case more air flow", "Keep its fans and dust filters clean and unblocked, and check the "
+                                             "graphics card's own fans speed up when it is hot.")]),
+    (None, [("Give the PC more air", "Keep its vents and fans clear of dust; raise a laptop's back."),
+            ("On a laptop, plug in and use the maker's performance mode rather than a quiet or silent one", "")]),
+])
+def test_gpu_heat_advice_is_a_laptops_only_on_a_laptop(laptop, advice):
+    # A desktop (no system battery) has no charger to plug in and no back to raise: its case and the card's fans
+    res = run("gpu_throttle", nv_cap(heat(), laptop=laptop), stats={"avg_fps": 58.0}, bound=GPU_BOUND)
+    assert is_finding(res)
+    assert [(f.title, f.detail) for f in res.fixes] == advice + [GPU_CAP_ADVICE]
+
+
 def saved_before_the_power_cap_split(share, reasons, heat_every=0):
     """An NVIDIA table as the earlier build wrote it: nv_throttle_pct held the SW power cap too, and there is no
     nv_power_cap_pct column at all (DECISIONS 2026-11-04). Every `heat_every`-th row names a thermal slowdown."""
@@ -1411,6 +1484,33 @@ def test_on_battery_the_plans_battery_settings_count_and_passive_cooling_is_wind
     res = run("power_plan", make(inventory={"power": dict(on_battery, plan=SILENT_SETTINGS)}))
     assert is_finding(res) and "power plan" not in res.evidence[0].text.lower()
     assert [f.title for f in res.fixes] == ["Plug in the charger while gaming"]
+
+
+@pytest.mark.parametrize("laptop, said", [(True, "The laptop ran on battery (60%)."),
+                                          (False, "The PC ran on battery (60%)."),
+                                          (None, "The PC ran on battery (60%).")])
+def test_on_battery_names_the_laptop_only_on_a_laptop(laptop, said):
+    power = dict(POWER, on_battery=True, battery_pct=60, plan=SILENT_SETTINGS)
+    res = run("power_plan", make(inventory={"power": power, "laptop": laptop}))
+    assert is_finding(res) and res.evidence[0].text == said
+
+
+def test_armoury_crates_quiet_mode_is_read_through_the_plan_only_on_a_laptop():
+    inv = {"power": dict(POWER, plan=SILENT_SETTINGS), "oem": ARMOURY}
+    # the kind unknown: the same quiet mode, said of the PC
+    res = run("power_plan", make(inventory=dict(inv, laptop=None)))
+    assert is_finding(res, "medium") and res.title == "Armoury Crate's quiet mode is holding the PC back"
+    assert [f.title for f in res.fixes] == ["Set Armoury Crate's operating mode to Performance or Turbo"]
+    # a PC without a battery: the plan switching was read on a laptop, so its plan is judged by its own settings,
+    # which hold nothing back here, and by its name where they were not read
+    res = run("power_plan", make(inventory=dict(inv, laptop=False)))
+    assert isinstance(res, rules.Cleared), res
+    assert res.text == ('On mains power, power plan "Silent", whose own settings let the CPU run at full speed, power '
+                        'mode balanced.')
+    res = run("power_plan", make(inventory={"power": dict(POWER), "oem": ARMOURY, "laptop": False}))
+    assert is_finding(res) and "a quiet, power-saving plan" in res.evidence[0].text
+    assert [f.fix_id for f in res.fixes if f.fix_id] == ["power_plan"]
+    assert not any("Armoury" in f.title for f in res.fixes)
 
 
 @pytest.mark.parametrize("plan", [{}, {"max_cpu_ac": None, "boost_ac": None, "cooling_ac": None},
@@ -1691,6 +1791,38 @@ def test_cpu_throttle_needs_the_game_near_cpu_bound(busiest, kind):
     assert isinstance(res, kind)
 
 
+CPU_CAP_ADVICE = ("Cap the frame rate a little lower", "Less CPU work per second means less heat.")
+
+
+@pytest.mark.parametrize("laptop, outside, advice", [
+    (True, "a power mode set outside Windows, such as the laptop maker's quiet mode, can hold it there.",
+     [("Plug in, and use the maker's performance mode rather than a quiet or silent one", ""),
+      ("Give the laptop more air", "Raise its back, keep the vents clear and clean.")]),
+    (False, "a power limit or eco mode set outside Windows, in the BIOS or the board maker's tool, can hold it there.",
+     [("Check the CPU cooler", "Make sure its fan spins and its heatsink and the case's filters are free of dust.")]),
+    (None, "a power mode set outside Windows, such as a laptop maker's quiet mode or a power limit in the BIOS, can "
+           "hold it there.",
+     [("On a laptop, plug in and use the maker's performance mode rather than a quiet or silent one", ""),
+      ("Give the PC more air", "Keep its vents and fans clear of dust; raise a laptop's back.")]),
+])
+def test_cpu_throttle_advice_and_what_holds_a_slow_cpu_fit_the_kind_of_pc(laptop, outside, advice):
+    # A desktop (no system battery) has no charger, no laptop maker's quiet mode and no back to raise: its own cooler,
+    # and a power limit or eco mode in the BIOS or the board maker's tool
+    def throttle(system):
+        res = run("cpu_throttle", make(system=system, duration=60.0, inventory={"laptop": laptop}),
+                  bound={"verdict": "cpu_main", "busiest_thread": 0.95})
+        assert is_finding(res), res
+        return res
+    slow = throttle(cpu_sys(perf=80.0))
+    assert slow.title == "The CPU ran below its base clock"
+    assert slow.summary == ("The processor ran below its base clock for most of the capture while Windows reported no "
+                            f"limit; {outside}")
+    assert [(f.title, f.detail) for f in slow.fixes] == advice + [CPU_CAP_ADVICE]
+    held = throttle(cpu_sys(limit=80.0, perf=70.0))
+    assert held.title == "The CPU slows down from heat or power limits"
+    assert [(f.title, f.detail) for f in held.fixes] == advice + [CPU_CAP_ADVICE]
+
+
 # -------------------------------------------------------------------------------- memory ---
 
 def vram(used, shared=140.0):
@@ -1915,6 +2047,69 @@ def test_power_plan_never_advises_the_power_mode_on_a_plan_without_one():
     for kind in ("balanced", None):
         res = run("power_plan", make(inventory={"power": dict(saver, personality=kind)}))
         assert "Set the power mode to Best performance" in [f.title for f in res.fixes], kind
+
+
+@pytest.mark.parametrize("laptop, on_battery, text", [
+    (True, False, 'Plugged in, battery saver off, power plan "Balanced", power mode balanced.'),
+    (None, False, 'Plugged in, battery saver off, power plan "Balanced", power mode balanced.'),
+    (False, False, 'On mains power, power plan "Balanced", power mode balanced.'),
+    (False, None, 'Power source unknown, power plan "Balanced", power mode balanced.'),
+])
+def test_power_plan_fine_on_a_pc_without_a_battery_says_mains_power_and_no_battery_saver(laptop, on_battery, text):
+    power = dict(BALANCED_PLAN, on_battery=on_battery)
+    res = run("power_plan", make(inventory={"power": power, "laptop": laptop}))
+    assert isinstance(res, rules.Cleared) and res.text == text
+
+
+@pytest.mark.parametrize("value", ["yes", 1, 0, "false"])
+def test_a_laptop_flag_that_is_not_true_or_false_reads_as_unknown(value):
+    # "laptop" is power.battery_present's True, False or None: anything else is not read as either kind (1 == True and
+    # 0 == False in Python, so an equality test would take them for one)
+    inv = {"power": dict(POWER, on_battery=True, battery_pct=60, plan=SILENT_SETTINGS), "laptop": value}
+    assert rules._Env(make(inventory=inv), {}).laptop is None
+    res = run("power_plan", make(inventory=inv))
+    assert is_finding(res) and res.evidence[0].text == "The PC ran on battery (60%)."
+    fine = run("power_plan", make(inventory={"power": dict(BALANCED_PLAN), "laptop": value}))
+    assert isinstance(fine, rules.Cleared) and fine.text.startswith("Plugged in, battery saver off, "), fine
+
+
+GHELPER = {"tools": ["GHelper.exe"]}
+GHELPER_FIX = ("Switch G-Helper to Balanced or Turbo", "G-Helper looks to have set this: by default it pairs its Silent "
+               "mode with Windows' Best power efficiency, and Silent also lowers the laptop's own fan and power mode, "
+               "which Windows' power mode setting does not change.", None)
+WINDOWS_MODE_FIX = ("Set the power mode to Best performance", "Settings > System > Power & battery.", None)
+
+
+def test_g_helpers_silent_mode_is_named_first_where_windows_power_mode_was_set_to_save_power():
+    # G-Helper (its source at f4b1435, app/Mode/ModeControl.cs) switches Windows' power mode to Best power efficiency
+    # in its Silent mode by default, and keeps the plan Balanced: so the mode, not the plan, says so
+    def fixes(res):
+        return [(f.title, f.detail, f.fix_id) for f in res.fixes]
+    silent = dict(BALANCED_PLAN, slider="best_efficiency")
+    res = run("power_plan", make(inventory={"power": silent, "oem": GHELPER}))
+    assert is_finding(res) and res.evidence[0].text == "The power mode is set to Best power efficiency."
+    assert res.title == "Power saving is holding the PC back"
+    assert fixes(res) == [GHELPER_FIX, WINDOWS_MODE_FIX]
+    assert fixes(run("power_plan", make(inventory={"power": silent}))) == [WINDOWS_MODE_FIX]     # no G-Helper: as before
+    # Windows' effective mode reads the same setting; a renamed download, or one in lower case, is G-Helper too
+    eff = dict(BALANCED_PLAN, effective_mode="better_battery")
+    for tools in (["GHelper (1).exe"], ["ghelper.exe"], ["iCUE.exe", "GHelper.exe"]):
+        res = run("power_plan", make(inventory={"power": eff, "oem": {"tools": tools}}))
+        assert is_finding(res) and fixes(res) == [GHELPER_FIX, WINDOWS_MODE_FIX], tools
+    # battery saver is Windows' own setting, not G-Helper's mode
+    saver = dict(BALANCED_PLAN, saver=True, effective_mode="battery_saver")
+    res = run("power_plan", make(inventory={"power": saver, "oem": GHELPER}))
+    assert is_finding(res) and GHELPER_FIX[0] not in [f.title for f in res.fixes]
+    assert WINDOWS_MODE_FIX[0] in [f.title for f in res.fixes]
+    # G-Helper running is never a problem by itself, and its name never makes a power plan problem Armoury Crate's
+    fast = dict(BALANCED_PLAN, slider="best_performance")
+    assert isinstance(run("power_plan", make(inventory={"power": fast, "oem": GHELPER})), rules.Cleared)
+    quiet = run("power_plan", make(inventory={"power": dict(POWER), "oem": GHELPER}))
+    assert is_finding(quiet) and quiet.title == "Power saving is holding the PC back"
+    assert GHELPER_FIX[0] not in [f.title for f in quiet.fixes]
+    for odd in ("GHelper.exe", None, [None, 7]):                        # a tools list that is not a list of names
+        res = run("power_plan", make(inventory={"power": silent, "oem": {"tools": odd}}))
+        assert is_finding(res) and fixes(res) == [WINDOWS_MODE_FIX], odd
 
 
 # ---------------------------------------------------------------------------- refresh rate ---

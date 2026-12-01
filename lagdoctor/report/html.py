@@ -604,8 +604,9 @@ def _pc(cap: Capture) -> str:
     pw = _dict(inv.get("power"))
     if pw:
         on_battery = pw.get("on_battery")
-        battery = ("on battery" if on_battery is True else "plugged in" if on_battery is False
-                   else "power source unknown")
+        battery = ("on battery" if on_battery is True else
+                   "mains power (no battery)" if on_battery is False and inv.get("laptop") is False else
+                   "plugged in" if on_battery is False else "power source unknown")
         rows.append(("Power", f"plan {pw.get('scheme_name') or '?'}; {labels.power_mode_text(pw)}; {battery}"))
     st = _dict(inv.get("settings"))
     if st:

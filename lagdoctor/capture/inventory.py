@@ -54,8 +54,10 @@ MAX_UBR = 1 << 31
 
 # OEM / RGB utilities (WT 10). lghub*.exe is Logitech G HUB's family of processes.
 OEM_TOOLS = ("ArmouryCrate.Service.exe", "ArmouryCrate.UserSessionHelper.exe", "LightingService.exe",
-             "asus_framework.exe", "iCUE.exe", "RazerCentralService.exe", "SignalRgb.exe")
-OEM_PREFIXES = ("lghub",)
+             "asus_framework.exe", "iCUE.exe", "RazerCentralService.exe", "SignalRgb.exe",
+             "GHelper.exe")     # G-Helper: <AssemblyName>GHelper</AssemblyName> in its app/GHelper.csproj (f4b1435)
+# G-Helper ships as a bare exe people download again and again, so a renamed copy ("GHelper (1).exe") counts too
+OEM_PREFIXES = ("lghub", "ghelper")
 MAX_PROCESS_NAMES = 10_000
 
 DEVICE_GUARD_TIMEOUT_S = 10.0   # about 0.7-1.1 s here (WT 8); a cold start under a game's load can be slower

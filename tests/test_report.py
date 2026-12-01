@@ -603,6 +603,23 @@ def test_the_pc_details_name_a_power_mode_only_where_the_plan_has_one(power, tex
     assert f"<tr><th>Power</th><td>{text}</td></tr>" in html_report.render(make_diagnosis(), cap)
 
 
+@pytest.mark.parametrize("laptop, on_battery, said", [
+    (False, False, "mains power (no battery)"),        # inventory "laptop" False: no system battery to plug in
+    (False, None, "power source unknown"),
+    (False, True, "on battery"),
+    (True, False, "plugged in"),
+    (None, False, "plugged in"),
+    ("no", False, "plugged in"),                        # not a reading of either kind
+])
+def test_the_pc_details_say_mains_power_on_a_pc_without_a_battery(laptop, on_battery, said):
+    cap = make_capture()
+    cap.inventory["laptop"] = laptop
+    cap.inventory["power"] = {"scheme_name": "Balanced", "personality": "balanced", "slider": "balanced",
+                              "on_battery": on_battery}
+    assert (f"<tr><th>Power</th><td>plan Balanced; power mode balanced; {said}</td></tr>"
+            in html_report.render(make_diagnosis(), cap))
+
+
 def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():
     cap = make_capture()
     cap.inventory["os"] = {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"}
