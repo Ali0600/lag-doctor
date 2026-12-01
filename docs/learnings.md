@@ -1630,3 +1630,14 @@ The two DNS servers on the tunnel answered both queries, so the self-test now fa
 the interface on the route toward 1.1.1.1.
 **Takeaway**: a check that needs a DNS reply should fall back to the resolvers Windows lists for the outgoing
 interface, never assume a public resolver is reachable.
+
+### A made-up id table must not share its numbers with the real process
+A test that builds a fake world of ids (process ids, ports) but lets the code compare one of them with a real id,
+such as its own `os.getpid()`, fails at random: the operating system hands out the real id, and now and then it lands
+on one of the made-up ones.
+**Why it came up**: PR #91. The priority fix's tests made up PIDs 1000 to 3008 while the fix compared with the real
+`os.getpid()` for "lag-doctor itself". A CI runner gave pytest 2000, the made-up background program's number, and 20
+tests failed. The folder-wait tests had met the same collision on 2026-11-17. Swapping only `priority.py`'s own `os`
+for one whose `getpid()` returns 2000 reproduced it on every run, without changing the id anything else saw.
+**Takeaway**: give the code a seam for its own id, set it in fake worlds to a number no real allocator gives (a Windows
+PID that is not a multiple of 4), and reproduce such a flake by forcing the real id into the made-up range.
