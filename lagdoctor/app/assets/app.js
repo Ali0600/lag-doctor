@@ -350,12 +350,12 @@ const SCREENS = {
       el('button', {class: 'btn primary big', type: 'button', id: 'play', on: {click: (e) => startPlay(e.target, g.id)}},
         'Play with lag-doctor'),
       el('p', {class: 'muted'}, ...prose(`${g.play.text} lag-doctor has ${g.play.store} start the game, and waits for ` +
-        'it without touching it.')))
+        'it without touching it.')), playIn(g))
       : g.wait ? el('div', {class: 'card play', id: 'wait-card'},
         el('button', {class: 'btn primary big', type: 'button', id: 'wait', on: {click: (e) => startPlay(e.target, g.id,
           'wait')}}, 'Record when it starts'),
         el('p', {class: 'muted'}, ...prose(g.wait.text)),
-        el('p', {class: 'muted'}, 'Its folder: ', el('code', {id: 'wait-folder'}, g.wait.folder)))
+        el('p', {class: 'muted'}, 'Its folder: ', el('code', {id: 'wait-folder'}, g.wait.folder)), playIn(g))
       : el('div', {class: 'card'}, el('p', {class: 'muted'}, ...prose(g.play_note)));
     const edits = g.added ? el('div', {class: 'row'}, renameButton(g), removeButton(g.id)) : null;
     const hero = el('div', {class: 'hero'}, tileCover(g.tile, true),
@@ -614,6 +614,35 @@ function startPlay(button, game, how = 'play') {
     if (button) button.disabled = false;
     recError(err);
   });
+}
+
+// Play in, under Play or Record when it starts: the G-Helper mode the game is played in (g.play_in, views.play_in_view;
+// none without G-Helper). A choice is saved as it is made; one the app refused goes back to the one it had.
+function playIn(g) {
+  const p = g.play_in;
+  if (!p) return null;
+  let kept = p.chosen;
+  const said = el('span', {class: 'muted', id: 'play-in-said'});
+  const pick = el('select', {id: 'play-in', disabled: p.off, on: {change: () => {
+    const mode = pick.value;
+    pick.disabled = true;
+    fill(said);
+    ask('play_in', {game: g.id, mode}).then(() => {
+      kept = mode;
+      pick.disabled = false;
+      fill(said, ' Saved.');
+      fill($('play-in-text'), p.text);       // a note about the mode it had (one G-Helper no longer has) is past
+      const old = $('rec-error');
+      if (old) old.remove();
+    }).catch((err) => {
+      pick.value = kept;
+      pick.disabled = false;
+      recError(err);
+    });
+  }}}, ...p.modes.map(([value, name]) => el('option', {value, selected: value === p.chosen}, name)));
+  return el('div', {class: 'play-in'},
+    el('label', {for: 'play-in'}, 'G-Helper mode for this game'), pick, said,
+    el('p', {class: 'muted', id: 'play-in-text'}, p.note || p.text));
 }
 
 function playButton(game, label, how = 'play') {

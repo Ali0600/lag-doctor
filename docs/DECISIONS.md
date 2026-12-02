@@ -7,6 +7,9 @@
   the first 0:48, then Best performance"): the read at the stop says only whether it changed (2026-12-01, the power
   mode read at the stop). Worth it if "Power saving was on only part of the time" turns up often. Revisit hook:
   `session.Session._read_power_at_stop` (a poller beside it, as a collector) and `rules._power_split`.
+- **Follow G-Helper's own key settings for Play in** (its moved mode keys and modifiers) instead of turning the picker
+  off (2026-12-01, a game started in the mode picked for it). Worth it if a player with moved keys asks. Revisit hook:
+  `fixes/ghelper.keys_changed` and `GHelper.press`.
 - **Say so when Play or Record starts in a quiet mode**, with a sound, instead of switching the mode (2026-12-01, a game
   started in the mode picked for it). It would work for any maker's tool whose mode Windows shows, where the "Play in"
   setting needs G-Helper's keys. Worth it for tools with no such keys. Revisit hook: `App.do_play` and `App.do_wait`
@@ -292,8 +295,9 @@ What another program can use (G-Helper's source at f4b1435, and its maintainer's
 - **A per-game "Play in" setting (chosen)**: Play, and Record when it starts, send the chosen mode's key before the game
   starts, only while a program holds that key, and the key of the mode found before once the recording ends. G-Helper
   saves a mode sent while plugged in as its plugged-in mode, so without the switch back the game's mode would return on
-  every charger change. It works only for a game started from lag-doctor. Revisit hook: `App._launch` and
-  `App.do_wait` in `lagdoctor/app/main.py`.
+  every charger change. It works only for a game started from lag-doctor. As built, the mode is put back once the game
+  has closed, not as the recording ends (When it is put back, below). Revisit hook: `App.on_recorder` and `App._launch`
+  in `lagdoctor/app/main.py`, and `app/mode_switch.ModeSwitch.switch`.
 - **Say so, and change nothing (deferred, worth trying)**: when Play or Record starts in a quiet mode, say so with a
   sound. It would work for any maker's tool whose mode Windows shows. Revisit hook: the Backlog entry.
 - **G-Helper's own plugged-in mode set to Turbo (rejected for lag-doctor)**: it needs no code, but every plugged-in use
@@ -305,7 +309,50 @@ Not offered:
 - **Writing the firmware mode**: lag-doctor's ASUS device code only reads (CLAUDE.md), and G-Helper would not know.
 
 Before building: whether a key sent by a program without administrator rights reaches G-Helper running with them, which
-Windows' UIPI might block. Nothing documents it, so the owner runs a one-minute check first.
+Windows' UIPI might block. Nothing documents it, so the owner ran a one-minute check first (2026-12-01): a key sent
+from an ordinary PowerShell switched G-Helper to Turbo, Windows' power mode followed, and a second key put Silent back.
+
+The forks below were the lead's defaults; the owner was not asked.
+
+**When the switch happens.**
+- **At the recording's `launch` (chosen)**: Windows' prompt is answered and every check that could refuse has passed,
+  so a game is about to start, and the recording reads the PC's power settings only once the game is found.
+- **At the press of Play (rejected)**: a declined prompt, or a game already running, would end the recording with no
+  game played, and each would need a switch back.
+
+**When it is put back.**
+- **Once every game recorded since has closed (chosen)**: an app recording ends with the start key's 10 minutes,
+  usually long before its game does. The game is followed by pid, name and creation time from handle-free snapshots.
+- **At the recording's end (rejected)**: it would drop a game that is still running back to Silent.
+- **Never (rejected)**: G-Helper keeps a mode sent while plugged in as its plugged-in mode, so Turbo would come back
+  at every charger change, wake and start.
+
+**How the change is kept.**
+- **A journaled fix, `ghelper_mode` (chosen)**: Settings lists it with an Undo, a crash mid-change is settled at the
+  next start, and an undo leaves alone a mode the player chose since. No report offers it (`flow.NEVER_OFFERED`).
+- **A file of its own (rejected)**: it would redo what the journal does, and Settings would not list it.
+
+**Which power source.**
+- **The one at the switch, put back only on that source, waiting for it (chosen)**: a key sets the mode kept for the
+  source in use, so an undo due on the other source waits, said once, until the PC is back on the switch's source. It
+  waits the same way while G-Helper cannot be reached (not running, its keys not held, the sign-in screen in front:
+  the second review round found a game closed just before the PC was locked lost its undo). One hold per source, so
+  a wait on one never holds up Play in on the other.
+- **Whatever source the PC is on at the end (rejected)**: on battery, the key would set the battery's mode and leave
+  the plugged-in Turbo in place.
+- **Left to Settings' Undo (rejected)**: the first review round found Turbo then stayed the plugged-in mode, at every
+  charger change, until the player found it.
+
+**A game started while a mode is held.**
+- **It joins its power source's hold when it asks for that mode, and leaves the mode as it is otherwise (chosen)**: one
+  hold per source, put back once every game it was held for has closed.
+- **A second switch on top (rejected)**: the first game's switch back would change the mode under the second.
+
+**G-Helper's keys changed in its settings** (moved, turned off, another key on them, modes kept by charger).
+- **The picker is off, and says why (chosen)**: a key at its default might then reach the window in front, or set
+  another of G-Helper's kept modes.
+- **Following G-Helper's own key settings (deferred, worth trying)**: worth it if a player with moved keys asks.
+  Revisit hook: `fixes/ghelper.keys_changed` and `GHelper.press`.
 
 ## 2026-12-01: The power settings read again when a recording stops
 

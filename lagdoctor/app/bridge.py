@@ -81,6 +81,15 @@ def _flag(v: Any) -> bool:
     return isinstance(v, bool)
 
 
+# A game's Play in setting: none ("" leaves G-Helper's mode as it is) or one of fixes/ghelper.MODES' names, which a
+# test holds equal to these.
+PLAY_MODES = ("", "silent", "balanced", "turbo", "custom1", "custom2")
+
+
+def _play_mode(v: Any) -> bool:
+    return isinstance(v, str) and v in PLAY_MODES
+
+
 REQUESTS = {
     "library": {},
     "game": {"game": _game},
@@ -98,6 +107,7 @@ REQUESTS = {
     "add_game": {"draft": _draft, "name": _name},     # add the program chosen, by the name the player gave it
     "remove_game": {"game": _game},                   # take a game added by hand out of the Library
     "rename_game": {"game": _game, "name": _name},    # change the name a game added by hand shows by
+    "play_in": {"game": _game, "mode": _play_mode},   # the G-Helper mode a game is played in ("" leaves it as it is)
     "delete_recordings": {"game": _game, "sessions": _sessions},    # recordings of that game, to the Recycle Bin
     "plan_fix": {"session": _session, "finding": _count, "fix": _count},   # what Apply would change, by its place
     "apply_fix": {"plan": _plan},                     # make the change Apply showed

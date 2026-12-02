@@ -35,7 +35,9 @@ def test_a_report_offers_only_fixes_of_a_known_shape_and_never_the_sweeps():
 
 def test_a_fix_is_applied_from_a_report_only_when_this_lag_doctor_knows_it_and_its_params_are_an_object():
     ids = flow.known()
-    assert ids == frozenset(catalog.ids()) - {"game_setting"} and "power_plan" in ids and "game_setting" not in ids
+    assert ids == frozenset(catalog.ids()) - {"game_setting", "ghelper_mode"} and "power_plan" in ids
+    assert "game_setting" not in ids and "ghelper_mode" not in ids
+    assert flow.NEVER_OFFERED == {"game_setting", "ghelper_mode"} and flow.SWEEP_OWN == {"game_setting"}
     assert flow.offerable("power_plan", {"scheme": "x"}, ids)
     assert not flow.offerable("game_setting", {}, ids | {"game_setting"})        # never the sweep's own
     assert not flow.applies("game_setting", {}, ids | {"game_setting"}, is_last=True)     # not even the last's

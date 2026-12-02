@@ -84,6 +84,7 @@ def test_each_request_kind_parses_with_exactly_its_fields():
              "add_game": {"draft": "d-0123456789abcdef", "name": "Moss Garden"},
              "remove_game": {"game": "g-0123456789abcdef"},
              "rename_game": {"game": "g-0123456789abcdef", "name": "Moss Garden"},
+             "play_in": {"game": "g-0123456789abcdef", "mode": "turbo"},
              "delete_recordings": {"game": "g-0123456789abcdef", "sessions": [sid, "20261101-201500-demoracer"]},
              "stop_recording": {}, "cancel_recording": {}, "recording": {},
              "plan_fix": {"session": sid, "finding": 0, "fix": 1}, "apply_fix": {"plan": "p-0123456789abcdef"},
@@ -123,6 +124,13 @@ def test_each_request_kind_parses_with_exactly_its_fields():
     msg(type="request", id=1, kind="rename_game", game="g-0123456789abcdef", name=None),
     msg(type="request", id=1, kind="rename_game", game="g-0123456789abcdef", name="x" * (bridge.MAX_NAME_CHARS + 1)),
     msg(type="request", id=1, kind="rename_game", game="D:\\Games\\moss.exe", name="Moss"),
+    msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef"),                    # no mode
+    msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode="warp"),       # not one of G-Helper's
+    msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode="Turbo"),
+    msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode=1),            # its number, never
+    msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode=None),
+    msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode=["turbo"]),
+    msg(type="request", id=1, kind="play_in", game="demoracer", mode="turbo"),
     msg(type="request", id=1, kind="delete_recordings", game="g-0123456789abcdef", sessions=[]),   # none
     msg(type="request", id=1, kind="delete_recordings", game="g-0123456789abcdef",
         sessions=["20261104-194500-a", "20261104-194500-a"]),                                 # one twice

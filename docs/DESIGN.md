@@ -30,6 +30,9 @@ verification log; trust a note's *Corrected* entries over its body.
      (`open_through_explorer`, `launch_elevated`, PresentMon's `spawn`) count as starters. The app's opener
      (`app.main.open_local`) opens only lag-doctor's own existing files and folders, never a link, so no page request
      can open a store link inside lag-doctor's process.
+   - **The only keys lag-doctor sends are G-Helper's mode keys** (`winapi/modekeys.py`: Ctrl+Shift+Alt with F16 to
+     F20, which no keyboard has), for a game's Play in setting (The app, Play in), and only while a program holds the
+     key, so none reaches the window in front. It never sets the laptop's own mode (`winapi/atkacpi.py` only reads).
 2. **Evidence or silence.** Every finding carries the numbers behind it. A source that did not run is
    reported as *not measured*, never as *fine*; a cause that was checked and ruled out is listed as
    *checked and fine* with what was measured.
@@ -418,6 +421,8 @@ lagdoctor/
             launch.py                                   Explorer opens a link, as from a click (Play's store launch)
             dialogs.py                                  Windows' Open dialog, for Add a game's program (the app)
             recycle.py                                  a recording's folder to the Recycle Bin (the app's Delete)
+            modekeys.py                                 G-Helper's mode keys, the only keys sent (the app's Play in)
+            sharedfile.py                               a file read with every share mode (G-Helper's settings)
   stores/   launch.py                                   Play's store links, built from fixed templates (M6)
             __init__.py steam.py epic.py keyvalues.py   the games each store has installed, from its own files (M6)
             art.py exe.py                               a Steam game's cover; a program's name and icon (M6)
@@ -430,11 +435,13 @@ lagdoctor/
             window.py                                   the samples around a moment (the app's Results)
   fixes/    base.py journal.py registry.py catalog.py (done) + power.py refresh_rate.py gpu_preference.py
             gamebar.py windowed.py priority.py game_setting.py (the settings sweep's edits; no report offers it)
+            ghelper.py                                  G-Helper's mode, for the app's Play in (no report offers it)
             flow.py                                     what `fix`, `undo` and the app's Apply and Undo share (M7)
   sweep/    inifile.py plan.py results.py runner.py command.py   `lagdoctor sweep`: settings tried run by run
   report/   charts.py labels.py console.py html.py (done) summary.py (summary.json, for the app's library)
   app/      main.py window.py bridge.py library.py views.py assets/ lag-doctor.ico     the desktop app (M1)
             added.py                                    the games added by hand, in added-games.json (screen 6)
+            play_in.py mode_switch.py                   each game's Play in mode (play-in.json), and its switch
   setup.py  fetch + verify PresentMon
   control.py                                            `watch --control stdio`: a recording the app drives (M4)
   cli.py __main__.py
@@ -714,6 +721,26 @@ def open_through_explorer(target: str, args: str = "", show: int = SW_SHOWNORMAL
                                                   # desktop cannot be reached, which is never worked around
 SLOTS; IIDS; CLSID_SHELL_WINDOWS; SID_TOP_LEVEL_BROWSER   # 6 slots and 7 IIDs, each read back from the SDK's
                                                   # C headers (tests/test_launch.py, needs windows_sdk)
+
+# winapi/modekeys.py (G-Helper's mode keys, for the app's Play in; G-Helper's InputDispatcher.cs at f4b1435) --------
+KEYS = {VK_F16 .. VK_F20}; MODIFIERS = Ctrl+Shift+Alt   # anything else is refused (ValueError) before Windows is asked
+def held(vk: int) -> bool                         # another program holds Ctrl+Shift+Alt+vk: RegisterHotKey for this
+                                                  # thread fails ERROR_HOTKEY_ALREADY_REGISTERED (one it grants is
+                                                  # released at once); OSError when Windows would not say
+def press(vk: int) -> None                        # SendInput of the key's 8 events, only while held (else NotSent,
+                                                  # nothing sent; NotSent too when Windows took none of them); a key
+                                                  # taken only in part sends the keys up again (OSError)
+def on_users_desktop() -> bool                    # the user's own desktop has the input (OpenInputDesktop's name is
+                                                  # "Default"): never the sign-in screen's or a prompt's, where a key
+                                                  # cannot reach G-Helper; a desktop object is opened, never a process
+# Measured 2026-12-01: a key sent without administrator rights switched G-Helper running with them. Its two seams,
+# _register, _send and _desktop_name, are what tests/conftest.py's _no_real_ghelper replaces. NotSent (an OSError):
+# refused, nothing sent.
+
+# winapi/sharedfile.py (a file read without getting in its writer's way) ------------------------------------------
+def open_shared(path) -> BinaryIO                 # CreateFileW, GENERIC_READ, FILE_SHARE_READ | WRITE | DELETE: the
+                                                  # writer's ReplaceFile still works meanwhile (Python's open() leaves
+                                                  # delete sharing out, and G-Helper's save then fails, once, for good)
 
 # winapi/webview2.py (the app's window; research note desktop-app.md, sections 3 and 11) -----------------
 SLOTS: dict[str, dict[str, int]]; IIDS: dict[str, str]   # only what lag-doctor calls or implements, every entry
@@ -2020,8 +2047,8 @@ settings (`reg_sandbox` for the registry, fakes for power/display/process).
 
 Two front ends apply them, both through `fixes/flow.py`: `lagdoctor fix` and `undo` in a terminal (CLI), and Apply
 and Undo in lag-doctor's window (The app, Apply and Undo). The flow holds what the two must agree on: which offers a
-report makes (`offers`: never `game_setting`, never one whose id is not text or whose params are not an object, since
-any program of the player's can write a report), the errors a plan raises for a refusal (`PLAN_ERRORS`), an apply
+report makes (`offers`: never one in `NEVER_OFFERED`, `game_setting` and `ghelper_mode`, never one whose id is not text
+or whose params are not an object, since any program of the player's can write a report), the errors a plan raises for a refusal (`PLAN_ERRORS`), an apply
 or an undo whose journal another lag-doctor holds, or a disk refuses, said as an outcome rather than raised
 (`apply`'s `busy` and `unsure`, `undo`'s `unsure`, and `unknown` for a fix a newer lag-doctor journaled), and
 `settle`, the journal's settling at a start. It also holds which offers the window applies from which recording
@@ -2043,6 +2070,7 @@ itself: the fixes' own messages name internal values, which the terminal prints 
 | `windowed_optimizations_on` | `{}` | `DirectXUserGlobalSettings` field `SwapEffectUpgradeEnable=1;`, other fields kept | registry | game |
 | `background_priority` | `{"pid": int, "create_time": int, "class": "below_normal", "exclude": [pids], "name": str, "game_name": str \| None}` | priority class of one of the user's own non-game processes, for this session only | `priority_class()` | no |
 | `game_setting` | `{"file": ini path, "section": str, "key": str, "value": str, "game": exe name}` | one value in a game's own settings file, only for a settings sweep (below); refused while a process with the game's image name runs | the file read again | game |
+| `ghelper_mode` | `{"mode": 0-4, "source": 1 plugged in, 0 on battery}` | G-Helper's mode kept for that power source, through its own mode key (`winapi/modekeys.py`), only on that source, while its keys are its defaults, while a G-Helper runs that reads this settings file (none beside its program, unless that is this file), while the user's desktop has the input and G-Helper holds the key; only for a game's Play in (The app) | G-Helper's settings file (`performance_<source>`, else `performance_mode`, read with every share mode so G-Helper's own save never fails on it), polled until it shows the mode for up to 10 s, since G-Helper writes it about 2 s after a change; once a key went out and the file never showed it, the original's key is pressed too and the file then settles it (reverted, applied or a conflict), since G-Helper may have switched all the same | no |
 
 - Registry value semantics marked *unverified* in WT 8 are community-sourced; each such fix says so in its
   description and plan notes. The string-field fixes journal and restore only their own `key=value;` field.
@@ -2065,7 +2093,11 @@ itself: the fixes' own messages name internal values, which the terminal prints 
   The one exception, which the owner asked for (DECISIONS 2026-11-09): a settings sweep writes the in-game settings
   it tries into the game's settings file through `game_setting`, for the sweep's length only, and puts the
   originals back at its end. No report suggests `game_setting`, so `fix` never offers it; `undo` and the start-up
-  heal treat its entries as any other's.
+  heal treat its entries as any other's. The second, which the owner asked for too (DECISIONS 2026-12-01): a game's
+  Play in setting has G-Helper switch to the mode the player picked for it, as Play or Record when it starts begins
+  the game, and back once the game has closed, through `ghelper_mode` and G-Helper's own keys: lag-doctor never sets
+  the laptop's mode itself. No report suggests `ghelper_mode` either (`flow.NEVER_OFFERED`); the window's Undo and Undo
+  all treat its entries as any other's, and only `game_setting`'s are left to the terminal (`flow.SWEEP_OWN`).
 - Never offered: disabling security features, killing or suspending processes, HKLM or policy changes,
   anything that touches the game process (including its priority: that needs a handle, WT 9.2).
 
@@ -2382,7 +2414,7 @@ spike, which passed the owner's run.
   `open_report` (a session id); `moment` (a session id and an event id); `compare` (`a`, `b`); `settings`,
   `open_folder`, `test_sound`; `record`, `stop_recording`, `cancel_recording` and `recording` (M4, below); `play` and
   `wait` (a game id, M6, below); `pick_game`, `add_game` (a draft's token and a name), `remove_game` and `rename_game`
-  (screen 6, below); `delete_recordings` (a game id and its sessions, below); `plan_fix` (a session id and a fix's
+  (screen 6, below); `play_in` (a game id and a mode, one of `bridge.PLAY_MODES`, below); `delete_recordings` (a game id and its sessions, below); `plan_fix` (a session id and a fix's
   place on its Results), `apply_fix` (a plan's token), `changes` and `undo_change` (a journal entry's id and `force`,
   a strict bool), `undo_all` (1 to `MAX_UNDO_ALL` journal entry ids, none twice) (M7, below). Notices:
   `ready`, `frames_done` (`token`). The answer is `{type: "reply", id, ok, data | error}`; a failure the app did not
@@ -2509,6 +2541,34 @@ spike, which passed the owner's run.
   **Rename** (`rename_game {game, name}`, `App.do_rename_game`) changes the name an added game shows by, in place of
   its page's heading (Enter saves, Escape keeps the old one): its program, its id and its recordings stay, and the
   list is saved as Add saves it (an unread file moved aside first).
+- **Play in** (`play_in {game, mode}`, `App.do_play_in`; `app/mode_switch.py`; DECISIONS 2026-12-01): under Play or
+  Record when it starts, a game's page offers the G-Helper mode the game is played in, where G-Helper's settings file
+  is found (`App(ghelper=)`, `fixes/ghelper.GHelper`): "Leave it as it is", Silent, Balanced, Turbo and each custom
+  mode G-Helper has with a key (its 3 and 4), by the player's own name for it (`ghelper.offered`). Its keys changed in
+  G-Helper's settings (moved, turned off, another key on them, modes kept by charger: `ghelper.keys_changed`) or a file
+  it cannot read turn the picker off, with why. A choice is kept as it is picked, in `play-in.json` under the home
+  (`app/play_in.py`: `{version: 1, games: {game id: mode name}}`, at most 500 games and 64 KB, read and written as
+  `added-games.json` is), so the file holds no path. When that recording's `launch` comes (`App.on_recorder`: once,
+  only for a recording not stopped), the switch runs before the store link opens, on the link's thread, or on a thread
+  of its own for Record when it starts: `ModeSwitch.switch` journals `ghelper_mode` for the power source now (Fixes)
+  through `flow.apply`, under the window's `fix_lock` but past `change_refusal`, the one change made while a recording
+  runs, and only once G-Helper holds the mode's key. The mode is then held while this window records and while every
+  game recorded since that was still running when its recording ended stays running (by pid, image name and creation
+  time from handle-free snapshots, `mode_switch.processes`; `App(processes=)`), because an app recording ends with the
+  start key's window, usually before its game: only then is the change undone through the fix's undo, which leaves a
+  mode the player chose since as it is. One hold per power source, since G-Helper keeps a mode for each and a key sets
+  the one in use: a game started meanwhile joins its source's hold when it asks for the same mode, and leaves the mode
+  as it is otherwise. Each outcome is a line on that recording's screen
+  (`RecordingState.mode_notes`, `views.PLAY_IN_*`). A window closed while a mode is held leaves the change in the
+  journal, where Settings lists it with an Undo; the next switch on that power source builds on it (to the same mode
+  it takes it over, to another the two are undone newest first), so the mode before either comes back. A game already
+  in its mode is left as it is, with nothing to put back. The undo waits while any recording runs (this window's, or
+  another holding the capture lock: `App.mode_waits`), and while it cannot reach G-Helper on the switch's own source
+  (the PC on the other source, G-Helper not running or not holding its keys, the sign-in screen or a prompt in front:
+  `GHelper.why_not`, or Windows taking none of its key), which it says once for each reason, and is made once it
+  can; one that goes out of reach midway waits the same way. A recording's start waits out Play in's own change, a switch or an undo (`ModeSwitch.idle`,
+  clear from before it asks for `fix_lock` until it lets go). Known gap: a charger change while a mode is held makes G-Helper keep that mode for the other
+  source too when it kept none there before, and no undo can reach that source's kept mode from this one.
 - **Program icons** (`views.icon_programs`, `App.read_icons`): a game whose tile holds no cover shows the icon of the
   first of its programs that has one: an added game's own, an installed game's as its launcher names it
   (`stores.Game.exe`: Epic's `LaunchExecutable` or `launchExecutable`, relative to the install folder, kept by
@@ -2545,7 +2605,8 @@ spike, which passed the owner's run.
 - **Apply and Undo** (M7: `plan_fix`, `apply_fix`, `changes`, `undo_change`, `undo_all`; `App.do_plan_fix` and the
   rest, through `fixes/flow.py`, and `views.plan_view`, `applied_view`, `undone_view`, `undone_all_view` and
   `changes_view`): each fix Results lists has **Apply this fix** when the window applies it from that recording
-  (`flow.applies` over `App(fixes=)`'s `known()`: never `game_setting`, never a fix this lag-doctor does not know,
+  (`flow.applies` over `App(fixes=)`'s `known()`: never `game_setting` or `ghelper_mode`, never a fix this lag-doctor
+  does not know,
   never params of another shape). That is any recording when the fix's params still mean what they meant
   (`Fix.stands_alone`), and only the last recording made (`last-session.txt`, the one `lagdoctor fix` acts on) when they
   name the PC as it was then: a refresh rate a report made before monitors were named (2026-11-26), whose display name
@@ -2566,7 +2627,8 @@ spike, which passed the owner's run.
   turn; it never puts back anyway: one changed since is left alone, and its row then offers Put it back anyway. A
   journal that turns unreadable, or one that could not write an undo down (`unsure`), stops it there, with what it did
   said. Nothing changes while a recording runs (this window's, or any other that
-  holds the capture lock, as for Delete), as administrator or when that cannot be told (`Fixes.elevated()` None), or
+  holds the capture lock, as for Delete; Play in's switch, made as its own recording's game starts, is the one
+  exception), as administrator or when that cannot be told (`Fixes.elevated()` None), or
   during another change (`App.fix_lock`, which a recording's start waits out too); an unreadable journal pauses all of
   it (`JournalCorrupt.plain()`), and one another lag-doctor holds changes nothing. Every outcome is said in the
   window's own words (`FixResult.state` and `why`): the fixes' own messages go to the log only. `App(fixes=)` is
@@ -2792,6 +2854,16 @@ typed on the player's PC, and the game is never started, stopped or opened by la
   that counts the players made (`players`, which control mode and a sweep run keep at 0) and what it was asked to play
   (`played`). A test that runs `watch` in a child process, out of its reach, passes `--hotkey none --start-key none`
   (and `--no-sound` for a console watch): the lag key is a real key too.
+- **No test presses G-Helper's keys or reads the owner's G-Helper**: Play in's keys would switch this laptop's own mode
+  (its fans, its power limits, Windows' power mode), and G-Helper would keep it. `tests/conftest.py`'s
+  `_no_real_ghelper` (autouse) replaces `winapi/modekeys`' two seams (asking Windows whether a program holds a key
+  reads as none holding it, so nothing is sent; a send reads as no key taken) and `fixes/ghelper._default_path`, and
+  fails a test that reached any of them, and `fixes/ghelper._program_folder` (which G-Helper runs, read from the
+  PC's own process list) and `modekeys._desktop_name` (which desktop has the input); `tests/test_modekeys.py` drives it with Windows' own calls stubbed below it.
+  A test's G-Helper is `tests/fake_ghelper.py`: the real settings reader over a file of the test's own, and stand-in
+  keys that change that file as G-Helper does. An App a test builds has no Play in unless it passes one
+  (`App(ghelper=)`); the window's harness, a child process out of the guard's reach, passes that stand-in and makes the
+  real seams raise itself.
 - **The app's recording**: `tests/test_app_recording.py`, with `tests/fake_recorder.py` in the recorder's place (the
   recorder's side of the real control channel, through `control.Channel`, recording nothing) and a harmless process
   of the test's own in the relay's (`fake_recorder.stand_in_prompt`, handed over as the real one is); no test can reach

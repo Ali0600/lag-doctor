@@ -20,8 +20,12 @@ from lagdoctor.fixes.base import Fix, FixPlan, FixResult
 from lagdoctor.fixes.journal import Journal, JournalCorrupt, JournalEntry
 from lagdoctor.fixes.priority import Refused
 
-# The settings sweep's own fix (fixes/game_setting.py): no report offers it, so neither front end applies it from one.
-NEVER_OFFERED = frozenset({"game_setting"})
+# Fixes no report offers, so neither front end applies them from one: the settings sweep's own (fixes/game_setting.py)
+# and G-Helper's mode, which only a game's Play in setting changes (fixes/ghelper.py, app/mode_switch.py).
+NEVER_OFFERED = frozenset({"game_setting", "ghelper_mode"})
+# Of those, the changes whose undo is the sweep's, in a terminal (`lagdoctor sweep --resume`): lag-doctor's window
+# lists them without an Undo, and Undo all passes them over. A G-Helper mode is undone like any other change.
+SWEEP_OWN = frozenset({"game_setting"})
 # What a plan raises for a refusal (a protected process, a display that is not connected, a value of another shape):
 # said in words by each front end, never a traceback.
 PLAN_ERRORS = (Refused, OSError, ValueError, LookupError, RuntimeError)
@@ -31,7 +35,7 @@ PENDING_GRACE_S = 60.0         # a pending entry younger than this may be a chan
 def offers(diagnosis: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
     """(fix_id, title, params) for every automatic fix a report suggested, without duplicates. A report is a file any
     program of the player's can write, so an offer whose id is not text or whose params are not an object is none,
-    and the sweep's own fix is never offered."""
+    and none in NEVER_OFFERED is."""
     out, seen = [], set()
     findings = diagnosis.get("findings")
     for f in findings if isinstance(findings, list) else []:
@@ -50,14 +54,15 @@ def offers(diagnosis: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
 
 
 def known() -> frozenset[str]:
-    """The ids of the fixes this lag-doctor applies from a report: the catalogue's, less the sweep's own."""
+    """The ids of the fixes this lag-doctor applies from a report: the catalogue's, less NEVER_OFFERED (the sweep's own
+    and G-Helper's mode)."""
     return frozenset(catalog.ids()) - NEVER_OFFERED
 
 
 def why_not_offered(fix_id: Any, params: Any, ids: frozenset[str]) -> str | None:
     """Why lag-doctor's window does not apply an offer, or None when it does, from whichever recording made it.
     "unknown": no id among `ids` (known(): a report a newer lag-doctor wrote may name a fix this one does not know), or
-    the sweep's own; "params": params that are not an object; "dated": params that name something as the PC was when
+    one in NEVER_OFFERED; "params": params that are not an object; "dated": params that name something as the PC was when
     the report was written (Fix.stands_alone: a display name may belong to another monitor by now, a background program
     may be the game), which the window applies from the last recording made only (applies)."""
     if not isinstance(fix_id, str) or fix_id not in ids or fix_id in NEVER_OFFERED:

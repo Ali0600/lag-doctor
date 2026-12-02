@@ -417,7 +417,7 @@
  {
   "name": "Undo all: a settings sweep's change too",
   "file": "lagdoctor/app/main.py",
-  "old": "                if title is None or e.fix_id in flow.NEVER_OFFERED or e.state == \"conflict\":",
+  "old": "                if title is None or e.fix_id in flow.SWEEP_OWN or e.state == \"conflict\":",
   "new": "                if title is None or e.state == \"conflict\":",
   "tests": [
    "tests/test_app_fixes.py::test_undo_all_leaves_what_the_list_gave_no_undo_and_what_it_did_not_name"
@@ -426,8 +426,8 @@
  {
   "name": "Undo all: a change left neither value too",
   "file": "lagdoctor/app/main.py",
-  "old": "                if title is None or e.fix_id in flow.NEVER_OFFERED or e.state == \"conflict\":",
-  "new": "                if title is None or e.fix_id in flow.NEVER_OFFERED:",
+  "old": "                if title is None or e.fix_id in flow.SWEEP_OWN or e.state == \"conflict\":",
+  "new": "                if title is None or e.fix_id in flow.SWEEP_OWN:",
   "tests": [
    "tests/test_app_fixes.py::test_undo_all_leaves_what_the_list_gave_no_undo_and_what_it_did_not_name"
   ]
@@ -435,8 +435,8 @@
  {
   "name": "Undo all: a change a newer lag-doctor made, or one with no fix id, too",
   "file": "lagdoctor/app/main.py",
-  "old": "                if title is None or e.fix_id in flow.NEVER_OFFERED or e.state == \"conflict\":",
-  "new": "                if e.fix_id in flow.NEVER_OFFERED or e.state == \"conflict\":",
+  "old": "                if title is None or e.fix_id in flow.SWEEP_OWN or e.state == \"conflict\":",
+  "new": "                if e.fix_id in flow.SWEEP_OWN or e.state == \"conflict\":",
   "tests": [
    "tests/test_app_fixes.py::test_undo_all_leaves_what_the_list_gave_no_undo_and_what_it_did_not_name",
    "tests/test_app_fixes.py::test_undo_all_copes_with_a_journal_whose_ids_are_odd"

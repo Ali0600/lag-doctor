@@ -106,7 +106,12 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   Ctrl+Alt+Shift+F23 or F24 or plays a sound, and gives a console `watch` a stand-in player (its `played` list). A
   stand-in session takes a stand-in `hotkey_factory`; a test that runs `watch` in a child process, out of the
   guard's reach, passes `--hotkey none --start-key none` (and `--no-sound` for a console `watch`): the lag key
-  Ctrl+Alt+L is a real key too.
+  Ctrl+Alt+L is a real key too. No test presses G-Helper's mode keys or reads the owner's own G-Helper settings
+  (Play in, `lagdoctor/winapi/modekeys.py` and `fixes/ghelper.py`): a key would switch this laptop's mode, its fans
+  and Windows' power mode, and G-Helper keeps it. `tests/conftest.py`'s `_no_real_ghelper` replaces `modekeys`' two
+  seams and `_desktop_name`, `ghelper._default_path` and `ghelper._program_folder` and fails a test that reaches one; a test's G-Helper is `tests/fake_ghelper.py`,
+  a settings file of its own with stand-in keys. An agent never sends those keys on this PC either: the 2026-12-01
+  check that a key from an unelevated program reaches G-Helper running as administrator was the owner's own run.
 - **Red first.** A new guard ships with a mutation in `tests/redfirst/*.json` that turns its test red;
   `scripts/redfirst.py` must report every mutation `CAUGHT`. Never weaken a test to make it pass. A pytest run that
   outlives `TIMEOUT_S` (10 minutes; `REDFIRST_TIMEOUT_S` sets it in seconds) is ended with every process under it (a
@@ -250,7 +255,8 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   speed, so the handle's rights cannot keep it read-only: `_call` refuses any buffer that is not a DSTS read of a fan
   id before DeviceIoControl, and `tests/test_fans.py` fails if any other module names the device or its control code,
   or anything names the set method. Never add a set, a curve, a mode or another id there; a fan setting stays the
-  owner's, in ASUS's own tool. Every recording runs the fans collector, so `tests/conftest.py`'s
+  owner's, in ASUS's own tool. Play in changes G-Helper's mode only by pressing G-Helper's own mode keys, as the
+  player chose for a game (DECISIONS 2026-12-01), never through the device. Every recording runs the fans collector, so `tests/conftest.py`'s
   `_no_real_asus_device` fails a test that reaches the real device, except those marked `needs("asus_acpi")`
   (`tests/test_fans_live.py`, which reads this laptop's fans). An agent may run those: they only read.
 - **Fixes go through `lagdoctor/fixes/base.py`** (journal first, readback, undo). Never offered: disabling
@@ -420,6 +426,11 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   `flow.catalog.get` under the guard's seam). `App(service=)`, whether recordings can go through the capture service
   (`relay.client.service_ready`, which asks the SCM about it), defaults to none too, so the readiness strip of an App a
   test builds never asks this PC's own service; `_no_real_capture_service` also guards `winapi/service.startable`.
+  `App(ghelper=)`, Play in's G-Helper (`fixes/ghelper.GHelper`), defaults to none too, and with it the game page's
+  picker and every switch: an App a test builds that needs Play in passes `tests/fake_ghelper.FakeGHelper` and
+  `fixes=` stand-ins (the switch journals through `fixes.journal()` but builds its own `GHelperModeFix` over that
+  G-Helper), and `App(processes=)`, the running programs a held mode follows its game by, defaults to none, which
+  puts a switch back as its recording ends. The window's harness passes the stand-in and makes the real seams raise.
   A test whose sabotage could let a refusal slip must not let that reach
   anything real either: `test_app_fixes.py`'s one-change-at-a-time test asks to record while a fix runs, so it gives
   the App a stand-in recorder first. A program icon is read for any game with a program and no cover (an Epic launcher's, a recording's
