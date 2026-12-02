@@ -137,9 +137,12 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   tests about 8 s (each run of `tests/test_app_page.py` opens the real window: PR #62's 308 took about 40 minutes,
   PR #64's 466, 71 of them on the window, about 68, PR #66's 511, 83 on the window, 69, PR #70's 686, 87 on the window, about 100, PR #78's 1,109, 95 on the window and 396 on `rules.py`, about 120, PR #80's 1,179, 4 on the window and 502 on `rules.py`, 58, PR #81's 899, 514 on `rules.py`, 38, PR #82's 545, 39, PR #83's 963, 4 on the window, 63, PR #84's 971, 96 on the window, about 110, PR #85's 798, 4 on the window, 50, PR #86's 447, 11 on the window, about 31, then 235 after its review fixes, about 25, PR #87's 670, 31, and PR #88's 1,090, 59, then 933 after its review fixes, 42, PR #89's 1,167, about 75, PR #90's 205, 14, and PR #92's 1,614, 625 on `rules.py`, about 112, and PR #93's 1,332, 680 on `rules.py`, about 90). Every mutation on
   `lagdoctor/analysis/rules.py` (456 after PR #52) takes up to an hour here (PR #50's 494 picked mutations took about
-  70 minutes, PR #51's 744 about 36 and PR #52's 643 about 38 on a quiet PC): start it in the background as soon as the code is settled, and
-  review meanwhile with agents that run no tests (no second pytest meanwhile, so write the next change's tests without
-  running them; the full suite may run beside such agents, about 8.5 minutes). While another session's run holds
+  70 minutes, PR #51's 744 about 36 and PR #52's 643 about 38 on a quiet PC): start it in the background once the code is settled and
+  reviewed, with no second pytest meanwhile (write the next change's tests without running them). Review with agents
+  that run no tests beside the full suite (about 12 minutes on 2026-12-01), not beside the gate: PR #93's first gate,
+  started beside its review, was stopped 15 minutes in when the review confirmed 15 findings, and a second review
+  round of the fixes found 7 more.
+  Run the change's own new spec alone first (PR #93's 70 took about 5 minutes). While another session's run holds
   pytest, a test that takes no fixtures can still be called from plain Python, which shares no pytest temp folder,
   and a sabotage can be pre-checked that way on a temp copy of `lagdoctor/` and `tests/` (PR #67 pre-checked its 25
   so during another session's 511-mutation run; the gate is still `redfirst.py`). A guard a later edit makes redundant
