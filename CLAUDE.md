@@ -109,7 +109,7 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   Ctrl+Alt+L is a real key too. No test presses G-Helper's mode keys or reads the owner's own G-Helper settings
   (Play in, `lagdoctor/winapi/modekeys.py` and `fixes/ghelper.py`): a key would switch this laptop's mode, its fans
   and Windows' power mode, and G-Helper keeps it. `tests/conftest.py`'s `_no_real_ghelper` replaces `modekeys`' two
-  seams and `ghelper._default_path` and fails a test that reaches one; a test's G-Helper is `tests/fake_ghelper.py`,
+  seams, `ghelper._default_path` and `ghelper._program_folder` and fails a test that reaches one; a test's G-Helper is `tests/fake_ghelper.py`,
   a settings file of its own with stand-in keys. An agent never sends those keys on this PC either: the 2026-12-01
   check that a key from an unelevated program reaches G-Helper running as administrator was the owner's own run.
 - **Red first.** A new guard ships with a mutation in `tests/redfirst/*.json` that turns its test red;

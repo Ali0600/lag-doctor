@@ -12,7 +12,7 @@ switched G-Helper's mode, and Windows' power mode followed.
 
 RegisterHotKey, UnregisterHotKey, SendInput, MapVirtualKeyW and the INPUT structures are winuser.h's (Windows SDK
 10.0.26100.0). Any other key, or other modifiers, is refused here before Windows is called. Tests never reach the real
-calls (tests/conftest.py's _no_real_mode_keys): a sent key would change this laptop's own mode.
+calls (tests/conftest.py's _no_real_ghelper): a sent key would change the PC's own mode.
 """
 from __future__ import annotations
 
@@ -74,6 +74,10 @@ _MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 _MapVirtualKeyW.restype = wintypes.UINT
 
 
+class NotSent(OSError):
+    """A refusal made before anything was sent: no key reached Windows."""
+
+
 def _check(vk: object) -> int:
     if not isinstance(vk, int) or isinstance(vk, bool) or vk not in KEYS:
         raise ValueError(f"lag-doctor sends only G-Helper's mode keys (F16 to F20), not {vk!r}")
@@ -117,10 +121,10 @@ def held(vk: int) -> bool:
 
 def press(vk: int) -> None:
     """Send Ctrl+Shift+Alt+vk, only while a program holds it: OSError, and nothing sent, when none does (the key would
-    reach the window in front), and OSError when Windows took only part of it (the keys up are then sent again, so no
-    modifier is left down)."""
+    reach the window in front: NotSent), and OSError when Windows took only part of it (the keys up are then sent
+    again, so no modifier is left down)."""
     if not held(vk):
-        raise OSError(0, "no program holds that key, so it was not sent")
+        raise NotSent(0, "no program holds that key, so it was not sent")
     sent = events(vk)
     taken = _send(sent)
     if taken != len(sent):

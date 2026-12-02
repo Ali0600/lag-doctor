@@ -422,6 +422,7 @@ lagdoctor/
             dialogs.py                                  Windows' Open dialog, for Add a game's program (the app)
             recycle.py                                  a recording's folder to the Recycle Bin (the app's Delete)
             modekeys.py                                 G-Helper's mode keys, the only keys sent (the app's Play in)
+            sharedfile.py                               a file read with every share mode (G-Helper's settings)
   stores/   launch.py                                   Play's store links, built from fixed templates (M6)
             __init__.py steam.py epic.py keyvalues.py   the games each store has installed, from its own files (M6)
             art.py exe.py                               a Steam game's cover; a program's name and icon (M6)
@@ -729,7 +730,12 @@ def held(vk: int) -> bool                         # another program holds Ctrl+S
 def press(vk: int) -> None                        # SendInput of the key's 8 events, only while held (else OSError,
                                                   # nothing sent); a key taken only in part sends the keys up again
 # Measured 2026-12-01: a key sent without administrator rights switched G-Helper running with them. Its two seams,
-# _register and _send, are what tests/conftest.py's _no_real_ghelper replaces.
+# _register and _send, are what tests/conftest.py's _no_real_ghelper replaces. NotSent (an OSError): refused, nothing sent.
+
+# winapi/sharedfile.py (a file read without getting in its writer's way) ------------------------------------------
+def open_shared(path) -> BinaryIO                 # CreateFileW, GENERIC_READ, FILE_SHARE_READ | WRITE | DELETE: the
+                                                  # writer's ReplaceFile still works meanwhile (Python's open() leaves
+                                                  # delete sharing out, and G-Helper's save then fails, once, for good)
 
 # winapi/webview2.py (the app's window; research note desktop-app.md, sections 3 and 11) -----------------
 SLOTS: dict[str, dict[str, int]]; IIDS: dict[str, str]   # only what lag-doctor calls or implements, every entry
@@ -2059,7 +2065,7 @@ itself: the fixes' own messages name internal values, which the terminal prints 
 | `windowed_optimizations_on` | `{}` | `DirectXUserGlobalSettings` field `SwapEffectUpgradeEnable=1;`, other fields kept | registry | game |
 | `background_priority` | `{"pid": int, "create_time": int, "class": "below_normal", "exclude": [pids], "name": str, "game_name": str \| None}` | priority class of one of the user's own non-game processes, for this session only | `priority_class()` | no |
 | `game_setting` | `{"file": ini path, "section": str, "key": str, "value": str, "game": exe name}` | one value in a game's own settings file, only for a settings sweep (below); refused while a process with the game's image name runs | the file read again | game |
-| `ghelper_mode` | `{"mode": 0-4, "source": 1 plugged in, 0 on battery}` | G-Helper's mode kept for that power source, through its own mode key (`winapi/modekeys.py`), only on that source and while its keys are its defaults; only for a game's Play in (The app) | G-Helper's settings file (`performance_<source>`, else `performance_mode`), polled until it shows the mode for up to 10 s, since G-Helper writes it about 2 s after a change | no |
+| `ghelper_mode` | `{"mode": 0-4, "source": 1 plugged in, 0 on battery}` | G-Helper's mode kept for that power source, through its own mode key (`winapi/modekeys.py`), only on that source, while its keys are its defaults, while a G-Helper runs that reads this settings file (none beside its program) and holds the key; only for a game's Play in (The app) | G-Helper's settings file (`performance_<source>`, else `performance_mode`, read with every share mode so G-Helper's own save never fails on it), polled until it shows the mode for up to 10 s, since G-Helper writes it about 2 s after a change; once a key went out and the file never showed it, the original's key is pressed too and the file then settles it (reverted, applied or a conflict), since G-Helper may have switched all the same | no |
 
 - Registry value semantics marked *unverified* in WT 8 are community-sourced; each such fix says so in its
   description and plan notes. The string-field fixes journal and restore only their own `key=value;` field.
@@ -2548,8 +2554,13 @@ spike, which passed the owner's run.
   mode the player chose since as it is. One hold at a time: a game started meanwhile joins it when it asks for the
   same mode, and leaves the mode as it is otherwise. Each outcome is a line on that recording's screen
   (`RecordingState.mode_notes`, `views.PLAY_IN_*`). A window closed while a mode is held leaves the change in the
-  journal, where Settings lists it with an Undo; the next switch to the same mode takes it over and puts it back too. A
-  game already in its mode is left as it is, with nothing to put back.
+  journal, where Settings lists it with an Undo; the next switch on that power source builds on it (to the same mode
+  it takes it over, to another the two are undone newest first), so the mode before either comes back. A game already
+  in its mode is left as it is, with nothing to put back. The undo waits while any recording runs (this window's, or
+  another holding the capture lock: `App.mode_waits`), and on another power source than the switch's, which it says
+  once, since a key there would set that source's mode; a recording's start waits out an undo being made
+  (`ModeSwitch.idle`). Known gap: a charger change while a mode is held makes G-Helper keep that mode for the other
+  source too when it kept none there before, and no undo can reach that source's kept mode from this one.
 - **Program icons** (`views.icon_programs`, `App.read_icons`): a game whose tile holds no cover shows the icon of the
   first of its programs that has one: an added game's own, an installed game's as its launcher names it
   (`stores.Game.exe`: Epic's `LaunchExecutable` or `launchExecutable`, relative to the install folder, kept by
@@ -2839,7 +2850,8 @@ typed on the player's PC, and the game is never started, stopped or opened by la
   (its fans, its power limits, Windows' power mode), and G-Helper would keep it. `tests/conftest.py`'s
   `_no_real_ghelper` (autouse) replaces `winapi/modekeys`' two seams (asking Windows whether a program holds a key
   reads as none holding it, so nothing is sent; a send reads as no key taken) and `fixes/ghelper._default_path`, and
-  fails a test that reached any of them; `tests/test_modekeys.py` drives it with Windows' own calls stubbed below it.
+  fails a test that reached any of them, and `fixes/ghelper._program_folder` (which G-Helper runs, read from the
+  PC's own process list); `tests/test_modekeys.py` drives it with Windows' own calls stubbed below it.
   A test's G-Helper is `tests/fake_ghelper.py`: the real settings reader over a file of the test's own, and stand-in
   keys that change that file as G-Helper does. An App a test builds has no Play in unless it passes one
   (`App(ghelper=)`); the window's harness, a child process out of the guard's reach, passes that stand-in and makes the

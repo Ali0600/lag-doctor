@@ -8,7 +8,7 @@ import ctypes
 import pytest
 
 from lagdoctor.fixes import ghelper
-from lagdoctor.winapi import modekeys
+from lagdoctor.winapi import modekeys, ntquery
 
 # The module's own calls, as they were before the autouse guard replaced them for each test (read at import).
 REAL_REGISTER = modekeys._register
@@ -62,7 +62,7 @@ def test_a_question_windows_would_not_answer_is_an_error_not_an_answer(monkeypat
 
 def test_a_key_no_program_holds_is_never_sent(monkeypatch):
     asked, sent = seams(monkeypatch, err=0)
-    with pytest.raises(OSError, match="no program holds that key"):
+    with pytest.raises(modekeys.NotSent, match="no program holds that key"):
         modekeys.press(F18)
     assert asked == [F18] and sent == []                      # it would have gone to the window in front
 
@@ -112,7 +112,7 @@ def test_the_events_go_to_windows_as_keyboard_inputs_with_their_scan_codes(monke
 def test_conftest_keeps_every_test_off_the_real_keys():
     # its guard is in place here too: asking reads as no program holding the key, and fails the test at its end
     assert (modekeys._register.__name__, modekeys._send.__name__) == ("no_register", "no_send")
-    assert ghelper._default_path.__name__ == "no_settings"
+    assert (ghelper._default_path.__name__, ghelper._program_folder.__name__) == ("no_settings", "no_program")
 
 
 def test_the_key_guard_fails_a_test_that_reached_windows():
@@ -126,6 +126,7 @@ def test_the_key_guard_fails_a_test_that_reached_windows():
     mp.setattr(modekeys, "_SendInput", lambda *a: windows.append("SendInput") or 8)
     mp.setattr(modekeys, "_register", REAL_REGISTER)
     mp.setattr(modekeys, "_send", REAL_SEND)
+    mp.setattr(ntquery.Snapshotter, "snapshot", lambda self, *a: windows.append("snapshot") or {})
     try:
         guard = ghelper_guard(mp)
         caught = next(guard)
@@ -135,8 +136,10 @@ def test_the_key_guard_fails_a_test_that_reached_windows():
         assert modekeys._send(modekeys.events(F18)) == 0
         with pytest.raises(OSError, match="not in a test"):
             ghelper._default_path()
+        assert ghelper._program_folder() is None
         assert caught == ["a test asked Windows about this PC's key 0x81"] * 2 + [
-            "a test pressed a key on this PC", "a test looked for this PC's own G-Helper settings"]
+            "a test pressed a key on this PC", "a test looked for this PC's own G-Helper settings",
+            "a test looked for this PC's own G-Helper program"]
         assert windows == []
         with pytest.raises(AssertionError, match="a test pressed a key on this PC"):
             next(guard)

@@ -118,7 +118,7 @@ def test_play_in_is_picked_under_play_and_g_helper_is_switched_before_the_game_a
     assert run["play_in_keys"] == [0x81, 0x7F]                # Turbo, then Silent back: no game came
     notes = run["play_in_notes"]
     assert views.PLAY_IN_SWITCHED.format(mode="Turbo", before="Silent") in notes
-    assert views.PLAY_IN_BACK.format(before="Silent") in notes
+    assert views.PLAY_IN_BACK_NO_GAME.format(before="Silent") in notes      # cancelled: no game was recorded
 
 
 @pytest.mark.needs("webview2")

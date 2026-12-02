@@ -11,6 +11,7 @@ import pytest
 from lagdoctor.fixes import catalog, flow, ghelper
 from lagdoctor.fixes.base import ABSENT
 from lagdoctor.fixes.journal import Journal
+from lagdoctor.winapi import modekeys
 from tests.fake_ghelper import FakeGHelper
 
 SILENT, BALANCED, TURBO = 2, 0, 1
@@ -44,28 +45,66 @@ def test_a_settings_file_that_is_not_there_is_none_and_one_of_another_shape_is_s
 def test_a_settings_file_being_moved_over_is_read_again_and_one_never_readable_is_an_error(tmp_path, monkeypatch):
     path = tmp_path / "config.json"
     path.write_text('{"performance_mode": 1}', encoding="utf-8")
-    real, tries = open, []
+    real, tries = ghelper._open, []
 
-    def busy(p, mode="r", *a, **kw):
+    def busy(p):
         tries.append(1)
         if len(tries) < ghelper.READ_TRIES:
             raise PermissionError(13, "Permission denied")
-        return real(p, mode, *a, **kw)
+        return real(p)
     monkeypatch.setattr(ghelper, "READ_AGAIN_S", 0.0)
-    monkeypatch.setattr("builtins.open", busy)
+    monkeypatch.setattr(ghelper, "_open", busy)
     assert ghelper.read_settings(path) == {"performance_mode": 1} and len(tries) == ghelper.READ_TRIES
     tries.clear()
-    monkeypatch.setattr("builtins.open", lambda *a, **kw: tries.append(1) or (_ for _ in ()).throw(
+    monkeypatch.setattr(ghelper, "_open", lambda p: tries.append(1) or (_ for _ in ()).throw(
         PermissionError(13, "Permission denied")))
     with pytest.raises(PermissionError):
         ghelper.read_settings(path)
     assert len(tries) == ghelper.READ_TRIES
 
 
+def replace_file(path, new, backup) -> int:
+    """ReplaceFileW, as G-Helper saves its settings (AppConfig.WriteAtomic: File.Replace with a backup): 0 when it
+    worked, else Windows' error."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.ReplaceFileW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p,
+                               ctypes.c_void_p]
+    k.ReplaceFileW.restype = wintypes.BOOL
+    return 0 if k.ReplaceFileW(str(path), str(new), str(backup), 0, None, None) else ctypes.get_last_error()
+
+
+def test_reading_the_settings_never_keeps_g_helper_from_saving_them(tmp_path):
+    # G-Helper saves once, by replacing this file: a read that held it in the way would lose that save for good
+    path, new, backup = tmp_path / "config.json", tmp_path / "config.json.tmp", tmp_path / "config.json.bak"
+    path.write_text('{"performance_mode": 2}', encoding="utf-8")
+    new.write_text('{"performance_mode": 1}', encoding="utf-8")
+    with ghelper._open(path) as f:
+        assert replace_file(path, new, backup) == 0
+        assert json.loads(f.read()) == {"performance_mode": 2}             # the reader keeps what it opened
+    assert ghelper.read_settings(path) == {"performance_mode": 1}
+    new.write_text("{}", encoding="utf-8")
+    with open(path, "rb"):                                    # the control: Python's own open() is in its way
+        assert replace_file(path, new, backup) == 32          # ERROR_SHARING_VIOLATION
+
+
+def test_the_power_source_windows_cannot_name_is_an_error_never_plugged_in(monkeypatch):
+    from lagdoctor.winapi import power
+    for on_battery, plugged in [(False, True), (True, False)]:
+        monkeypatch.setattr(power, "power_status", lambda: {"on_battery": on_battery})
+        assert ghelper._plugged_in() is plugged
+    monkeypatch.setattr(power, "power_status", lambda: {"on_battery": None})
+    with pytest.raises(OSError, match="would not say"):
+        ghelper._plugged_in()
+
+
 def test_the_keys_are_g_helpers_own_only_at_its_defaults():
     assert ghelper.keys_changed({}) is None
     assert ghelper.keys_changed({"skip_hotkeys": 0, "keybind_overlay": 79, "usbc_profile": 0}) is None
     assert "turned off" in ghelper.keys_changed({"skip_hotkeys": 1})
+    # the other modifiers too: set to Ctrl+Shift+Alt, F20 would also toggle G-Helper's microphone (keyModifier's)
+    assert "were changed" in ghelper.keys_changed({"modifier_keybind": "shift-control-alt"})
     for key in ghelper.KEY_SETTINGS:
         assert "were changed" in ghelper.keys_changed({key: 0x81}), key
     for key in ghelper.OTHER_KEYS:
@@ -93,14 +132,22 @@ def test_the_page_names_are_the_bridges():
 
 def test_a_key_is_pressed_only_while_g_helper_takes_its_default_keys_and_runs(tmp_path):
     gh = fake(tmp_path, extra={"keybind_profile_1": 0x81})
-    with pytest.raises(OSError, match="were changed"):
+    with pytest.raises(modekeys.NotSent, match="were changed"):
         gh.press(TURBO)
     gh = fake(tmp_path / "b")
-    gh.keys.held_keys = set()
-    with pytest.raises(OSError, match="G-Helper is not running"):
+    gh.keys.held_keys = set()                                 # another program's, or none, holds them
+    with pytest.raises(modekeys.NotSent, match="G-Helper does not hold its mode keys"):
+        gh.press(TURBO)
+    gh.keys.held_keys = set(ghelper.KEYS.values())
+    gh.running = False                                        # some program holds them, but no G-Helper runs
+    with pytest.raises(modekeys.NotSent, match="G-Helper is not running"):
+        gh.press(TURBO)
+    gh.running = True
+    (gh.program_dir / "config.json").write_text("{}", encoding="utf-8")       # a G-Helper kept beside its program
+    with pytest.raises(modekeys.NotSent, match="keeps its settings beside its program"):
         gh.press(TURBO)
     gh.path().unlink()
-    with pytest.raises(OSError, match="not there"):
+    with pytest.raises(modekeys.NotSent, match="could not find G-Helper's settings"):
         gh.press(TURBO)
     assert gh.keys.pressed == []
     gh = fake(tmp_path / "c")
@@ -241,13 +288,42 @@ def test_an_undo_on_the_other_power_source_keeps_the_change_on_the_list(tmp_path
     assert [e.id for e in journal.outstanding()] == [entry.id]
 
 
-def test_a_g_helper_that_ignores_the_key_changes_nothing_and_says_so(tmp_path):
+def test_a_key_that_went_out_but_never_showed_has_the_original_pressed_back(tmp_path):
+    # G-Helper may have switched though its file does not show it (written late, its save lost): the file alone
+    # cannot say, so the original's key goes out too, and the file then decides
     gh = fake(tmp_path)
     gh.keys.takes = False
     journal = Journal(tmp_path / "journal.json")
     fix = ghelper.GHelperModeFix(gh)
     res = flow.apply(fix, fix.plan(PLUGGED), journal)
-    assert not res.ok and res.state == "failed" and journal.outstanding() == [] and gh.mode() == SILENT
+    assert not res.ok and res.state == "reverted" and gh.keys.pressed == [0x81, 0x7F]
+    assert journal.outstanding() == [] and gh.mode() == SILENT
+
+
+def test_a_key_that_went_out_and_could_not_be_pressed_back_stays_on_the_list(tmp_path, monkeypatch):
+    gh = fake(tmp_path)
+    gh.keys.takes = False
+    journal = Journal(tmp_path / "journal.json")
+    fix = ghelper.GHelperModeFix(gh)
+    real = gh.keys.press
+
+    def first_only(vk):
+        real(vk)
+        gh.keys.held_keys = set()                             # G-Helper closed after the first key
+    monkeypatch.setattr(gh.keys, "press", first_only)
+    res = flow.apply(fix, fix.plan(PLUGGED), journal)
+    assert not res.ok and res.state == "conflict" and gh.keys.pressed == [0x81]
+    assert [e.state for e in journal.outstanding()] == ["conflict"]
+
+
+def test_a_key_never_sent_is_settled_as_nothing_changed(tmp_path):
+    gh = fake(tmp_path)
+    journal = Journal(tmp_path / "journal.json")
+    fix = ghelper.GHelperModeFix(gh)
+    plan = fix.plan(PLUGGED)
+    gh.keys.held_keys = set()                                 # G-Helper let go of its keys after the plan
+    res = flow.apply(fix, plan, journal)
+    assert not res.ok and res.state == "failed" and gh.keys.pressed == [] and journal.outstanding() == []
 
 
 def test_no_report_offers_it_and_settings_undoes_it_like_any_other_change():

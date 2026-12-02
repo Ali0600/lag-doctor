@@ -295,8 +295,9 @@ What another program can use (G-Helper's source at f4b1435, and its maintainer's
 - **A per-game "Play in" setting (chosen)**: Play, and Record when it starts, send the chosen mode's key before the game
   starts, only while a program holds that key, and the key of the mode found before once the recording ends. G-Helper
   saves a mode sent while plugged in as its plugged-in mode, so without the switch back the game's mode would return on
-  every charger change. It works only for a game started from lag-doctor. Revisit hook: `App._launch` and
-  `App.do_wait` in `lagdoctor/app/main.py`.
+  every charger change. It works only for a game started from lag-doctor. As built, the mode is put back once the game
+  has closed, not as the recording ends (When it is put back, below). Revisit hook: `App.on_recorder` and `App._launch`
+  in `lagdoctor/app/main.py`, and `app/mode_switch.ModeSwitch.switch`.
 - **Say so, and change nothing (deferred, worth trying)**: when Play or Record starts in a quiet mode, say so with a
   sound. It would work for any maker's tool whose mode Windows shows. Revisit hook: the Backlog entry.
 - **G-Helper's own plugged-in mode set to Turbo (rejected for lag-doctor)**: it needs no code, but every plugged-in use
@@ -332,9 +333,12 @@ The forks below were the lead's defaults; the owner was not asked.
 - **A file of its own (rejected)**: it would redo what the journal does, and Settings would not list it.
 
 **Which power source.**
-- **The one at the switch, put back only on that source (chosen)**: a key sets the mode kept for the source in use.
+- **The one at the switch, put back only on that source, waiting for it (chosen)**: a key sets the mode kept for the
+  source in use, so an undo due on the other source waits, said once, until the PC is back on the switch's source.
 - **Whatever source the PC is on at the end (rejected)**: on battery, the key would set the battery's mode and leave
   the plugged-in Turbo in place.
+- **Left to Settings' Undo (rejected)**: the first review round found Turbo then stayed the plugged-in mode, at every
+  charger change, until the player found it.
 
 **A game started while a mode is held.**
 - **It joins the hold when it asks for that mode, and leaves the mode as it is otherwise (chosen)**: one hold, put

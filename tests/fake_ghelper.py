@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from lagdoctor.fixes import ghelper
+from lagdoctor.winapi import modekeys
 
 MODE_OF_KEY = {vk: mode for mode, vk in ghelper.KEYS.items()}
 
@@ -32,7 +33,7 @@ class Keys:
 
     def press(self, vk: int) -> None:
         if vk not in self.held_keys:
-            raise OSError(0, "no program holds that key, so it was not sent")
+            raise modekeys.NotSent(0, "no program holds that key, so it was not sent")
         self.pressed.append(vk)
         if self.takes:
             self.fake.switched(MODE_OF_KEY[vk])
@@ -40,13 +41,17 @@ class Keys:
 
 class FakeGHelper(ghelper.GHelper):
     """G-Helper with its settings file at <folder>\\GHelper\\config.json, in `mode` for the power source the test
-    sets (`plugged`), with `extra` settings."""
+    sets (`plugged`), with `extra` settings, running from <folder>\\program (`running`: False for none)."""
 
     def __init__(self, folder: Path, mode: int = 2, plugged: bool = True, extra: dict | None = None) -> None:
         self.plugged = plugged
+        self.running = True
+        self.program_dir = Path(folder) / "program"
+        self.program_dir.mkdir(parents=True, exist_ok=True)
         path = Path(folder) / ghelper.FOLDER / ghelper.FILE
         path.parent.mkdir(parents=True, exist_ok=True)
-        super().__init__(path=path, keys=None, plugged_in=lambda: self.plugged)
+        super().__init__(path=path, keys=None, plugged_in=lambda: self.plugged,
+                         program=lambda: str(self.program_dir) if self.running else None)
         self.keys = Keys(self)
         source = 1 if plugged else 0
         self.write({"performance_mode": mode, f"performance_{source}": mode, **(extra or {})})

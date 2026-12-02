@@ -498,7 +498,7 @@ def script(facts: dict, app: App):
     facts["play_prompts"] = [c["argv"] for c in rig.prompts[prompts_before:]]
     yield wait(lambda: rig.ghelper.mode() == 2)                  # no game came: Silent is put back at once
     yield until(f"[...document.querySelectorAll('#rec-notes li')].some((n) => n.textContent.includes("
-                f"{json.dumps(views.PLAY_IN_BACK.format(before='Silent'))}))")
+                f"{json.dumps(views.PLAY_IN_BACK_NO_GAME.format(before='Silent'))}))")
     facts["play_in_notes"] = yield js("[...document.querySelectorAll('#rec-notes li')].map((n) => n.textContent)")
     facts["play_in_keys"] = list(rig.ghelper.keys.pressed)
     yield wait(lambda: rig.play_report.is_file())
@@ -883,7 +883,7 @@ def main(argv: list[str]) -> int:
 
     def no_real_keys(*args, **kwargs):             # nor ever presses this PC's G-Helper keys, or reads its settings
         raise AssertionError("the harness reached this PC's own G-Helper")
-    modekeys._register = modekeys._send = ghelper._default_path = no_real_keys
+    modekeys._register = modekeys._send = ghelper._default_path = ghelper._program_folder = no_real_keys
     driver = Driver(app, facts, shots)
     app.on_ready = driver.start
 

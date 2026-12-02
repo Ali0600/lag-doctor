@@ -631,6 +631,9 @@ function playIn(g) {
       kept = mode;
       pick.disabled = false;
       fill(said, ' Saved.');
+      fill($('play-in-text'), p.text);       // a note about the mode it had (one G-Helper no longer has) is past
+      const old = $('rec-error');
+      if (old) old.remove();
     }).catch((err) => {
       pick.value = kept;
       pick.disabled = false;

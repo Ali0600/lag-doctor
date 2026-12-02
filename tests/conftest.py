@@ -328,8 +328,8 @@ def fixes_guard(monkeypatch):
 def _no_real_ghelper(monkeypatch):
     """No test presses G-Helper's mode keys on this PC (winapi/modekeys.py, Play in's switch): G-Helper would change
     this laptop's mode, its fans and Windows' power mode, and keep it. Nor does a test ask Windows whether a program
-    holds them, or read the owner's own G-Helper settings (fixes/ghelper._default_path): a test's G-Helper is a file
-    of its own. A reach reads as no program holding the key (so nothing is sent), as Windows taking no key, or as
+    holds them, or look for the owner's own G-Helper settings or program (fixes/ghelper._default_path and
+    _program_folder): a test's G-Helper is a file of its own. A reach reads as no program holding the key (so nothing is sent), as Windows taking no key, or as
     settings that cannot be read, and fails the test at its end. A test's own patch overrides this."""
     yield from ghelper_guard(monkeypatch)
 
@@ -352,8 +352,13 @@ def ghelper_guard(monkeypatch):
     def no_settings():
         caught.append("a test looked for this PC's own G-Helper settings")
         raise OSError(0, "not in a test")
+
+    def no_program():
+        caught.append("a test looked for this PC's own G-Helper program")
+        return None                                  # none runs: nothing would be sent
     monkeypatch.setattr(modekeys, "_register", no_register)
     monkeypatch.setattr(modekeys, "_send", no_send)
+    monkeypatch.setattr(ghelper, "_program_folder", no_program)
     monkeypatch.setattr(ghelper, "_default_path", no_settings)
     yield caught
     assert caught == [], " and ".join(caught)

@@ -33,6 +33,7 @@ MIN_BUILD = 1661                          # CreateSharedBuffer, the newest call 
 LAG_KEY = "ctrl+alt+l"                    # cli.DEFAULT_HOTKEY; the app never imports cli
 LAUNCH_SLOW_S = 15.0                      # Play: a store link Explorer has not opened by then is said as not opened
 LIST_WAIT_S = 20.0                        # the list of changes waits this long for a change being made to end
+PUT_BACK_WAIT_S = 25.0                    # a recording's start waits this long for Play in to put a mode back
 BUSY = "lag-doctor is still changing a setting: try again once it is done."
 NO_JOURNAL = ("lag-doctor could not open its fix journal (another lag-doctor window may be using it), so it changed "
               "nothing. Try again in a moment.")
@@ -216,7 +217,7 @@ class App:
         self.ghelper = ghelper
         self.play_in_lock = threading.Lock()                    # one change to play-in.json at a time
         self.mode = None if ghelper is None or fixes is None else mode_switch.ModeSwitch(
-            ghelper=ghelper, fixes=fixes, fix_lock=self.fix_lock, choice=self.play_in_of, active=self.recording_now,
+            ghelper=ghelper, fixes=fixes, fix_lock=self.fix_lock, choice=self.play_in_of, active=self.mode_waits,
             told=self.mode_said, log=log, processes=processes)
 
     def run(self) -> None:
@@ -738,6 +739,12 @@ class App:
         with self.lock:
             return self.rec_state is not None and self.rec_state.active
 
+    def mode_waits(self) -> bool:
+        """Whether Play in's switch back must wait: a recording runs, this window's or another that holds the capture
+        lock (one it cannot tell about counts as running), as no fix is undone in a recording's middle."""
+        return self.recording_now() or self.other_recording("put G-Helper's mode back", "left it",
+                                                            "putting it back") is not None
+
     def mode_said(self, rec: recording.Recorder, text: str) -> None:
         """Play in's word on how G-Helper's switch, or its undo, went: on that recording's screen, if it is still the one
         this window shows (any thread)."""
@@ -1107,6 +1114,8 @@ class App:
 
     def _start(self, argv: Callable[[], list[str]], *, play: dict | None = None, link: str | None = None,
                folder: str | None = None) -> dict:
+        if self.mode is not None:                   # Play in putting a mode back (fix_lock) ends within its bounds
+            self.mode.idle.wait(PUT_BACK_WAIT_S)
         with self.lock:
             if self.rec_state is not None and self.rec_state.active:
                 raise Gone("A recording is already running.")
@@ -1184,6 +1193,8 @@ class App:
                       and not getattr(rec, "withdrawn", False))
             sounds_called = state.apply(msg, time.monotonic())
             phase, ended = state.phase, not state.active
+            if ended and self.mode is not None:     # before anything can see it ended: a held mode keeps its game
+                self.mode.ended(rec, state.game_pid, state.game, state.reason == "game_exited")
         if msg["t"] == "say":
             self.log(f"recorder: {msg['text']}")
         if switch is not None:
@@ -1203,8 +1214,6 @@ class App:
         self.push_recording()
         if ended:
             self.log(f"recording: {state.reason}, code {state.code}, session {state.session}")
-            if self.mode is not None:               # a mode held for this game stays until the game has closed
-                self.mode.ended(rec, state.game_pid, state.game, state.reason == "game_exited")
         if msg["t"] == "prompt":
             self.window.drop_attention()            # the prompt it pointed at has been answered
         if (ended or msg["t"] == "elevate") and not self.window.in_front():
@@ -1225,10 +1234,16 @@ class App:
         def should_go() -> bool:                       # asked right before Explorer is handed the link
             return self._goes_on(rec)
 
+        def slow() -> None:
+            # A hung Explorer is said after LAUNCH_SLOW_S, as a link that was not opened; the first answer is kept.
+            self.window.after(int(LAUNCH_SLOW_S * 1000), lambda: self.on_recorder(rec, {
+                "t": "launched", "ok": False, "why": f"Windows has not opened it within {LAUNCH_SLOW_S:.0f} seconds"}))
+
         def run() -> None:
             from lagdoctor.winapi.launch import Withdrawn
             if game is not None:
                 self._switch_mode(rec, game, should_go)     # before the game starts: it never keeps it from starting
+                self.window.call_soon(slow)                 # Explorer is timed from here, not the switch with it
             try:
                 self.open_link(link, should_go)
                 result = {"t": "launched", "ok": True, "why": None}
@@ -1242,9 +1257,8 @@ class App:
                 result = {"t": "launched", "ok": False, "why": "lag-doctor hit an error opening it"}
             self.window.call_soon(lambda: self.on_recorder(rec, result))
         threading.Thread(target=run, name="lagdoctor-app-launch", daemon=True).start()
-        # A hung Explorer is said after LAUNCH_SLOW_S, as a link that was not opened; the first answer is the one kept.
-        self.window.after(int(LAUNCH_SLOW_S * 1000), lambda: self.on_recorder(rec, {
-            "t": "launched", "ok": False, "why": f"Windows has not opened it within {LAUNCH_SLOW_S:.0f} seconds"}))
+        if game is None:
+            slow()
 
 
 def _open_store_link(link: str, should_go: Callable[[], bool] | None = None) -> Any:

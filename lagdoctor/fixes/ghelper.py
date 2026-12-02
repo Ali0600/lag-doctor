@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from lagdoctor.fixes import catalog
-from lagdoctor.fixes.base import ABSENT, Fix, FixPlan, is_absent
+from lagdoctor.fixes.base import ABSENT, Fix, FixPlan, FixResult, is_absent
+from lagdoctor.fixes.journal import Journal, JournalEntry
 
 FOLDER, FILE = "GHelper", "config.json"
 MAX_BYTES = 1 << 20                  # G-Helper's settings file is a few kilobytes; a bigger one is not read
@@ -44,7 +45,8 @@ MAX_NAME_CHARS = 60
 SOURCES = {0: "on battery", 1: "plugged in"}
 # Settings that change which keys G-Helper takes, or which of its kept modes a key changes.
 KEY_SETTINGS = ("keybind_profile_0", "keybind_profile_1", "keybind_profile_2", "keybind_profile_3",
-                "keybind_profile_4", "modifier_keybind_alt")
+                "keybind_profile_4", "modifier_keybind_alt", "modifier_keybind")
+PROGRAM = "ghelper"                  # G-Helper's program, GHelper.exe, also downloaded again as "GHelper (1).exe"
 OTHER_KEYS = ("keybind_profile", "keybind_xgm", "keybind_overlay")     # G-Helper's other keys under the same modifiers
 
 
@@ -55,10 +57,12 @@ def _int(value: Any) -> bool:
 def read_settings(path: Path) -> dict | None:
     """G-Helper's settings file as an object; None when it is not there. ValueError, in plain words, for a file that is
     too big or is not G-Helper's settings; OSError for one Windows would not read. G-Helper writes the file beside it
-    and moves it over (AppConfig.WriteAtomic), and Windows refuses an open in that moment: tried again, briefly."""
+    and moves it over (AppConfig.WriteAtomic), and Windows refuses an open in that moment: tried again, briefly. The
+    file is opened with every share mode (winapi/sharedfile.py): a read must never be what makes G-Helper's own save
+    fail, which it would not try again."""
     for attempt in range(READ_TRIES):
         try:
-            with open(path, "rb") as f:
+            with _open(path) as f:
                 data = f.read(MAX_BYTES + 1)
             break
         except FileNotFoundError:
@@ -121,11 +125,29 @@ def offered(settings: dict) -> list[tuple[str, str]]:
     return [(key, mode_name(settings, n)) for key, n in MODES.items() if exists(settings, n)]
 
 
+def _open(path: Path):
+    from lagdoctor.winapi import sharedfile
+    return sharedfile.open_shared(path)
+
+
 def _default_path() -> Path:
     """Where G-Helper keeps its settings for this user: the roaming AppData folder Windows names (the tests replace
     this: the real one is the owner's)."""
     from lagdoctor.winapi import folders
     return Path(folders.roaming_app_data()) / FOLDER / FILE
+
+
+def _program_folder() -> str | None:
+    """The folder of the G-Helper program that runs now, from a handle-free snapshot and the process's own image path
+    (winapi/ntquery: nothing is opened), or None when none runs (the tests replace this: the real one is the PC's)."""
+    from lagdoctor.winapi import ntquery
+    for pid, proc in ntquery.Snapshotter().snapshot().items():
+        name = proc.name.casefold()
+        if name.startswith(PROGRAM) and name.endswith(".exe"):
+            image = ntquery.image_path(pid)
+            if image:
+                return str(Path(image).parent)
+    return None
 
 
 def _plugged_in() -> bool:
@@ -138,15 +160,17 @@ def _plugged_in() -> bool:
 
 class GHelper:
     """G-Helper as lag-doctor reaches it: its settings file (`path`, the user's own by default), its keys (`keys`,
-    winapi/modekeys by default) and the power source (`plugged_in()`, Windows' by default)."""
+    winapi/modekeys by default), the power source (`plugged_in()`, Windows' by default) and the folder of the G-Helper
+    that runs (`program()`, None when none does)."""
 
-    def __init__(self, path: Path | None = None, keys: Any = None, plugged_in: Callable[[], bool] | None = None
-                 ) -> None:
+    def __init__(self, path: Path | None = None, keys: Any = None, plugged_in: Callable[[], bool] | None = None,
+                 program: Callable[[], str | None] | None = None) -> None:
         self._path = path
         if keys is None:
             from lagdoctor.winapi import modekeys as keys
         self.keys = keys
         self.plugged_in = plugged_in or _plugged_in
+        self.program = program or _program_folder
 
     def path(self) -> Path:
         return self._path if self._path is not None else _default_path()
@@ -158,17 +182,32 @@ class GHelper:
         """G-Helper's name for the power source now: 1 plugged in, 0 on battery."""
         return 1 if self.plugged_in() else 0
 
-    def press(self, mode: int) -> None:
-        """Press the mode's key. OSError, in plain words, when its keys may not be G-Helper's or no program holds the
-        key (G-Helper is not running: the key would reach the window in front)."""
-        settings = self.settings()
+    def why_not(self, mode: int, settings: dict | None) -> str | None:
+        """Why the mode's key would not reach G-Helper as lag-doctor reads it, in plain words, or None: its settings are
+        not there, its keys are not its defaults, no G-Helper runs, the one that runs keeps its settings beside its
+        program (AppConfig reads a config.json there first, and this file is then not the one it uses), or no program
+        holds the key."""
         if settings is None:
-            raise OSError(0, "G-Helper's settings file is not there")
+            return "lag-doctor could not find G-Helper's settings"
         why = keys_changed(settings)
         if why is not None:
-            raise OSError(0, why)
+            return why
+        folder = self.program()
+        if folder is None:
+            return "G-Helper is not running"
+        if Path(folder, FILE).is_file():
+            return "G-Helper keeps its settings beside its program, where lag-doctor does not read them"
         if not self.keys.held(KEYS[mode]):
-            raise OSError(0, "G-Helper is not running")
+            return "G-Helper does not hold its mode keys"
+        return None
+
+    def press(self, mode: int) -> None:
+        """Press the mode's key. modekeys.NotSent, in plain words and with nothing sent, when why_not says no; OSError
+        when Windows took only part of the key."""
+        from lagdoctor.winapi import modekeys
+        why = self.why_not(mode, self.settings())
+        if why is not None:
+            raise modekeys.NotSent(0, why)
         self.keys.press(KEYS[mode])
 
 
@@ -189,6 +228,7 @@ class GHelperModeFix(Fix):
     def __init__(self, ghelper: GHelper | None = None) -> None:
         self.ghelper = ghelper if ghelper is not None else GHelper()
         self._sent: Any = None
+        self._pressed = False                # the last write may have reached G-Helper
 
     def target(self, params: dict[str, Any]) -> str:
         return f"G-Helper's mode while {SOURCES.get(params.get('source'), 'plugged in')}"
@@ -209,8 +249,16 @@ class GHelperModeFix(Fix):
             raise ValueError("lag-doctor has no key for that G-Helper mode")
         if self.ghelper.source() != source:
             raise OSError(0, f"the PC is not {SOURCES[source]} now")
-        self._sent = value
-        self.ghelper.press(value)
+        from lagdoctor.winapi import modekeys
+        self._sent, self._pressed = value, False
+        try:
+            self.ghelper.press(value)
+        except modekeys.NotSent:
+            raise
+        except BaseException:
+            self._pressed = True             # part of the key may have gone out
+            raise
+        self._pressed = True
 
     def wanted(self, params: dict[str, Any], current: Any) -> Any:
         return _params(params)[0]
@@ -239,6 +287,30 @@ class GHelperModeFix(Fix):
         def shown(v: Any) -> str:
             return "not set" if is_absent(v) else mode_name(settings, v)
         return f"{self.title}: {shown(before)} to {shown(after)}"
+
+    def _settle_bad_write(self, plan: FixPlan, entry: JournalEntry, journal: Journal, why: str) -> FixResult:
+        """A switch that did not read back. Once a key went out, G-Helper may have switched though its file does not
+        show it (written late, or its save lost): the file alone cannot say, so the original's key is pressed whatever
+        it shows, and the change is settled by the file then: back (reverted), still lag-doctor's (applied, kept for
+        Undo), or neither (a conflict, kept on Settings' list). With no key sent, base's own settling."""
+        if not self._pressed:
+            return super()._settle_bad_write(plan, entry, journal, why)
+        failure = ""
+        try:
+            self.write(plan.params, plan.before)
+        except Exception as exc:  # noqa: BLE001 - the readback below decides
+            failure = f" ({exc})"
+        got = self._safe_read_back(plan.params)
+        if got == plan.before and not failure:
+            journal.set_state(entry.id, "reverted", why)
+            return FixResult(False, f"{plan.target}: {why}; the original was put back", entry.id, "reverted")
+        if self._ours(got, plan.before, plan.after):
+            journal.set_state(entry.id, "applied", why + "; putting the original back failed" + failure)
+            return FixResult(False, f"{plan.target}: {why}. Putting the original back failed{failure}, so "
+                                    f"lag-doctor's change is in place", entry.id, "applied")
+        journal.set_state(entry.id, "conflict", why + "; whether the original is back is not known" + failure)
+        return FixResult(False, f"{plan.target}: {why}, and whether the original is back is not known{failure}",
+                         entry.id, "conflict")
 
     @classmethod
     def stands_alone(cls, params: dict[str, Any]) -> bool:

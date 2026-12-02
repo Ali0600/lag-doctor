@@ -28,10 +28,23 @@ LANTERN = next(g for g in app_demo.INSTALLED if g.title == "Lantern Drift")
 LANTERN_ID = library.game_id(f"store:{LANTERN.store}:{LANTERN.id}")
 
 
+SWITCHES: list = []                  # every ModeSwitch a test made, stopped at its end
+
+
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
     monkeypatch.setattr(ghelper, "READBACK_S", 2.0)
     monkeypatch.setattr(ghelper, "READBACK_EVERY_S", 0.01)
+    yield
+    while SWITCHES:
+        ms = SWITCHES.pop()
+        with ms.held:
+            ms.hold = None
+        ms.wake.set()
+        watcher = ms.watcher
+        if watcher is not None:
+            watcher.join(WITHIN_S)
+            assert not watcher.is_alive(), "a Play in watch outlived its test"
 
 
 def until(check, what: str) -> None:
@@ -67,21 +80,24 @@ class World:
             ghelper=self.gh, fixes=self.fixes, fix_lock=self.fix_lock, choice=lambda game: self.choice,
             active=lambda: self.active, told=lambda rec, text: self.said.append((rec, text)), log=self.logs.append,
             processes=lambda: dict(self.running), watch_s=0.01, **kw)
+        SWITCHES.append(self.switch)
 
     def journal(self) -> Journal:
         return self.fixes.journal()
 
-    def play(self, rec: str = "rec", goes_on: bool = True) -> None:
-        """The launch of a recording of `rec`'s: its game is chosen, and the switch runs."""
+    def play(self, rec: str = "rec", goes_on=True) -> None:
+        """The launch of a recording of `rec`'s: its game is chosen, and the switch runs (`goes_on`, or what it says,
+        whether the recording was not stopped)."""
         self.active = True
-        self.switch.switch(rec, LANTERN_ID, lambda: goes_on)
+        self.switch.switch(rec, LANTERN_ID, goes_on if callable(goes_on) else lambda: goes_on)
 
     def end(self, rec: str = "rec", running: bool = True, exited: bool = False, pid: int = GAME_PID) -> None:
-        """The recording ends; its game runs on (`running`) unless it closed."""
+        """The recording ends, as the window says it (before anything can see it ended); its game runs on
+        (`running`) unless it closed."""
         if running:
             self.running[pid] = (GAME_EXE, MADE + pid)
-        self.active = False
         self.switch.ended(rec, pid, GAME_EXE, exited)
+        self.active = False
 
 
 def text(template: str, **kw) -> str:
@@ -115,9 +131,12 @@ def test_a_game_that_closed_with_its_recording_or_never_came_is_put_back_at_once
     if how == "exited":
         w.end(running=True, exited=True)                     # its process may still be listed for a moment
     else:
-        w.active = False                                      # cancelled, or no program came: no game
-        w.switch.ended("rec", None, None, False)
+        w.switch.ended("rec", None, None, False)             # cancelled, or no program came: no game
+        w.active = False
     until(lambda: w.gh.mode() == SILENT, "the switch back")
+    until(lambda: len(w.said) == 2, "the word of it")
+    back = views.PLAY_IN_BACK if how == "exited" else views.PLAY_IN_BACK_NO_GAME
+    assert w.said[1] == ("rec", text(back, before="Silent"))
 
 
 def test_a_game_followed_by_its_pid_alone_is_gone_once_another_program_holds_the_pid(tmp_path):
@@ -165,7 +184,10 @@ def test_a_recording_stopped_before_the_key_changes_nothing_and_says_nothing(tmp
 
 
 @pytest.mark.parametrize("change, why", [
-    (lambda w: setattr(w.gh.keys, "held_keys", set()), "G-Helper is not running"),
+    (lambda w: setattr(w.gh.keys, "held_keys", set()), "G-Helper does not hold its mode keys"),
+    (lambda w: setattr(w.gh, "running", False), "G-Helper is not running"),
+    (lambda w: (w.gh.program_dir / "config.json").write_text("{}", encoding="utf-8"),
+     "G-Helper keeps its settings beside its program, where lag-doctor does not read them"),
     (lambda w: w.gh.write({"performance_mode": SILENT, "modifier_keybind_alt": "win"}),
      "G-Helper's mode keys were changed in its settings"),
     (lambda w: w.gh.path().unlink(), "lag-doctor could not find G-Helper's settings"),
@@ -208,15 +230,19 @@ def test_a_mode_the_player_chose_while_playing_is_kept(tmp_path):
     assert w.said[1] == ("rec", views.PLAY_IN_CHANGED) and w.gh.mode() == BALANCED and w.gh.keys.pressed == [F18]
 
 
-def test_a_switch_back_on_battery_is_left_to_settings_and_said(tmp_path):
+def test_a_switch_back_waits_for_the_power_source_it_was_made_on(tmp_path):
     w = World(tmp_path)
     w.play()
-    w.gh.plugged = False
+    w.gh.plugged = False                                      # unplugged mid-game: a key would set the battery's mode
     w.end(running=False, exited=True)
     until(lambda: len(w.said) == 2, "the word of it")
-    assert w.said[1] == ("rec", text(views.PLAY_IN_NOT_BACK, mode="Turbo", before="Silent",
-                                     why=views.PLAY_IN_UNDO_WHY["write_failed"]))
-    assert len(w.journal().outstanding()) == 1 and w.switch.hold is None
+    assert w.said[1] == ("rec", text(views.PLAY_IN_WAITING, before="Silent", mode="Turbo", source="plugged in"))
+    never(lambda: len(w.said) > 2 or w.gh.keys.pressed != [F18], "it was said twice, or a key went out on battery")
+    assert len(w.journal().outstanding()) == 1 and w.switch.hold is not None
+    w.gh.plugged = True
+    until(lambda: w.gh.mode() == SILENT, "the switch back once plugged in")
+    until(lambda: len(w.said) == 3, "the word of it")
+    assert w.said[2] == ("rec", text(views.PLAY_IN_BACK, before="Silent")) and w.journal().outstanding() == []
 
 
 def test_a_switch_left_in_place_by_a_closed_window_is_taken_over_and_put_back(tmp_path):
@@ -254,8 +280,8 @@ def test_a_game_started_while_another_mode_is_held_leaves_it_as_it_is(tmp_path):
     w.end("first")
     w.choice = "balanced"
     w.play("second")
-    assert w.said[-1] == ("second", text(views.PLAY_IN_LEFT, why="lag-doctor is keeping it in Turbo until the game "
-                                                                "it switched it for has closed"))
+    assert w.said[-1] == ("second", text(views.PLAY_IN_LEFT, why=text(views.PLAY_IN_KEEPING, mode="Turbo",
+                                                                        before="Silent")))
     assert w.gh.keys.pressed == [F18]
 
 
@@ -271,8 +297,7 @@ def test_a_switch_waits_out_another_change_and_gives_up_after_its_bound(tmp_path
 def test_a_switch_back_waits_while_the_window_records_again(tmp_path):
     w = World(tmp_path)
     w.play()
-    w.end(running=False, exited=True)
-    w.active = True                                           # a recording began right away
+    w.switch.ended("rec", GAME_PID, GAME_EXE, True)          # the game closed as the next recording began
     w.switch.wake.set()
     never(lambda: w.gh.mode() != TURBO, "the mode went back during the next recording")
     w.active = False
@@ -324,6 +349,7 @@ def app_for(tmp_path, ghelper=True, fixes=True, **kw):
     app.window = Window()
     if app.mode is not None:
         app.mode.watch_s = 0.01
+        SWITCHES.append(app.mode)
     return app, gh
 
 
@@ -390,7 +416,8 @@ def test_play_in_is_offered_only_for_a_game_lag_doctor_can_start_and_a_g_helper_
     app.do_play_in(LANTERN_ID, "custom2")
     gh.write({"performance_mode": SILENT})
     view = app.do_game(LANTERN_ID)["play_in"]
-    assert view["chosen"] == "" and view["note"] == text(views.PLAY_IN_GONE, mode="Custom 2")
+    assert view["note"] == text(views.PLAY_IN_GONE, mode="Custom 2") and view["chosen"] == "custom2"
+    assert view["modes"][-1] == ["custom2", text(views.PLAY_IN_GONE_OPTION, mode="Custom 2")]   # so Leave clears it
 
 
 def test_play_switches_g_helper_before_the_store_link_opens_and_says_so(tmp_path):
@@ -400,10 +427,12 @@ def test_play_switches_g_helper_before_the_store_link_opens_and_says_so(tmp_path
     rec = playing(app, opened=opened)
     for m in RUN[:3]:
         app.on_recorder(rec, m)
-    assert gh.keys.pressed == []                              # not before launch: the prompt and the checks first
+    never(lambda: gh.keys.pressed, "a key went out before launch")      # the prompt and the checks first
     app.on_recorder(rec, RUN[3])
     until(lambda: opened, "the store link to open")
     assert opened == [(LANTERN.link, TURBO)]                  # the game starts in its mode
+    # Explorer is timed from once the switch is made, not with it
+    assert [ms for ms, _ in app.window.timers] == [int(app_main.LAUNCH_SLOW_S * 1000)]
     assert text(views.PLAY_IN_SWITCHED, mode="Turbo", before="Silent") in app.recording_view()["notes"]
     app.on_recorder(rec, RUN[3])                              # said twice: switched once
     for m in RUN[4:] + [DONE]:
@@ -440,6 +469,7 @@ def test_a_recording_that_ends_while_its_game_plays_on_keeps_the_mode_until_the_
     never(lambda: gh.mode() != TURBO, "the mode went back while the game ran")
     running.clear()
     until(lambda: gh.mode() == SILENT, "the switch back")
+    until(lambda: text(views.PLAY_IN_BACK, before="Silent") in app.recording_view()["notes"], "the word of it")
 
 
 def test_a_recording_stopped_before_its_launch_switches_nothing(tmp_path):
@@ -535,7 +565,7 @@ def test_the_watch_follows_a_hold_made_as_it_was_ending(tmp_path):
     def tick():
         looks.append(1)
         if len(looks) == 1:                                   # nothing held, and a switch holds a mode just then
-            w.switch.hold = mode_switch.Hold("0123456789ab", TURBO, SILENT, "rec")
+            w.switch.hold = mode_switch.Hold(["0123456789ab"], TURBO, SILENT, 1, "rec")
             return True
         w.switch.hold = None
         return True
@@ -543,3 +573,147 @@ def test_the_watch_follows_a_hold_made_as_it_was_ending(tmp_path):
     w.switch.watcher = threading.current_thread()
     w.switch._watch()
     assert len(looks) == 2 and w.switch.watcher is None
+
+
+def test_a_switch_to_another_mode_over_one_left_in_place_puts_back_the_mode_before_both(tmp_path):
+    w = World(tmp_path)
+    w.play()                                                  # Turbo, left in place: the window closed
+    again = World(tmp_path, gh=w.gh, choice="balanced")       # the next start, for a game played in Balanced
+    again.play(rec="next")
+    assert again.said == [("next", text(views.PLAY_IN_SWITCHED, mode="Balanced", before="Silent"))]
+    again.end(rec="next", running=False, exited=True)
+    until(lambda: again.journal().outstanding() == [], "both put back")
+    assert again.gh.mode() == SILENT and again.gh.keys.pressed == [F18, F17, F18, F16]
+
+
+def test_a_change_left_in_place_on_the_other_power_source_is_not_taken_over(tmp_path):
+    w = World(tmp_path, mode=TURBO)
+    journal = w.journal()
+    other = journal.begin("ghelper_mode", "G-Helper's mode while on battery", {"mode": TURBO, "source": 0}, SILENT,
+                          TURBO)
+    journal.set_state(other.id, "applied")
+    w.play()                                                  # plugged in, already in Turbo
+    assert w.switch.hold is None and w.said == [("rec", text(views.PLAY_IN_ALREADY, mode="Turbo"))]
+
+
+def test_a_game_that_joins_while_the_watch_looks_keeps_the_mode(tmp_path):
+    w = World(tmp_path)
+    w.play("first")
+    w.end("first")                                           # the first game plays on
+    joined = []
+
+    def snapshot():
+        if not joined:                                        # as the watch looks, a second recording ends
+            joined.append(1)
+            w.switch.ended("second", GAME_PID + 1, GAME_EXE, False)
+            w.running = {GAME_PID + 1: (GAME_EXE, MADE)}      # the first game has closed, the second plays on
+            return {}
+        return dict(w.running)
+    w.switch.processes = snapshot
+    until(lambda: joined, "the watch to look")
+    never(lambda: w.gh.mode() != TURBO, "the mode went back while the second game ran")
+    w.running = {}
+    until(lambda: w.gh.mode() == SILENT, "the switch back")
+
+
+def test_a_switch_back_checks_for_a_recording_once_it_holds_the_lock(tmp_path):
+    w = World(tmp_path)
+    w.play()
+    hold = w.switch.hold
+    w.switch.ended("rec", None, None, False)
+    w.fix_lock.acquire()                                      # another change is being made
+    w.active = False
+    out = []
+    t = threading.Thread(target=lambda: out.append(w.switch._back(hold)))
+    t.start()
+    time.sleep(0.1)
+    w.active = True                                           # a recording began while the undo waited
+    w.fix_lock.release()
+    t.join(WITHIN_S)
+    assert out and out[0] is False and w.gh.mode() == TURBO
+
+
+def test_a_switch_checks_the_recording_was_not_stopped_once_it_holds_the_lock(tmp_path):
+    w = World(tmp_path)
+    goes_on = [True]
+    w.fix_lock.acquire()                                      # another change is being made
+    t = threading.Thread(target=lambda: w.play(goes_on=lambda: goes_on[0]))
+    t.start()
+    time.sleep(0.1)
+    goes_on[0] = False                                        # the player cancelled while the switch waited
+    w.fix_lock.release()
+    t.join(WITHIN_S)
+    assert w.gh.keys.pressed == [] and w.said == [] and w.journal().outstanding() == []
+
+
+def test_a_switch_whose_journal_failed_once_it_was_made_says_the_mode_may_have_changed(tmp_path, monkeypatch):
+    w = World(tmp_path)
+    real = Journal.set_state
+
+    def refuse(self, entry_id, state, note=""):
+        if state == "applied":
+            raise OSError(0, "the disk refused")
+        return real(self, entry_id, state, note)
+    monkeypatch.setattr(Journal, "set_state", refuse)
+    w.play()
+    assert w.gh.keys.pressed == [F18] and w.switch.hold is None
+    assert w.said == [("rec", text(views.PLAY_IN_UNSURE, why=views.PLAY_IN_UNSURE_WHY["unsure"], before="Silent"))]
+
+
+def test_a_failure_in_play_in_never_keeps_the_game_from_starting(tmp_path):
+    app, gh = app_for(tmp_path)
+    app.do_play_in(LANTERN_ID, "turbo")
+    opened = []
+    rec = playing(app, opened=opened)
+
+    def broken(*args):
+        raise RuntimeError("a bug")
+    app.mode.switch = broken
+    app.on_recorder(rec, RUN[3])
+    until(lambda: opened, "the store link to open")
+    assert text(views.PLAY_IN_LEFT, why="lag-doctor hit an error switching it") in app.recording_view()["notes"]
+
+
+def test_a_recordings_start_waits_while_a_mode_is_being_put_back(tmp_path):
+    app, gh = app_for(tmp_path)
+    app.mode.idle.clear()                                     # Play in is putting a mode back
+    started = []
+    t = threading.Thread(target=lambda: started.append(app.do_play(LANTERN_ID)))
+    t.start()
+    never(lambda: app.rec is not None, "the recording started while the mode was being put back")
+    app.mode.idle.set()
+    t.join(WITHIN_S)
+    assert started and app.rec is not None
+    app.rec.proc.wait(WITHIN_S)
+
+
+def test_a_mode_is_put_back_only_once_no_recording_holds_the_capture_lock(tmp_path):
+    app, _ = app_for(tmp_path)
+    assert app.mode.active is not None and app.mode_waits() is False
+    app.other_recording = lambda *a: "Another lag-doctor recording is running"     # a terminal's watch records
+    assert app.mode_waits() is True
+
+
+def test_an_undo_g_helper_does_not_show_says_the_mode_may_still_be_on(tmp_path):
+    w = World(tmp_path)
+    w.play()
+    w.gh.keys.takes = False                                   # G-Helper ignores the key back
+    w.end(running=False, exited=True)
+    until(lambda: len(w.said) == 2, "the word of it")
+    assert w.said[1] == ("rec", text(views.PLAY_IN_MAYBE_NOT_BACK, mode="Turbo", before="Silent",
+                                     why=views.PLAY_IN_MAYBE_WHY["no_readback"]))
+
+
+def test_a_mode_being_put_back_holds_a_new_recordings_start_off(tmp_path):
+    w = World(tmp_path)
+    w.play()
+    seen, real = [], w.gh.keys.press
+
+    def press(vk):
+        seen.append((vk, w.switch.idle.is_set()))
+        real(vk)
+    w.gh.keys.press = press
+    w.end(running=False, exited=True)
+    until(lambda: w.gh.mode() == SILENT, "the switch back")
+    until(lambda: w.switch.idle.is_set(), "the put-back to end")
+    assert seen == [(F16, False)]
