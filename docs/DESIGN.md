@@ -2565,8 +2565,8 @@ spike, which passed the owner's run.
   in its mode is left as it is, with nothing to put back. The undo waits while any recording runs (this window's, or
   another holding the capture lock: `App.mode_waits`), and while it cannot reach G-Helper on the switch's own source
   (the PC on the other source, G-Helper not running or not holding its keys, the sign-in screen or a prompt in front:
-  `GHelper.why_not`), which it says once for each reason, and is made once it can; one that goes out of reach midway
-  waits the same way. A recording's start waits out Play in's own change, a switch or an undo (`ModeSwitch.idle`,
+  `GHelper.why_not`, or Windows taking none of its key), which it says once for each reason, and is made once it
+  can; one that goes out of reach midway waits the same way. A recording's start waits out Play in's own change, a switch or an undo (`ModeSwitch.idle`,
   clear from before it asks for `fix_lock` until it lets go). Known gap: a charger change while a mode is held makes G-Helper keep that mode for the other
   source too when it kept none there before, and no undo can reach that source's kept mode from this one.
 - **Program icons** (`views.icon_programs`, `App.read_icons`): a game whose tile holds no cover shows the icon of the

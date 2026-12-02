@@ -216,11 +216,11 @@ class ModeSwitch:
         undo."""
         game = [pid, name, None] if pid is not None and name and not exited else None
         with self.held:
+            if self.switching is rec:            # the switch for it is being made: a hold it makes takes it on
+                self.early_found = self.early_found or pid is not None
+                if game is not None:
+                    self.early.append(list(game))
             if not self.holds:
-                if self.switching is rec:        # the switch for it is being made: the hold takes it on
-                    self.early_found = self.early_found or pid is not None
-                    if game is not None:
-                        self.early.append(game)
                 return
             for hold in self.holds.values():
                 hold.rec = rec
@@ -322,10 +322,7 @@ class ModeSwitch:
         (and the reason said once) while G-Helper cannot be reached on its source, and dropped once done."""
         when = self._cannot(hold)
         if when is not None:
-            if hold.waiting == when:
-                return None
-            hold.waiting = when
-            return views.PLAY_IN_WAITING.format(before=self.name(hold.before), mode=self.name(hold.mode), when=when)
+            return self._waiting(hold, when)
         undone = False
         try:
             journal = self.fixes.journal()
@@ -334,14 +331,19 @@ class ModeSwitch:
                 if entry is None:
                     hold.entries.pop(0)      # undone in Settings already
                     continue
-                res = flow.undo(entry, lambda _id: self.fix(), journal, force=False)
+                fix = self.fix()
+                res = flow.undo(entry, lambda _id: fix, journal, force=False)
                 self.log(f"Play in: undo: {res.why or res.state}: {res.message}")
                 if res.ok:
                     hold.entries.pop(0)
                     hold.mode, undone = entry.before, True
                     continue
-                if res.why == "write_failed" and self._cannot(hold) is not None:
-                    return self._undo(hold)  # it went out of reach as the undo was made: it waits for it
+                if res.why == "write_failed":
+                    when = self._cannot(hold)
+                    if when is None and not fix._pressed:
+                        when = views.PLAY_IN_REFUSED     # Windows took none of the key: nothing went out
+                    if when is not None:             # out of reach as the undo was made: it waits, as above
+                        return self._waiting(hold, when)
                 self._drop(hold)
                 return self._back_note(res, hold)
         except (OSError, JournalCorrupt) as exc:
@@ -353,6 +355,13 @@ class ModeSwitch:
         if not undone:
             return None                      # undone in Settings already
         return (views.PLAY_IN_BACK if hold.found else views.PLAY_IN_BACK_NO_GAME).format(before=self.name(hold.before))
+
+    def _waiting(self, hold: Hold, when: str) -> str | None:
+        """The hold waits `when` (kept, and looked at again on the next tick): the note to say, once a reason."""
+        if hold.waiting == when:
+            return None
+        hold.waiting = when
+        return views.PLAY_IN_WAITING.format(before=self.name(hold.before), mode=self.name(hold.mode), when=when)
 
     def _drop(self, hold: Hold) -> None:
         with self.held:

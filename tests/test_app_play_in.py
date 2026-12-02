@@ -17,6 +17,7 @@ from lagdoctor.app import library, mode_switch, play_in, recording, views
 from lagdoctor.app import main as app_main
 from lagdoctor.fixes import ghelper
 from lagdoctor.fixes.journal import Journal
+from lagdoctor.winapi import modekeys
 from tests import app_demo, fake_fixes, fake_recorder
 from tests.fake_ghelper import FakeGHelper
 
@@ -61,15 +62,21 @@ def never(check, what: str, for_s: float = 0.2) -> None:
 
 
 class WaitedLock:
-    """threading.Lock that notes each try to take it (`tries`), so a test knows a thread has reached it."""
+    """threading.Lock that notes each try to take it (`tries`: the thread's name, and whether the lock was held then),
+    so a test knows a thread waits behind it."""
 
     def __init__(self) -> None:
         self.real = threading.Lock()
         self.tries: list = []
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
-        self.tries.append(threading.current_thread().name)
+        self.tries.append((threading.current_thread().name, self.real.locked()))
         return self.real.acquire(blocking, timeout)
+
+    def waited_on(self, since: int) -> bool:
+        """Whether another thread than this one tried to take it while it was held, since try number `since`."""
+        me = threading.current_thread().name
+        return any(held and name != me for name, held in self.tries[since:])
 
     def release(self) -> None:
         self.real.release()
@@ -660,12 +667,12 @@ def test_a_switch_back_checks_for_a_recording_once_it_holds_the_lock(tmp_path):
     w.play()
     hold = w.switch.hold
     w.switch.ended("rec", None, None, False)
+    since = len(w.fix_lock.tries)
     w.fix_lock.acquire()                                      # another change is being made
     w.active = False
     t = threading.Thread(target=lambda: w.switch._back(hold, 0))
-    tries = len(w.fix_lock.tries)
     t.start()
-    until(lambda: len(w.fix_lock.tries) > tries, "the undo to reach the lock")
+    until(lambda: w.fix_lock.waited_on(since), "an undo to wait for the lock")
     w.active = True                                           # a recording began while the undo waited
     w.fix_lock.release()
     t.join(WITHIN_S)
@@ -675,11 +682,11 @@ def test_a_switch_back_checks_for_a_recording_once_it_holds_the_lock(tmp_path):
 def test_a_switch_checks_the_recording_was_not_stopped_once_it_holds_the_lock(tmp_path):
     w = World(tmp_path)
     goes_on = [True]
+    since = len(w.fix_lock.tries)
     w.fix_lock.acquire()                                      # another change is being made
     t = threading.Thread(target=lambda: w.play(goes_on=lambda: goes_on[0]))
-    tries = len(w.fix_lock.tries)
     t.start()
-    until(lambda: len(w.fix_lock.tries) > tries, "the switch to reach the lock")
+    until(lambda: w.fix_lock.waited_on(since), "the switch to wait for the lock")
     goes_on[0] = False                                        # the player cancelled while the switch waited
     w.fix_lock.release()
     t.join(WITHIN_S)
@@ -780,11 +787,11 @@ def test_a_game_that_joins_while_the_undo_waits_for_the_lock_keeps_the_mode(tmp_
     w = World(tmp_path)
     w.play()
     hold = w.switch.hold
+    since = len(w.fix_lock.tries)
     w.fix_lock.acquire()                                      # another change is being made
     t = threading.Thread(target=lambda: w.switch._back(hold, 0))
-    tries = len(w.fix_lock.tries)
     t.start()
-    until(lambda: len(w.fix_lock.tries) > tries, "the undo to reach the lock")
+    until(lambda: w.fix_lock.waited_on(since), "an undo to wait for the lock")
     w.end()                                                   # the recording ends as it waits: its game plays on
     w.fix_lock.release()
     t.join(WITHIN_S)
@@ -892,3 +899,65 @@ def test_a_switch_being_made_holds_a_new_recordings_start_off(tmp_path):
     w.gh.keys.press = press
     w.play()
     assert seen == [(F18, False)] and w.switch.idle.is_set()
+
+
+def test_a_game_whose_recording_ends_as_its_switch_is_made_beside_another_sources_hold_keeps_its_mode(tmp_path):
+    w = World(tmp_path)
+    w.play("first")                                           # plugged in: a hold, waiting below
+    w.gh.plugged = False
+    w.gh.switched(SILENT)
+    w.end("first", running=False, exited=True)
+    until(lambda: len(w.said) == 2, "the wait to be said")
+    w.switch.begin("second")                                  # on battery, the launch of a second game
+    w.running[GAME_PID + 1] = (GAME_EXE, MADE)
+    w.switch.ended("second", GAME_PID + 1, GAME_EXE, False)  # its recording ends before its switch is made
+    w.active = False
+    w.switch.switch("second", LANTERN_ID, lambda: True)
+    assert w.gh.read()["performance_0"] == TURBO
+    never(lambda: w.gh.read()["performance_0"] != TURBO, "the battery's mode went back while the game ran")
+    del w.running[GAME_PID + 1]
+    until(lambda: w.gh.read()["performance_0"] == SILENT, "the battery's mode back once the game closed")
+
+
+def test_an_undo_whose_key_windows_took_none_of_waits_and_is_made_again(tmp_path):
+    w = World(tmp_path)
+    w.play()
+    real, refuse = w.gh.keys.press, [True]
+
+    def press(vk):
+        if refuse[0]:
+            raise modekeys.NotSent(0, "Windows took none of the key's events")   # a window as administrator in front
+        real(vk)
+    w.gh.keys.press = press
+    w.end(running=False, exited=True)
+    until(lambda: len(w.said) == 2, "the wait to be said")
+    assert w.said[1] == ("rec", text(views.PLAY_IN_WAITING, before="Silent", mode="Turbo",
+                                     when=views.PLAY_IN_REFUSED))
+    never(lambda: w.switch.hold is None or w.gh.mode() != TURBO, "the hold was dropped")
+    refuse[0] = False
+    until(lambda: w.gh.mode() == SILENT, "the switch back once Windows takes the key")
+
+
+def test_a_recordings_start_is_refused_at_once_during_another_change_and_after_its_bound(tmp_path, monkeypatch):
+    app, _ = app_for(tmp_path)
+    app.fix_lock.acquire()                                    # Apply in Results, mid-change: not Play in's
+    out = []
+
+    def start():
+        try:
+            out.append(app.do_play(LANTERN_ID))
+        except app_main.Gone as exc:
+            out.append(str(exc))
+    t = threading.Thread(target=start)
+    t.start()
+    t.join(1.0)
+    assert out == ["lag-doctor is changing a setting: record once it is done."]
+    monkeypatch.setattr(app_main, "PUT_BACK_WAIT_S", 0.2)
+    app.mode.idle.clear()                                     # Play in's own change, which outlives the bound
+    out.clear()
+    t = threading.Thread(target=start)
+    t.start()
+    t.join(WITHIN_S)
+    app.mode.idle.set()
+    assert not t.is_alive() and out == ["lag-doctor is changing a setting: record once it is done."]
+    app.fix_lock.release()

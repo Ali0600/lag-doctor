@@ -610,8 +610,8 @@
  {
   "name": "switch: a recording that ended before its switch loses its game",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                if self.switching is rec:        # the switch for it is being made: the hold takes it on",
-  "new": "                if False:",
+  "old": "            if self.switching is rec:            # the switch for it is being made: a hold it makes takes it on",
+  "new": "            if False:",
   "tests": [
    "tests/test_app_play_in.py::test_a_recording_that_ends_while_its_game_plays_on_keeps_the_mode_until_the_game_closes"
   ]
@@ -794,8 +794,8 @@
  {
   "name": "switch: the wait for the power source said again and again",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "            if hold.waiting == when:\n                return None",
-  "new": "            if False:\n                return None",
+  "old": "        if hold.waiting == when:\n            return None",
+  "new": "        if False:\n            return None",
   "tests": [
    "tests/test_app_play_in.py::test_a_switch_back_waits_for_the_power_source_it_was_made_on"
   ]
@@ -839,8 +839,8 @@
  {
   "name": "switch: an early game reads as none",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                    self.early_found = self.early_found or pid is not None",
-  "new": "                    pass",
+  "old": "                self.early_found = self.early_found or pid is not None",
+  "new": "                pass",
   "tests": [
    "tests/test_app_play_in.py::test_a_recording_that_ends_while_its_game_plays_on_keeps_the_mode_until_the_game_closes"
   ]
@@ -956,10 +956,11 @@
  {
   "name": "switch: an undo out of reach midway dropped",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                if res.why == \"write_failed\" and self._cannot(hold) is not None:",
-  "new": "                if False:",
+  "old": "                    if when is not None:             # out of reach as the undo was made: it waits, as above",
+  "new": "                    if False:",
   "tests": [
-   "tests/test_app_play_in.py::test_an_undo_that_goes_out_of_reach_midway_waits_and_then_puts_back_the_mode_before_both"
+   "tests/test_app_play_in.py::test_an_undo_that_goes_out_of_reach_midway_waits_and_then_puts_back_the_mode_before_both",
+   "tests/test_app_play_in.py::test_an_undo_whose_key_windows_took_none_of_waits_and_is_made_again"
   ]
  },
  {
@@ -1143,6 +1144,42 @@
   "tests": [
    "tests/test_modekeys.py::test_the_key_guard_fails_a_test_that_reached_windows",
    "tests/test_modekeys.py::test_conftest_keeps_every_test_off_the_real_keys"
+  ]
+ },
+ {
+  "name": "switch: an early game kept only with no hold anywhere",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "            if self.switching is rec:            # the switch for it is being made: a hold it makes takes it on",
+  "new": "            if self.switching is rec and not self.holds:",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_game_whose_recording_ends_as_its_switch_is_made_beside_another_sources_hold_keeps_its_mode"
+  ]
+ },
+ {
+  "name": "switch: an undo Windows took none of dropped",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "                    if when is None and not fix._pressed:",
+  "new": "                    if False:",
+  "tests": [
+   "tests/test_app_play_in.py::test_an_undo_whose_key_windows_took_none_of_waits_and_is_made_again"
+  ]
+ },
+ {
+  "name": "app: any change of a setting waited out",
+  "file": "lagdoctor/app/main.py",
+  "old": "not self.mode.idle.is_set() and time.monotonic() < deadline:",
+  "new": "time.monotonic() < deadline:",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_recordings_start_is_refused_at_once_during_another_change_and_after_its_bound"
+  ]
+ },
+ {
+  "name": "app: Play in's change waited out past its bound",
+  "file": "lagdoctor/app/main.py",
+  "old": "and not self.mode.idle.is_set() and time.monotonic() < deadline:",
+  "new": "and not self.mode.idle.is_set():",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_recordings_start_is_refused_at_once_during_another_change_and_after_its_bound"
   ]
  }
 ]

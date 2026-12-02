@@ -1210,6 +1210,7 @@ PLAY_IN_UNSURE = ("G-Helper may have switched mode: {why}. If it did, Settings l
 PLAY_IN_BACK = "The game has closed, so G-Helper is back in {before}."
 PLAY_IN_BACK_NO_GAME = "No game was recorded, so G-Helper is back in {before}."
 PLAY_IN_WAITING = "G-Helper goes back to {before} once {when}: until then it stays in {mode}."
+PLAY_IN_REFUSED = "Windows takes the key again (a window running as administrator may be in front)"
 PLAY_IN_CHANGED = "G-Helper's mode was changed after lag-doctor set it, so lag-doctor left it as it is."
 PLAY_IN_NOT_BACK = "G-Helper was left in {mode}: {why}. In Settings, Undo on that change puts {before} back."
 PLAY_IN_MAYBE_NOT_BACK = ("G-Helper may still be in {mode}: {why}. If it is, Settings lists the change, and Undo there "
