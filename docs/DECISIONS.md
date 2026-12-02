@@ -7,6 +7,10 @@
   the first 0:48, then Best performance"): the read at the stop says only whether it changed (2026-12-01, the power
   mode read at the stop). Worth it if "Power saving was on only part of the time" turns up often. Revisit hook:
   `session.Session._read_power_at_stop` (a poller beside it, as a collector) and `rules._power_split`.
+- **Say so when Play or Record starts in a quiet mode**, with a sound, instead of switching the mode (2026-12-01, a game
+  started in the mode picked for it). It would work for any maker's tool whose mode Windows shows, where the "Play in"
+  setting needs G-Helper's keys. Worth it for tools with no such keys. Revisit hook: `App.do_play` and `App.do_wait`
+  in `lagdoctor/app/main.py`.
 - **Name a maker's tool whose quiet mode leaves no sign in Windows** (Lenovo Legion Toolkit on its default mapping,
   Alienware Command Center, MSI Center on a desktop) as a hedged hint beside a heat or power-limit finding that already
   fired, once their process names have a primary source (2026-11-30). Revisit hook: `inventory.OEM_TOOLS` and
@@ -270,6 +274,38 @@
   each published release on its own (2026-11-26, Stage 5). Revisit hook: ci.yml's msi job.
 
 ---
+
+## 2026-12-01: A game started in the laptop mode picked for it
+
+A quiet mode left on from everyday use is easy to forget before a game, and the owner asked for a setting that picks
+the mode a game starts in. G-Helper keeps one mode for plugged in and one for battery, and sets it again on every
+charger change, screen wake and restart, so a quiet mode picked once comes back each time.
+
+What another program can use (G-Helper's source at f4b1435, and its maintainer's answers, read 2026-12-01):
+- No command-line argument sets a mode: a second launch ends the running copy and restores the remembered mode. It
+  has no pipe, window message or watched file either.
+- No per-game switching: its maintainer has declined it since 2023 and points to its hotkeys.
+- Its direct-mode hotkeys: Ctrl+Shift+Alt+F16 (Silent), F17 (Balanced), F18 (Turbo), F19 and F20 (its two custom
+  modes). No keyboard has those keys; they are there for other programs to send.
+
+**How a game gets its mode** (asked; the owner chose A).
+- **A per-game "Play in" setting (chosen)**: Play, and Record when it starts, send the chosen mode's key before the game
+  starts, only while a program holds that key, and the key of the mode found before once the recording ends. G-Helper
+  saves a mode sent while plugged in as its plugged-in mode, so without the switch back the game's mode would return on
+  every charger change. It works only for a game started from lag-doctor. Revisit hook: `App._launch` and
+  `App.do_wait` in `lagdoctor/app/main.py`.
+- **Say so, and change nothing (deferred, worth trying)**: when Play or Record starts in a quiet mode, say so with a
+  sound. It would work for any maker's tool whose mode Windows shows. Revisit hook: the Backlog entry.
+- **G-Helper's own plugged-in mode set to Turbo (rejected for lag-doctor)**: it needs no code, but every plugged-in use
+  then runs at Turbo.
+
+Not offered:
+- **Windows' power mode alone**: G-Helper's Turbo also sets the laptop's firmware mode (its fans and power limits), and
+  G-Helper writes Windows' power mode again the next time it applies a mode.
+- **Writing the firmware mode**: lag-doctor's ASUS device code only reads (CLAUDE.md), and G-Helper would not know.
+
+Before building: whether a key sent by a program without administrator rights reaches G-Helper running with them, which
+Windows' UIPI might block. Nothing documents it, so the owner runs a one-minute check first.
 
 ## 2026-12-01: The power settings read again when a recording stops
 
