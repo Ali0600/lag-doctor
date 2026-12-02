@@ -503,6 +503,17 @@ def test_live_ram_is_the_figure_psutil_gave():
     assert inventory._ram_gb() == round(psutil.virtual_memory().total / 2**30, 1)
 
 
+def test_live_power_read_again_is_the_same_read_as_the_inventorys():
+    # what the session reads as a recording stops (inventory power_end): the start's own section, read again, so the
+    # analysis compares like with like. Read-only; the settings rarely move between the two reads, and each that did
+    # would show in this test as a wrong value, so the comparison is of the slow-moving ones only.
+    start = inventory.collect({"exe": sys._base_executable})["power"]
+    again, errors = inventory.read_power()
+    assert errors == {} and set(again) == set(start)
+    for key in ("scheme_guid", "scheme_name", "personality", "on_battery", "saver", "plan"):
+        assert again[key] == start[key], key
+
+
 def test_live_collect_agrees_with_independent_readouts():
     inv = inventory.collect({"exe": sys._base_executable})
     assert inv["errors"] == {}

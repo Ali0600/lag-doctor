@@ -2,10 +2,11 @@
 
 ## Backlog: alternatives worth trying later
 
-- **Read the power mode again when the recording stops**, and say when it moved: the power plan, the slider and the
-  effective mode are read once, at the start, and on an ASUS laptop recordings have shown fans and a GPU power limit
-  that rose after it, so "the power mode was Best power efficiency" may describe only the first minute
-  (2026-11-30, PCs unlike the owner's). Revisit hook: `session.py`'s power read at the start and `rules._power_plan`.
+- **Watch the power settings throughout a recording**, every 2 seconds, and note each change with its time, so the
+  analysed part is judged by what held for most of it and the report says when it changed ("Best power efficiency for
+  the first 0:48, then Best performance"): the read at the stop says only whether it changed (2026-12-01, the power
+  mode read at the stop). Worth it if "Power saving was on only part of the time" turns up often. Revisit hook:
+  `session.Session._read_power_at_stop` (a poller beside it, as a collector) and `rules._power_split`.
 - **Name a maker's tool whose quiet mode leaves no sign in Windows** (Lenovo Legion Toolkit on its default mapping,
   Alienware Command Center, MSI Center on a desktop) as a hedged hint beside a heat or power-limit finding that already
   fired, once their process names have a primary source (2026-11-30). Revisit hook: `inventory.OEM_TOOLS` and
@@ -269,6 +270,52 @@
   each published release on its own (2026-11-26, Stage 5). Revisit hook: ci.yml's msi job.
 
 ---
+
+## 2026-12-01: The power settings read again when a recording stops
+
+The power plan, the power mode and the power source were read once, as a recording started. In three of the owner's
+four recordings that started on Best power efficiency, the GPU fan went from about 3,000 to 6,500 RPM within two
+minutes (in the fourth it stayed near 3,000 for five minutes), yet each said
+"Power saving is holding the PC back" for the whole recording.
+
+**How to catch a change** (asked; the owner chose "Read it once more at stop").
+- **One more read as the recording stops (the owner's choice)**: the start's read and the stop's are compared by kind
+  of problem. Both show it: judged as before. One shows it: "Power saving was on only part of the time", worth checking
+  at most, since when it changed is not known. Small: no new collector, and old recordings read as before. Revisit
+  hook: `session.Session._read_power_at_stop`, `rules._power_split`.
+- **Watch it throughout, every 2 seconds (deferred, worth trying)**: says when it changed and judges the part by what
+  held most of it, at the cost of a new collector and its timing. Revisit hook: the Backlog entry.
+
+The forks below were the lead's defaults; the owner was not asked.
+
+**When the stop's read happens.**
+- **Before anything stops (chosen)**: what held while the game ran. A game that closed by itself is already gone, but
+  the power settings do not follow the game.
+- **After the collectors stop (rejected)**: their stop can take seconds, and nothing gains from the wait.
+
+**A setting one read could not judge.**
+- **Left to the other read (chosen)**: a slider Windows would not give at the stop says nothing of whether it moved,
+  so the start's word holds, as in a recording without the stop's read; and the stop's word holds where the start's
+  read missed it. So do the reads that can never show a problem: passive cooling on battery (Windows' own default
+  there), and Windows' effective mode while a game or a headset has the PC.
+- **Counted as gone (rejected)**: a failed read would clear a real problem.
+
+**Power saving at both reads, by other settings** (Best power efficiency at the start, battery saver at the stop).
+- **Held throughout, each read's words said, fixed as the stop's read found it (chosen)**: power saving was on at
+  both reads, so "only part of the time" would undersell it; the stop's settings are the PC as it is now.
+- **"Only part of the time" (rejected)**: the second review round found it said of power saving at both reads.
+
+**The plan's own settings and its name** (judged by its settings where they were read, by its name otherwise).
+- **One setting (chosen)**: a plan judged by its settings at one read and by its name at the other is one plan, so it
+  is one problem with one switch offered.
+- **Two kinds (rejected)**: the review found the same switch offered twice, and the same plan named twice.
+
+**What a problem one read alone showed counts for.**
+- **The lowest static weight, worth checking at most, the CPU's limits no evidence for it (chosen)**: it held for an
+  unknown share of the time, and the CPU may have been held for any other reason.
+- **As before (rejected)**: "holding the PC back" for a mode switched off in the first minute is what the owner's
+  recordings showed going wrong.
+- **Dropped (rejected)**: power saving did hold the PC back for part of the time, and its fix still applies.
 
 ## 2026-11-30: PCs unlike the owner's: a 60 FPS base for low frame rate, desktop advice and absent hardware
 

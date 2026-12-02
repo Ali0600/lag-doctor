@@ -22,6 +22,8 @@ from lagdoctor import clock
 from lagdoctor.capture import session as sess
 from lagdoctor.capture.base import Collector
 from lagdoctor.capture.session import Session, SessionOptions, session_dir, status_line
+# tests/conftest.py stands in for it in every test; this is the real one, imported before any fixture ran
+from lagdoctor.capture.session import _read_power_end as REAL_READ_POWER_END
 from lagdoctor.model import Capture
 from lagdoctor.winapi import ntquery
 
@@ -252,6 +254,76 @@ def test_network_checks_turned_off_are_reported_as_turned_off():
                                                                                  "(--no-network)", name
     _, cap = run_session(full_set())                                  # on: whatever the collectors said
     assert cap.sources["network"].state == "ok" and cap.sources["net_flows"].state == "ok"
+
+
+class StopOrder(Fake):
+    """A collector that writes "stopped" in `order` when the session stops it."""
+
+    def __init__(self, order):
+        super().__init__("system")
+        self.order = order
+
+    def on_stop(self):
+        self.order.append("stopped")
+
+
+def power_session(reader, order=None, inventory=INVENTORY):
+    s = Session(TARGET, SessionOptions(duration_s=0.2, hotkey=None),
+                collectors=[StopOrder(order if order is not None else [])],
+                inventory=inventory, alive=lambda: True, hotkey_factory=NoHotkey, printer=lambda line: None,
+                power_reader=reader)
+    return s.run()
+
+
+END = {"scheme_name": "Balanced", "slider": "best_performance", "effective_mode": "game_mode", "on_battery": False}
+
+
+def test_the_power_settings_are_read_again_as_the_recording_stops_before_anything_is_stopped():
+    order: list = []
+
+    def reader():
+        order.append("power read")
+        return dict(END), {}
+    cap = power_session(reader, order)
+    assert cap.inventory["power_end"] == END
+    assert order == ["power read", "stopped"]       # while the game still runs, not after the collectors' stop
+    assert "errors" not in cap.inventory and not [n for n in cap.notes if "power" in n]
+
+
+def test_what_the_stops_read_could_not_read_joins_the_inventorys_errors_and_notes():
+    inv = dict(INVENTORY, errors={"bios": "refused"})
+    cap = power_session(lambda: (dict(END, slider=None), {"power.slider": "Windows said no"}), inventory=inv)
+    assert cap.inventory["power_end"] == dict(END, slider=None)
+    assert cap.inventory["errors"] == {"bios": "refused", "power_end.slider": "Windows said no"}
+    assert "System details: power_end.slider could not be read (Windows said no)." in cap.notes
+    assert inv["errors"] == {"bios": "refused"}           # the caller's inventory is never changed
+
+
+@pytest.mark.parametrize("answer, note", [
+    (OSError("no power"), "The power settings could not be read again as the recording stopped (OSError: no power)."),
+    (("Balanced", {}), "The power settings could not be read again as the recording stopped."),
+    (None, None),
+])
+def test_a_stops_read_that_fails_leaves_no_power_end_and_the_recording_goes_on(answer, note):
+    def reader():
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    cap = power_session(reader)
+    assert "power_end" not in cap.inventory and cap.duration_s > 0
+    assert [n for n in cap.notes if "power" in n] == ([note] if note else [])
+
+
+def test_a_session_reads_the_power_settings_at_the_stop_through_read_power_end_unless_told_otherwise(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sess, "_read_power_end", lambda: calls.append(1) or (dict(END), {}))
+    assert power_session(None).inventory["power_end"] == END and calls == [1]
+
+
+def test_read_power_end_is_the_inventorys_own_power_read(monkeypatch):
+    from lagdoctor.capture import inventory
+    monkeypatch.setattr(inventory, "_power", lambda errors: errors.update({"power.slider": "x"}) or dict(END))
+    assert REAL_READ_POWER_END() == (END, {"power.slider": "x"})
 
 
 def test_the_capture_survives_a_save_and_load(tmp_path):

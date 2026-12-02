@@ -204,8 +204,8 @@
  {
   "name": "power plan fine: a desktop said to be plugged in",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        mains = \"on mains power\" if e.laptop is False else \"plugged in\"      # a desktop has nothing to unplug",
-  "new": "        mains = \"plugged in\"",
+  "old": "    out = {\"source\": (\"on mains power\" if e.laptop is False else \"plugged in\")      # a desktop has nothing to unplug",
+  "new": "    out = {\"source\": (\"plugged in\")      # a desktop has nothing to unplug",
   "tests": [
    "tests/test_analysis_rules.py::test_power_plan_fine_on_a_pc_without_a_battery_says_mains_power_and_no_battery_saver",
    "tests/test_analysis_rules.py::test_armoury_crates_quiet_mode_is_read_through_the_plan_only_on_a_laptop"
@@ -214,8 +214,8 @@
  {
   "name": "power plan fine: a desktop's battery saver said to be off",
   "file": "lagdoctor/analysis/rules.py",
-  "old": "        if p.get(\"saver\") is False and e.laptop is not False:               # nor a battery to save",
-  "new": "        if p.get(\"saver\") is False:",
+  "old": "    if p.get(\"saver\") is False and e.laptop is not False:               # nor a battery to save",
+  "new": "    if p.get(\"saver\") is False:",
   "tests": [
    "tests/test_analysis_rules.py::test_power_plan_fine_on_a_pc_without_a_battery_says_mains_power_and_no_battery_saver"
   ]
@@ -286,8 +286,8 @@
  {
   "name": "PC details: a PC without a battery said to be plugged in",
   "file": "lagdoctor/report/html.py",
-  "old": "                   \"mains power (no battery)\" if on_battery is False and inv.get(\"laptop\") is False else",
-  "new": "                   \"mains power (no battery)\" if False else",
+  "old": "               \"mains power (no battery)\" if on_battery is False and laptop is False else",
+  "new": "               \"mains power (no battery)\" if False else",
   "tests": [
    "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
   ]
@@ -295,8 +295,8 @@
  {
   "name": "PC details: an unknown kind said to have no battery",
   "file": "lagdoctor/report/html.py",
-  "old": "                   \"mains power (no battery)\" if on_battery is False and inv.get(\"laptop\") is False else",
-  "new": "                   \"mains power (no battery)\" if on_battery is False and not inv.get(\"laptop\") else",
+  "old": "               \"mains power (no battery)\" if on_battery is False and laptop is False else",
+  "new": "               \"mains power (no battery)\" if on_battery is False and not laptop else",
   "tests": [
    "tests/test_report.py::test_the_pc_details_say_mains_power_on_a_pc_without_a_battery"
   ]

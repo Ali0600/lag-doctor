@@ -603,11 +603,11 @@ def _pc(cap: Capture) -> str:
                                 f"(max {_fmt(dsp.get('max_hz'))} Hz)"))
     pw = _dict(inv.get("power"))
     if pw:
-        on_battery = pw.get("on_battery")
-        battery = ("on battery" if on_battery is True else
-                   "mains power (no battery)" if on_battery is False and inv.get("laptop") is False else
-                   "plugged in" if on_battery is False else "power source unknown")
-        rows.append(("Power", f"plan {pw.get('scheme_name') or '?'}; {labels.power_mode_text(pw)}; {battery}"))
+        said = _power_parts(pw, inv.get("laptop"))
+        end = _dict(inv.get("power_end"))
+        # The settings read again as the recording stopped: only what differs, each part where the start's read had it
+        moved = [b for a, b in zip(said, _power_parts(end, inv.get("laptop"))) if a != b] if end else []
+        rows.append(("Power", "; ".join(said) + (f"; when the recording stopped: {'; '.join(moved)}" if moved else "")))
     st = _dict(inv.get("settings"))
     if st:
         rows.append(("Settings", f"Game Mode {_yes_no(st.get('game_mode'))}; background recording "
@@ -630,6 +630,15 @@ def _pc(cap: Capture) -> str:
         return '<p class="muted">No system details were recorded.</p>'
     body = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
     return f'<div class="tablewrap"><table><tbody>{body}</tbody></table></div>'
+
+
+def _power_parts(pw: dict, laptop: Any) -> list[str]:
+    """The PC details' power words: [plan, power mode, power source]."""
+    on_battery = pw.get("on_battery")
+    battery = ("on battery" if on_battery is True else
+               "mains power (no battery)" if on_battery is False and laptop is False else
+               "plugged in" if on_battery is False else "power source unknown")
+    return [f"plan {pw.get('scheme_name') or '?'}", labels.power_mode_text(pw), battery]
 
 
 def _cleared(d: Diagnosis) -> str:
