@@ -20,8 +20,12 @@ from lagdoctor.fixes.base import Fix, FixPlan, FixResult
 from lagdoctor.fixes.journal import Journal, JournalCorrupt, JournalEntry
 from lagdoctor.fixes.priority import Refused
 
-# The settings sweep's own fix (fixes/game_setting.py): no report offers it, so neither front end applies it from one.
-NEVER_OFFERED = frozenset({"game_setting"})
+# Fixes no report offers, so neither front end applies them from one: the settings sweep's own (fixes/game_setting.py)
+# and G-Helper's mode, which only a game's Play in setting changes (fixes/ghelper.py, app/mode_switch.py).
+NEVER_OFFERED = frozenset({"game_setting", "ghelper_mode"})
+# Of those, the changes whose undo is the sweep's, in a terminal (`lagdoctor sweep --resume`): lag-doctor's window
+# lists them without an Undo, and Undo all passes them over. A G-Helper mode is undone like any other change.
+SWEEP_OWN = frozenset({"game_setting"})
 # What a plan raises for a refusal (a protected process, a display that is not connected, a value of another shape):
 # said in words by each front end, never a traceback.
 PLAN_ERRORS = (Refused, OSError, ValueError, LookupError, RuntimeError)

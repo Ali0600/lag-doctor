@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from lagdoctor import __version__, paths
-from lagdoctor.app import APP_ID, ASSETS, ICON, added, bridge, library, recording, sounds, views
+from lagdoctor.app import APP_ID, ASSETS, ICON, added, bridge, library, mode_switch, play_in, recording, sounds, views
 from lagdoctor.app.window import AppWindow
 from lagdoctor.winapi import webview2 as wv
 
@@ -138,7 +138,11 @@ class App:
     without it Apply and Undo answer that they are not available. `service()` says whether recordings can go through
     the capture service (relay/client.service_ready, a read-only question to the SCM that only run() passes too):
     True, False, or None when Windows would not say; without it the readiness strip says each recording asks Windows
-    once."""
+    once. `ghelper` is G-Helper as Play in reaches it (fixes/ghelper.GHelper: its settings file, its mode keys, the
+    power source), which only run() passes as well: without it, or without `fixes`, a game's page shows no Play in and
+    nothing is switched, so no test presses this PC's G-Helper keys. `processes()` lists the running programs Play in
+    follows a game by ({pid: (image name, creation time)}, mode_switch.processes, a handle-free snapshot that only run()
+    passes); without it, a switch is put back as soon as its recording ends."""
 
     def __init__(self, *, home: Path, runtime: dict, create_fn, log: Callable[[str], None],
                  tell: Callable[[str], None] = tell, activate: bool = True, on_ready: Callable[["App"], None] | None
@@ -152,7 +156,9 @@ class App:
                  covers: Callable[[list], dict] | None = None,
                  picker: Callable[[int | None], str | None] | None = None,
                  trash: Callable[[str, int | None], Any] | None = None, capture_lock: str | None = None,
-                 fixes: Any | None = None, service: Callable[[], bool | None] | None = None) -> None:
+                 fixes: Any | None = None, service: Callable[[], bool | None] | None = None,
+                 ghelper: Any | None = None,
+                 processes: Callable[[], dict[int, tuple[str, int]]] | None = None) -> None:
         self.home = Path(home)
         self.sessions = self.home / "sessions"
         self.sessions.mkdir(parents=True, exist_ok=True)
@@ -207,6 +213,11 @@ class App:
         self.rec_state: recording.RecordingState | None = None
         self.push_seq = 0                                       # numbers each view of it, newest highest
         self.window.on_shown = self.push_recording
+        self.ghelper = ghelper
+        self.play_in_lock = threading.Lock()                    # one change to play-in.json at a time
+        self.mode = None if ghelper is None or fixes is None else mode_switch.ModeSwitch(
+            ghelper=ghelper, fixes=fixes, fix_lock=self.fix_lock, choice=self.play_in_of, active=self.recording_now,
+            told=self.mode_said, log=log, processes=processes)
 
     def run(self) -> None:
         self.window.run()
@@ -422,6 +433,7 @@ class App:
                                added=listed, icons=self.icon_ids())
         if view is None:
             raise Gone("That game is not in the Library as it was: open it again from the Library.")
+        view["play_in"] = self.play_in_view(game) if view["play"] is not None or view["wait"] is not None else None
         return view
 
     def load(self, session: str) -> tuple:
@@ -675,6 +687,77 @@ class App:
                 raise Gone(f"lag-doctor could not save its list of games ({exc.strerror or exc}).") from None
         return {"game": game, "name": shown}
 
+    # ---------------------------------------------------------------- Play in (G-Helper's mode for a game)
+
+    def play_in_view(self, game: str) -> dict | None:
+        """The game's Play in picker (views.play_in_view), or None where there is none: no G-Helper here, or no Play
+        in in this window (App(ghelper=), App(fixes=))."""
+        from lagdoctor.fixes import ghelper
+        if self.mode is None:
+            return None
+        try:
+            settings = self.ghelper.settings()
+        except (OSError, ValueError) as exc:
+            self.log(f"reading G-Helper's settings: {exc}")
+            return views.play_in_view([], self.play_in_of(game), "lag-doctor could not read G-Helper's settings")
+        if settings is None:
+            return None
+        return views.play_in_view(ghelper.offered(settings), self.play_in_of(game), ghelper.keys_changed(settings))
+
+    def play_in_of(self, game: str) -> str | None:
+        """The game's Play in setting (a fixes/ghelper.MODES name), or None: G-Helper's mode is left as it is."""
+        with self.play_in_lock:
+            chosen, problems = play_in.load(self.home)
+        if problems:
+            self.log("reading the games' Play in settings: " + "; ".join(problems))
+        return chosen.get(game)
+
+    def do_play_in(self, game: str, mode: str) -> dict:
+        """Set the G-Helper mode a game is played in ("": leave G-Helper's mode as it is), for a game Play or Record when
+        it starts can start."""
+        if self.mode is None:
+            raise Gone("Play in is not available in this window.")
+        entries, games = self.scan(), self.scan_games()
+        view = views.game_view(entries, game, None, games, added=self.scan_added(games))
+        if view is None or (view["play"] is None and view["wait"] is None):
+            raise Gone("lag-doctor cannot start that game, so it has no Play in: open it again from the Library.")
+        with self.play_in_lock:
+            chosen, problems = play_in.load(self.home)
+            if mode:
+                chosen[game] = mode
+            else:
+                chosen.pop(game, None)
+            try:
+                play_in.save(self.home, chosen, unread=bool(problems))
+            except OSError as exc:
+                self.log(f"saving the games' Play in settings: {exc}")
+                raise Gone(f"lag-doctor could not save the setting ({exc.strerror or exc}).") from None
+        return {"game": game, "mode": mode}
+
+    def recording_now(self) -> bool:
+        with self.lock:
+            return self.rec_state is not None and self.rec_state.active
+
+    def mode_said(self, rec: recording.Recorder, text: str) -> None:
+        """Play in's word on how G-Helper's switch, or its undo, went: on that recording's screen, if it is still the one
+        this window shows (any thread)."""
+        def show() -> None:
+            with self.lock:
+                if rec is not self.rec or self.rec_state is None:
+                    return
+                self.rec_state.mode_notes.append(text)
+            self.push_recording()
+        self.window.call_soon(show)
+
+    def _switch_mode(self, rec: recording.Recorder, game: str, should_go: Callable[[], bool]) -> None:
+        """Play in's switch for the recording's game, on the calling thread (never the window's): whatever goes wrong
+        is logged and said, and never keeps the game from starting."""
+        try:
+            self.mode.switch(rec, game, should_go)
+        except Exception as exc:  # noqa: BLE001 - the game starts in whatever mode G-Helper is in
+            self.log(f"Play in:\n{''.join(traceback.format_exception(exc))}")
+            self.mode_said(rec, views.PLAY_IN_LEFT.format(why="lag-doctor hit an error switching it"))
+
     # ---------------------------------------------------------------- Apply and Undo (fixes)
 
     def do_plan_fix(self, session: str, finding: int, fix: int) -> dict:
@@ -798,7 +881,7 @@ class App:
                 raise Gone(NO_JOURNAL) from None
             if found is None:
                 raise Gone("That change is not on the list any more: it was undone already.")
-            if found.fix_id in flow.NEVER_OFFERED:
+            if found.fix_id in flow.SWEEP_OWN:
                 raise Gone(views.SWEEP_CHANGE)
             try:
                 res = flow.undo(found, fixes.fix, journal, force=force)
@@ -842,7 +925,7 @@ class App:
                 title, change = self.about_change(fixes, e)
                 # A fix this lag-doctor does not know (or an id that is no text), a settings sweep's change, and one
                 # left neither value: the list gave each no Undo.
-                if title is None or e.fix_id in flow.NEVER_OFFERED or e.state == "conflict":
+                if title is None or e.fix_id in flow.SWEEP_OWN or e.state == "conflict":
                     continue
                 try:
                     res = flow.undo(e, fixes.fix, journal, force=False)
@@ -1091,9 +1174,11 @@ class App:
             state = self.rec_state
             if rec is not self.rec or state is None or not state.active:
                 return                              # an older recording's, or after the end
-            # Play's store link opens once, for a recording the window started for Play, and not once it was stopped
-            link = self.rec_link if (msg["t"] == "launch" and state.play is not None and not state.launch_asked
-                                     and not rec.withdrawn) else None
+            # Play's store link opens once, for a recording the window started for Play, and not once it was stopped;
+            # Play in's switch comes at the same moment, for Record when it starts too (which opens no link)
+            launch = msg["t"] == "launch" and state.play is not None and not state.launch_asked and not rec.withdrawn
+            link = self.rec_link if launch else None
+            switch = state.play.get("game") if launch and self.mode is not None else None
             # the first answer about the link (opened, not, or not in time), for a recording not stopped since
             opened = (msg["t"] == "launched" and msg["ok"] and state.launch_result is None
                       and not getattr(rec, "withdrawn", False))
@@ -1101,8 +1186,13 @@ class App:
             phase, ended = state.phase, not state.active
         if msg["t"] == "say":
             self.log(f"recorder: {msg['text']}")
+        if switch is not None:
+            self.mode.begin(rec)                    # before any end of it can come: its game is then the hold's
         if link is not None:
-            self._launch(rec, link)
+            self._launch(rec, link, switch)
+        elif switch is not None:                    # Record when it starts: the switch on a thread of its own
+            threading.Thread(target=self._switch_mode, args=(rec, switch, lambda: self._goes_on(rec)),
+                             name="lagdoctor-app-play-in-switch", daemon=True).start()
         elif opened:
             self.window.minimize()                  # out of the way of the store and the game (Play's step 3)
         self.window.set_recording(phase == "recording")
@@ -1113,23 +1203,32 @@ class App:
         self.push_recording()
         if ended:
             self.log(f"recording: {state.reason}, code {state.code}, session {state.session}")
+            if self.mode is not None:               # a mode held for this game stays until the game has closed
+                self.mode.ended(rec, state.game_pid, state.game, state.reason == "game_exited")
         if msg["t"] == "prompt":
             self.window.drop_attention()            # the prompt it pointed at has been answered
         if (ended or msg["t"] == "elevate") and not self.window.in_front():
             self.window.want_attention()
 
 
-    def _launch(self, rec: recording.Recorder, link: str) -> None:
+    def _goes_on(self, rec: recording.Recorder) -> bool:
+        """Whether `rec` is still this window's recording and was not stopped: asked right before anything is set off
+        for its game (the store link, Play in's switch)."""
+        with self.lock:
+            return self.rec is rec and not rec.withdrawn
+
+    def _launch(self, rec: recording.Recorder, link: str, game: str | None = None) -> None:
         """Play's step 3: have Explorer open the game's store link, on a thread of its own (it calls into Explorer,
-        which can be slow, and the window's thread never waits). How it went comes back as the app's own "launched":
-        when Windows could not open it, the recorder goes on waiting, and the running screen asks the player to start
-        the game themselves."""
+        which can be slow, and the window's thread never waits), after Play in's switch for `game` (the page's id of
+        it; None: no switch). How it went comes back as the app's own "launched": when Windows could not open it, the
+        recorder goes on waiting, and the running screen asks the player to start the game themselves."""
         def should_go() -> bool:                       # asked right before Explorer is handed the link
-            with self.lock:
-                return self.rec is rec and not rec.withdrawn
+            return self._goes_on(rec)
 
         def run() -> None:
             from lagdoctor.winapi.launch import Withdrawn
+            if game is not None:
+                self._switch_mode(rec, game, should_go)     # before the game starts: it never keeps it from starting
             try:
                 self.open_link(link, should_go)
                 result = {"t": "launched", "ok": True, "why": None}
@@ -1241,14 +1340,14 @@ def run() -> int:
             tell(f"lag-doctor's window could not start COM (HRESULT 0x{hr & 0xFFFFFFFF:08X}).")
             return 1
         from lagdoctor.capture import session as sess
-        from lagdoctor.fixes import flow
+        from lagdoctor.fixes import flow, ghelper
         from lagdoctor.relay import client
         from lagdoctor.stores import art
         from lagdoctor.winapi import dialogs, recycle
         app = App(home=home, runtime=runtime, create_fn=create_fn, log=log,
                   installed=lambda: library.installed_games(log), covers=art.covers, picker=dialogs.pick_program,
                   trash=recycle.to_recycle_bin, capture_lock=sess.CAPTURE_LOCK_NAME, fixes=flow.Fixes(home),
-                  service=client.service_ready)
+                  service=client.service_ready, ghelper=ghelper.GHelper(), processes=mode_switch.processes)
         try:
             app.run()
         finally:

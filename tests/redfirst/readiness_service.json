@@ -66,8 +66,8 @@
  {
   "name": "run gives the app no service question",
   "file": "lagdoctor/app/main.py",
-  "old": "                  service=client.service_ready)\n",
-  "new": "                  )\n",
+  "old": "                  service=client.service_ready, ghelper=",
+  "new": "                  ghelper=",
   "tests": [
    "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
   ]
@@ -75,8 +75,8 @@
  {
   "name": "the app asks a service by default",
   "file": "lagdoctor/app/main.py",
-  "old": "fixes: Any | None = None, service: Callable[[], bool | None] | None = None) -> None:",
-  "new": "fixes: Any | None = None, service: Callable[[], bool | None] | None = lambda: True) -> None:",
+  "old": "fixes: Any | None = None, service: Callable[[], bool | None] | None = None,\n",
+  "new": "fixes: Any | None = None, service: Callable[[], bool | None] | None = lambda: True,\n",
   "tests": [
    "tests/test_app_views.py::test_the_apps_strip_asks_its_own_service_seam_and_only_run_gives_it_the_real_one"
   ]

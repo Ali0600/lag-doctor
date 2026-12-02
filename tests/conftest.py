@@ -325,6 +325,41 @@ def fixes_guard(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_ghelper(monkeypatch):
+    """No test presses G-Helper's mode keys on this PC (winapi/modekeys.py, Play in's switch): G-Helper would change
+    this laptop's mode, its fans and Windows' power mode, and keep it. Nor does a test ask Windows whether a program
+    holds them, or read the owner's own G-Helper settings (fixes/ghelper._default_path): a test's G-Helper is a file
+    of its own. A reach reads as no program holding the key (so nothing is sent), as Windows taking no key, or as
+    settings that cannot be read, and fails the test at its end. A test's own patch overrides this."""
+    yield from ghelper_guard(monkeypatch)
+
+
+def ghelper_guard(monkeypatch):
+    """_no_real_ghelper's body: refuses the real calls while it is suspended, yields the list of reaches, and raises
+    AssertionError at its end if anything reached (tests/test_modekeys.py drives it to prove that)."""
+    from lagdoctor.fixes import ghelper
+    from lagdoctor.winapi import modekeys
+    caught = []
+
+    def no_register(vk):
+        caught.append(f"a test asked Windows about this PC's key 0x{vk:X}")
+        return 0                                     # nobody holds it: nothing would be sent
+
+    def no_send(events):
+        caught.append("a test pressed a key on this PC")
+        return 0
+
+    def no_settings():
+        caught.append("a test looked for this PC's own G-Helper settings")
+        raise OSError(0, "not in a test")
+    monkeypatch.setattr(modekeys, "_register", no_register)
+    monkeypatch.setattr(modekeys, "_send", no_send)
+    monkeypatch.setattr(ghelper, "_default_path", no_settings)
+    yield caught
+    assert caught == [], " and ".join(caught)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_power_at_stop(monkeypatch):
     """No session a test runs reads this PC's power settings as it stops (capture/session._read_power_end, the
     inventory's power_end): its start would be a made-up inventory, and the analysis would compare that with this PC's

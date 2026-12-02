@@ -145,4 +145,10 @@ pre.said { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--pan
 .add input[type=text] { width: min(420px, 100%); font: inherit; padding: 6px 8px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--panel); color: inherit; }
 .add code, #wait-card code { overflow-wrap: anywhere; }
+
+/* Play in: a game's G-Helper mode, under Play or Record when it starts */
+.play-in { margin-top: 12px; }
+.play-in label { font-weight: 600; margin-right: 8px; }
+.play-in select { font: inherit; color: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); }
 #remove-game { margin-top: 10px; }

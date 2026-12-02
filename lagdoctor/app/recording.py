@@ -132,6 +132,9 @@ class RecordingState:
     launch_failed: str | None = None   # Play: why Windows could not open the store's link (the wait goes on)
     running: str | None = None   # Play: what already ran from the game's folder (already_running's name)
     game: str | None = None
+    game_pid: int | None = None  # from "target": the game's process, which Play in follows until it closes
+    # Play in (app/mode_switch.py): how G-Helper's switch, and its undo, went; set by the app, never by a message
+    mode_notes: list = field(default_factory=list)
     hotkey: bool = False
     frames: bool | None = None   # from "recording": whether frame timing runs
     network: bool | None = None
@@ -184,7 +187,7 @@ class RecordingState:
         elif t == "already_running":
             self.running = msg["name"] or "a program"
         elif t == "target":
-            self.game = msg["name"]
+            self.game, self.game_pid = msg["name"], msg["pid"]
         elif t == "elevate":
             self.phase = "asking"
         elif t == "recording":

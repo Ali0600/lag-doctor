@@ -136,7 +136,9 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   folder, as `watch --wait-folder` does, with its window out of the way. **Add a game** adds any other game by
   its program (picked in Windows' Open dialog; its name and icon come from the file, and you can rename it), and its
   page's **Record when it starts** waits for you to start the game yourself and records it from its start, the same
-  way; a game with no cover shows its program's icon. Tick recordings on a game's page to compare two or delete them
+  way; a game with no cover shows its program's icon. On an ASUS laptop run by G-Helper, a game's page can also pick
+  the **G-Helper mode it is played in** (Turbo, say): Play and Record when it starts switch G-Helper to it through
+  G-Helper's own mode keys as the game starts, and back to the mode it was in once the game has closed. Tick recordings on a game's page to compare two or delete them
   (to the Recycle Bin, where Windows can put them back). On a recording's Results, **Apply this fix** shows
   what a fix would change, and where, before it changes anything, and a second click makes that change; its **Undo**,
   like Settings' list of the changes lag-doctor made, puts it back, and **Undo all** there puts back every one. **Record the

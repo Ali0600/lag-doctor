@@ -351,7 +351,7 @@
  {
   "name": "undo: a sweep's change undone in the window",
   "file": "lagdoctor/app/main.py",
-  "old": "            if found.fix_id in flow.NEVER_OFFERED:",
+  "old": "            if found.fix_id in flow.SWEEP_OWN:",
   "new": "            if False:",
   "tests": [
    "tests/test_app_fixes.py::test_an_undo_names_only_a_change_still_on_the_list_and_never_a_sweeps"
@@ -555,7 +555,7 @@
  {
   "name": "the list offers Undo for a sweep's change",
   "file": "lagdoctor/app/views.py",
-  "old": "        elif fid in flow.NEVER_OFFERED:\n            note, undo = SWEEP_CHANGE, False",
+  "old": "        elif fid in flow.SWEEP_OWN:\n            note, undo = SWEEP_CHANGE, False",
   "new": "        elif False:\n            note, undo = SWEEP_CHANGE, False",
   "tests": [
    "tests/test_app_fixes.py::test_the_list_says_each_change_and_offers_undo_only_where_it_can"

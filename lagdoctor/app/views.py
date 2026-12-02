@@ -548,7 +548,7 @@ def changes_view(entries: list, about: Callable[[Any], tuple[str | None, str]] |
         note, undo, force = "", True, False
         if title is None:
             note, undo = NEWER_CHANGE, False
-        elif fid in flow.NEVER_OFFERED:
+        elif fid in flow.SWEEP_OWN:
             note, undo = SWEEP_CHANGE, False
         elif e.state == "conflict":
             note, undo, force = CONFLICT_NOTE, False, True
@@ -1193,6 +1193,41 @@ SELF_ENDS = {
 }
 LAUNCH_FAILED = ("Windows could not open {store} ({why}). Start the game yourself, from {store} or its own program: "
                  "lag-doctor is waiting for it.")
+# Play in (a game's page, app/mode_switch.py): the G-Helper mode a game is played in, and how its switch went.
+PLAY_IN_LEAVE = "Leave it as it is"
+PLAY_IN_TEXT = ("lag-doctor switches G-Helper to this mode as the game starts, and puts back the mode it was in once "
+                "the game has closed. Settings lists the change while it is in place.")
+PLAY_IN_GONE = "G-Helper has no {mode} mode now, so this game is played in whatever mode G-Helper is in."
+PLAY_IN_SWITCHED = "G-Helper is in {mode} for this game: lag-doctor puts {before} back once the game has closed."
+PLAY_IN_JOINED = ("G-Helper is in {mode} for this game too: lag-doctor puts {before} back once every game it was "
+                  "switched for has closed.")
+PLAY_IN_ALREADY = "G-Helper was in {mode} already, so lag-doctor left it as it is."
+PLAY_IN_LEFT = "G-Helper's mode was left as it is: {why}."
+PLAY_IN_BACK = "The game has closed, so G-Helper is back in {before}."
+PLAY_IN_CHANGED = "G-Helper's mode was changed after lag-doctor set it, so lag-doctor left it as it is."
+PLAY_IN_NOT_BACK = "G-Helper was left in {mode}: {why}. In Settings, Undo on that change puts {before} back."
+PLAY_IN_APPLY_WHY = {"stale": "G-Helper changed mode just then", "failed": "G-Helper did not take the change",
+                     "reverted": "G-Helper did not take the change", "conflict": "G-Helper ended in another mode",
+                     "busy": "lag-doctor could not open its fix journal",
+                     "unsure": "lag-doctor could not write the change down"}
+PLAY_IN_UNDO_WHY = {"write_failed": "G-Helper could not be switched back (it may have closed, or the PC may be on "
+                                    "another power source)",
+                    "no_readback": "G-Helper did not show the mode afterwards",
+                    "unreadable": "lag-doctor could not read G-Helper's settings",
+                    "unsure": "lag-doctor could not write the change down"}
+
+
+def play_in_view(offered: list[tuple[str, str]], chosen: str | None, why: str | None) -> dict[str, Any]:
+    """A game's Play in picker: "Leave it as it is", then each G-Helper mode it may be played in (`offered`,
+    fixes/ghelper.offered: (the page's name, the mode's name)), with the one the game has (`chosen`), and why switching
+    cannot work now (`why`: G-Helper's keys changed, its settings unreadable), which turns the picker off."""
+    modes = [["", PLAY_IN_LEAVE]] + [[key, name] for key, name in offered]
+    known = {key for key, _ in modes}
+    note = why or ""
+    if chosen and chosen not in known and not note:
+        note = PLAY_IN_GONE.format(mode={"custom1": "Custom 1", "custom2": "Custom 2"}.get(chosen, chosen))
+    return {"modes": modes, "chosen": chosen if chosen in known else "", "text": PLAY_IN_TEXT, "note": note,
+            "off": bool(why)}
 # How a recording ended (control.REASONS): a title and a sentence.
 RECORDING_ENDS = {
     "completed": ("Recorded", "The recording ran its full length and is analysed."),
@@ -1309,6 +1344,7 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
         notes.append(f"lag-doctor stopped this recording: {state.fault}.")
     if play is not None and getattr(state, "launch_failed", None) and state.phase in ("launching", "waiting"):
         notes.append(LAUNCH_FAILED.format(store=store, why=state.launch_failed))
+    notes.extend(getattr(state, "mode_notes", ()))          # Play in: how G-Helper's switch, and its undo, went
     if state.frames is False:
         notes.append(f"Frame timing is off for this recording: {PROMPT_TEXTS.get(state.prompt or '', 'it could not start')}.")
     if state.prompt in PROMPT_TEXTS:

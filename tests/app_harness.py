@@ -23,11 +23,11 @@ import traceback
 import types
 from pathlib import Path
 
-from lagdoctor.app import library, recording
+from lagdoctor.app import library, play_in, recording, views
 from lagdoctor.app.main import App
 from lagdoctor.stores import exe as exe_mod
 from lagdoctor.winapi import webview2 as wv
-from tests import app_demo, fake_fixes, fake_recorder, pe_build
+from tests import app_demo, fake_fixes, fake_ghelper, fake_recorder, pe_build
 
 STEP_TIMEOUT_S = 30.0
 RUN_TIMEOUT_S = 150.0
@@ -465,6 +465,22 @@ def script(facts: dict, app: App):
         none: !!document.getElementById('no-recordings'), rows: document.querySelectorAll('tr[data-session]').length,
         text: document.getElementById('play-card').textContent}))()""")
     yield shot("game-play")
+    # Play in: the G-Helper mode the game is played in, picked under Play and kept as it is picked; Play then switches
+    # G-Helper (the stand-in's keys) before the store link opens, says so, and once the player has cancelled (no game
+    # came), puts the mode it was in back.
+    facts["play_in_offered"] = yield js("""(() => {
+        const s = document.getElementById('play-in');
+        return s ? {modes: [...s.options].map((o) => [o.value, o.textContent]), chosen: s.value, off: s.disabled,
+                    text: document.getElementById('play-in-text').textContent} : null;
+    })()""")
+    yield js("""(() => {
+        const s = document.getElementById('play-in');
+        s.value = 'turbo';
+        s.dispatchEvent(new Event('change'));
+        return true;
+    })()""")
+    yield until("document.getElementById('play-in-said').textContent.includes('Saved')")
+    facts["play_in_saved"] = play_in.load(app.home)[0]
     prompts_before = len(rig.prompts)
     yield js("document.getElementById('play').click(); true")
     yield until("!!document.querySelector('#running[data-phase=waiting]') && !!document.getElementById('rec-cancel')")
@@ -473,12 +489,18 @@ def script(facts: dict, app: App):
         detail: document.getElementById('rec-detail').textContent}))()""")
     yield wait(lambda: bool(wv.IsIconic(app.window.hwnd)))       # out of the way of the store and the game
     facts["play_links"] = list(rig.links)
+    facts["play_in_mode_at_launch"] = rig.ghelper.mode()
     yield ("restore",)
     yield js("document.getElementById('rec-cancel').click(); true")
     yield until("!!document.querySelector('#running[data-phase=done]')")
     facts["play_done"] = yield js("""(() => ({title: document.getElementById('rec-title').textContent,
         again: !!document.getElementById('play-again')}))()""")
     facts["play_prompts"] = [c["argv"] for c in rig.prompts[prompts_before:]]
+    yield wait(lambda: rig.ghelper.mode() == 2)                  # no game came: Silent is put back at once
+    yield until(f"[...document.querySelectorAll('#rec-notes li')].some((n) => n.textContent.includes("
+                f"{json.dumps(views.PLAY_IN_BACK.format(before='Silent'))}))")
+    facts["play_in_notes"] = yield js("[...document.querySelectorAll('#rec-notes li')].map((n) => n.textContent)")
+    facts["play_in_keys"] = list(rig.ghelper.keys.pressed)
     yield wait(lambda: rig.play_report.is_file())
     facts["play_report"] = json.loads(rig.play_report.read_text(encoding="utf-8"))
 
@@ -808,6 +830,8 @@ def main(argv: list[str]) -> int:
                                 library_asks=[], links=[], play_report=home / "fake-recorder-play-report.json",
                                 wait_report=home / "fake-recorder-wait-report.json", picks=[], trashed=[],
                                 fix_store={})
+    # Play in's G-Helper: a settings file under this home, in Silent, and keys that only change that file.
+    rig.ghelper = fake_ghelper.FakeGHelper(home / "roaming")
     # Add a game's program, made up: what App's picker hands back in place of Windows' Open dialog.
     moss = home / "games" / "Moss Garden" / "mg.exe"             # its own name is not its file's: "Moss Garden"
     moss.parent.mkdir(parents=True, exist_ok=True)
@@ -844,7 +868,7 @@ def main(argv: list[str]) -> int:
               forms_of=lambda folder: (folder,), open_link=lambda link, should_go: rig.links.append(link),
               play_recorder=play_recorder, covers=app_demo.covers,
               picker=lambda hwnd: (rig.picks.append(hwnd == app.window.hwnd), str(moss))[1], trash=trash,
-              fixes=fake_fixes.StandInFixes(home, store=rig.fix_store))
+              fixes=fake_fixes.StandInFixes(home, store=rig.fix_store), ghelper=rig.ghelper, processes=lambda: {})
     app.harness = rig
     real_library = app.do_library
     app.do_library = lambda: (rig.library_asks.append(1), real_library())[1]     # counts the page's asks
@@ -854,6 +878,12 @@ def main(argv: list[str]) -> int:
     def no_real_prompt(*args, **kwargs):           # whatever slips, this run never raises Windows' UAC prompt
         raise AssertionError("the harness reached the real UAC prompt")
     elevation.launch_elevated = no_real_prompt
+    from lagdoctor.fixes import ghelper
+    from lagdoctor.winapi import modekeys
+
+    def no_real_keys(*args, **kwargs):             # nor ever presses this PC's G-Helper keys, or reads its settings
+        raise AssertionError("the harness reached this PC's own G-Helper")
+    modekeys._register = modekeys._send = ghelper._default_path = no_real_keys
     driver = Driver(app, facts, shots)
     app.on_ready = driver.start
 

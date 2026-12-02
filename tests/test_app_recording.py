@@ -1050,7 +1050,7 @@ def test_the_link_is_opened_by_one_thread_once_and_a_slow_explorer_is_said_after
     opened = []
     app = play_app(tmp_path, opened)
     calls, real = [], app._launch
-    app._launch = lambda rec, link: (calls.append(link), real(rec, link))
+    app._launch = lambda rec, link, game=None: (calls.append(link), real(rec, link, game))
     app.on_recorder(app.rec, PLAY_RUN[3])
     app.on_recorder(app.rec, PLAY_RUN[3])                    # said twice: one thread, one link
     assert calls == [PLAY_LINK]

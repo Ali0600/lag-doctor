@@ -192,8 +192,8 @@
  {
   "name": "play: the store link opened twice",
   "file": "lagdoctor/app/main.py",
-  "old": "and state.play is not None and not state.launch_asked\n",
-  "new": "and state.play is not None\n",
+  "old": " and state.play is not None and not state.launch_asked and not rec.withdrawn\n",
+  "new": " and state.play is not None and not rec.withdrawn\n",
   "tests": [
    "tests/test_app_recording.py::test_on_launch_the_window_has_its_store_link_opened_once_and_steps_aside"
   ]
@@ -201,8 +201,8 @@
  {
   "name": "play: the store link opened after a cancel",
   "file": "lagdoctor/app/main.py",
-  "old": "\n                                     and not rec.withdrawn) else None",
-  "new": ") else None",
+  "old": "and not state.launch_asked and not rec.withdrawn\n",
+  "new": "and not state.launch_asked\n",
   "tests": [
    "tests/test_app_recording.py::test_no_store_link_is_opened_once_stopped_or_for_a_recording_that_is_not_play"
   ]
@@ -390,8 +390,8 @@
  {
   "name": "play: Explorer handed the link after a cancel",
   "file": "lagdoctor/app/main.py",
-  "old": "                return self.rec is rec and not rec.withdrawn",
-  "new": "                return True",
+  "old": "            return self.rec is rec and not rec.withdrawn",
+  "new": "            return True",
   "tests": [
    "tests/test_app_recording.py::test_a_cancel_while_explorer_is_slow_opens_nothing_and_leaves_the_window_where_it_is"
   ]

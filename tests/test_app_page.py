@@ -106,6 +106,22 @@ def test_play_starts_an_installed_game_through_its_store_link_and_waits_for_it(r
 
 
 @pytest.mark.needs("webview2")
+def test_play_in_is_picked_under_play_and_g_helper_is_switched_before_the_game_and_back_after(run):
+    from lagdoctor.app import library, views
+    _ok(run)
+    offered = run["play_in_offered"]
+    assert offered == {"modes": [["", views.PLAY_IN_LEAVE], ["silent", "Silent"], ["balanced", "Balanced"],
+                                 ["turbo", "Turbo"]], "chosen": "", "off": False, "text": views.PLAY_IN_TEXT}
+    lantern = next(g for g in app_demo.INSTALLED if g.title == "Lantern Drift")
+    assert run["play_in_saved"] == {library.game_id(f"store:{lantern.store}:{lantern.id}"): "turbo"}
+    assert run["play_in_mode_at_launch"] == 1                 # Turbo once the store link opened
+    assert run["play_in_keys"] == [0x81, 0x7F]                # Turbo, then Silent back: no game came
+    notes = run["play_in_notes"]
+    assert views.PLAY_IN_SWITCHED.format(mode="Turbo", before="Silent") in notes
+    assert views.PLAY_IN_BACK.format(before="Silent") in notes
+
+
+@pytest.mark.needs("webview2")
 def test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_it_starts(run):
     _ok(run)
     exe = Path(run["_home"]) / "games" / "Moss Garden" / "mg.exe"
