@@ -1665,3 +1665,17 @@ the fan reader's no-device answer), charts whose hardware cannot exist are left 
 Not measured.
 **Takeaway**: decide absence only from an answer that proves it (a failed read proves nothing), and test the rendered
 report for the sentence that says what was not measured, not the status object behind it.
+
+### Two reads of a setting: compare only what each read could see
+Reading a setting twice (when a recording starts and when it stops) tells whether it moved only for what both reads
+could have shown. A read that failed, or that can never show the problem (passive cooling on battery is Windows' own
+default there, and Windows reports a game's effective power mode, not the one the user set, while the game runs), says
+nothing either way.
+**Why it came up**: PR #93. The power settings were read only at the start, so a power mode switched in the first
+minute still read as power saving for the whole recording. Comparing the two reads' problems naively made a failed
+slider read clear a real problem, made the same plan count twice (judged by its settings at one read and by its name at
+the other), and made a laptop unplugged mid-recording "lose" a passive-cooling problem it never stopped having. Two
+review rounds found these. The comparison is now by setting, and a setting one read could not judge is left to the
+other read's word.
+**Takeaway**: before calling a value "changed" between two snapshots, ask for each one whether it could have shown
+the value at all; group the readings that describe one setting, and let an unreadable side defer, never decide.
