@@ -1679,3 +1679,26 @@ review rounds found these. The comparison is now by setting, and a setting one r
 other read's word.
 **Takeaway**: before calling a value "changed" between two snapshots, ask for each one whether it could have shown
 the value at all; group the readings that describe one setting, and let an unreadable side defer, never decide.
+
+### Read another program's file with every share mode
+On Windows, a file opened for reading without FILE_SHARE_DELETE cannot be replaced while it is open: the writer's
+ReplaceFile (.NET's File.Replace) or MoveFileEx over it fails with a sharing violation. Python's built-in `open()`
+leaves FILE_SHARE_DELETE out.
+**Why it came up**: PR #94 reads G-Helper's settings file every quarter second while waiting for G-Helper to save a mode
+change. G-Helper saves once, about 2 s after the change, by File.Replace with a backup, and does not try again when that
+fails. A probe here showed ReplaceFile failing with error 32 while a builtin-`open()` reader held the file, and working
+while a reader opened with every share mode held it (`winapi/sharedfile.open_shared`, CreateFileW and
+`msvcrt.open_osfhandle`). The second review round found it from G-Helper's source.
+**Takeaway**: when polling a file another program writes, open it with FILE_SHARE_READ | WRITE | DELETE, or the poll can
+be the reason the write it waits for never lands.
+
+### A hotkey another program holds is a safe channel for SendInput
+SendInput delivers keys to whichever window has the keyboard, unless a program holds that combination as a global
+hotkey: Windows then takes it before any window sees it. RegisterHotKey for the same combination tells which: it fails
+with ERROR_HOTKEY_ALREADY_REGISTERED while another program holds it.
+**Why it came up**: PR #94 switches G-Helper's mode by pressing G-Helper's own direct-mode hotkeys. Pressing a key that
+nobody held would have typed Ctrl+Shift+Alt+F18 into the game or the store, so `winapi/modekeys.press` asks first and
+sends nothing otherwise, and only on the user's own input desktop (not the sign-in screen's or a prompt's). A check run
+before building found that a key sent without administrator rights reaches G-Helper running with them.
+**Takeaway**: before injecting a key meant for one program, prove that program holds it (a registration that fails as
+taken), send nothing otherwise, and treat "Windows took none of it" as nothing sent.
