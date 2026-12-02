@@ -5,10 +5,14 @@ The switch is a journaled change (fixes/ghelper.GHelperModeFix: the journal firs
 a mode someone set since), made once a recording's "launch" comes: the prompt is answered and every check that could
 refuse has passed, so a game is about to start. It is held while a recording runs (this window's, or another holding the
 capture lock: `active()`) and while every game recorded since is still running, because a recording here usually ends
-before its game does (the start key's window): only then is it undone, and only on the power source it was made on,
-since a key sets the mode kept for the source in use. A game is followed by its process id and creation time from
-handle-free snapshots (`processes()`, winapi/ntquery: lag-doctor never opens the game). One hold at a time: a game
-started while one is held joins it when it asks for the same mode, and leaves the mode as it is otherwise.
+before its game does (the start key's window): only then is it undone. A game is followed by its process id and
+creation time from handle-free snapshots (`processes()`, winapi/ntquery: lag-doctor never opens the game).
+
+G-Helper keeps one mode for each power source, and a key sets the one of the source in use, so there is one hold per
+power source. An undo due while it cannot reach G-Helper on its own source (the PC on the other one, G-Helper not
+running or not holding its keys, the sign-in screen or a prompt in front) waits, said once for each reason, and is made
+once it can. A game started while its source's mode is held joins that hold when it asks for the same mode, and leaves
+the mode as it is otherwise.
 
 A window closed while a hold is on leaves its change in the journal, where Settings lists it with an Undo. The next
 switch on that power source builds on it: to the same mode it takes the change over, and to another it is made on top,
@@ -16,7 +20,8 @@ the two undone newest first, so the mode in place before either comes back.
 
 Everything here runs off the window's thread: `switch` on the launch's thread, the watch on a thread of its own. What
 the player is told goes through `told(rec, text)`, which the window puts on the recording's screen. A change takes the
-window's `fix_lock` first and only then looks at whether it should still be made, as Apply and Undo do.
+window's `fix_lock` first and only then looks at whether it should still be made, as Apply and Undo do; `idle` is clear
+from before it asks for that lock until it lets go, so a recording's start waits Play in's own change out.
 """
 from __future__ import annotations
 
@@ -34,11 +39,11 @@ LOCK_WAIT_S = 10.0                   # how long a switch or its undo waits for a
 
 @dataclass
 class Hold:
-    """A switch in place: its journal entries, newest first (one, or two when it was made over a change a closed window
-    left), the mode lag-doctor set, the one it puts back and the power source it was set on, the recording whose screen
-    hears of it last, the games recorded since that were still running when their recording ended ([pid, image name,
-    creation time or None until the watch first saw it]), whether any of its recordings found a game, and whether the
-    player was told it waits for the power source."""
+    """A switch in place on one power source: its journal entries still to undo, newest first (one, or two when it was
+    made over a change a closed window left), the mode G-Helper is in by them, the one put back and the source, the
+    recording whose screen hears of it last, the games recorded since that were still running when their recording
+    ended ([pid, image name, creation time or None until the watch first saw it]), whether any of its recordings found
+    a game, and what the player was last told it waits for."""
     entries: list
     mode: int
     before: int
@@ -46,17 +51,16 @@ class Hold:
     rec: Any
     games: list = field(default_factory=list)
     found: bool = False
-    waiting_said: bool = False
+    waiting: str | None = None
 
 
 class ModeSwitch:
     """The window's Play in switches. `ghelper` (fixes/ghelper.GHelper), `fixes` (the window's: its journal),
     `fix_lock` (the window's one-change-at-a-time lock), `choice(game id)` (the game's Play in setting, or None),
     `active()` (whether a recording runs), `told(rec, text)`, `log(text)`, and `processes()` ({pid: (image name,
-    creation time)}; None: no game is followed, so a switch is put back as its recording ends). `idle` is clear while
-    a switch is being put back, which a recording's start waits out (App._start)."""
+    creation time)}; None: no game is followed, so a switch is put back as its recording ends)."""
 
-    def __init__(self, *, ghelper: Any, fixes: Any, fix_lock: threading.Lock, choice: Callable[[str], str | None],
+    def __init__(self, *, ghelper: Any, fixes: Any, fix_lock: Any, choice: Callable[[str], str | None],
                  active: Callable[[], bool], told: Callable[[Any, str], None], log: Callable[[str], None],
                  processes: Callable[[], dict[int, tuple[str, int]]] | None = None, watch_s: float = WATCH_S) -> None:
         self.ghelper = ghelper
@@ -69,8 +73,8 @@ class ModeSwitch:
         self.processes = processes
         self.watch_s = watch_s
         self.lock = threading.Lock()         # one switch or undo at a time
-        self.held = threading.Lock()         # guards `hold`, `switching` and `early` (never held across a change)
-        self.hold: Hold | None = None
+        self.held = threading.Lock()         # guards `holds`, `switching` and `early` (never held across a change)
+        self.holds: dict[int, Hold] = {}     # by power source
         self.switching: Any = None           # the recording whose switch is being made now
         self.early: list = []                # its game, if the recording ended before the switch was made
         self.early_found = False             # and whether it found one
@@ -79,10 +83,21 @@ class ModeSwitch:
         self.wake = threading.Event()
         self.watcher: threading.Thread | None = None
 
+    @property
+    def hold(self) -> Hold | None:
+        """One hold (the plugged-in one first), or None: for a single source's look."""
+        with self.held:
+            return self.holds.get(1) or next(iter(self.holds.values()), None)
+
+    @hold.setter
+    def hold(self, hold: Hold | None) -> None:
+        with self.held:
+            self.holds = {} if hold is None else {hold.source: hold}
+
     def fix(self) -> ghelper.GHelperModeFix:
         return ghelper.GHelperModeFix(self.ghelper)
 
-    def name(self, mode: int) -> str:
+    def name(self, mode: Any) -> str:
         try:
             settings = self.ghelper.settings()
         except (OSError, ValueError):
@@ -134,7 +149,7 @@ class ModeSwitch:
         except flow.PLAN_ERRORS as exc:
             return views.PLAY_IN_LEFT.format(why=_words(exc))
         with self.held:
-            hold = self.hold
+            hold = self.holds.get(source)
         if hold is not None:
             if plan.noop:
                 return views.PLAY_IN_JOINED.format(mode=name, before=ghelper.mode_name(settings, hold.before))
@@ -147,17 +162,21 @@ class ModeSwitch:
             self._hold(Hold([left.id], mode, left.before, source, rec))
             return views.PLAY_IN_SWITCHED.format(mode=name, before=ghelper.mode_name(settings, left.before))
         before = left.before if left is not None else plan.before
-        if not self.fix_lock.acquire(timeout=LOCK_WAIT_S):
-            return views.PLAY_IN_LEFT.format(why="lag-doctor was changing another setting")
+        self.idle.clear()
         try:
-            if not should_go():
-                return None                  # stopped meanwhile: nothing changed, and nothing to say
-            res = flow.apply(fix, plan, self.fixes.journal())
-        except JournalCorrupt as exc:
-            self.log(f"Play in: {exc.plain()}")
-            return views.PLAY_IN_LEFT.format(why="lag-doctor cannot read its fix journal")
+            if not self.fix_lock.acquire(timeout=LOCK_WAIT_S):
+                return views.PLAY_IN_LEFT.format(why="lag-doctor was changing another setting")
+            try:
+                if not should_go():
+                    return None              # stopped meanwhile: nothing changed, and nothing to say
+                res = flow.apply(fix, plan, self.fixes.journal())
+            except JournalCorrupt as exc:
+                self.log(f"Play in: {exc.plain()}")
+                return views.PLAY_IN_LEFT.format(why="lag-doctor cannot read its fix journal")
+            finally:
+                self.fix_lock.release()
         finally:
-            self.fix_lock.release()
+            self.idle.set()
         self.log(f"Play in: apply {plan.before} to {mode}: {res.state}: {res.message}")
         shown = ghelper.mode_name(settings, before)
         if res.state == "applied" and res.entry_id:
@@ -183,7 +202,7 @@ class ModeSwitch:
         with self.held:
             hold.games.extend(self.early)        # its recording ended while the switch was being made
             hold.found = hold.found or self.early_found
-            self.hold = hold
+            self.holds[hold.source] = hold
             if self.watcher is None:             # the watch ends only once it saw no hold, under this same lock
                 self.watcher = threading.Thread(target=self._watch, name="lagdoctor-app-play-in", daemon=True)
                 self.watcher.start()
@@ -192,20 +211,22 @@ class ModeSwitch:
     # ---------------------------------------------------------------- the end of a recording, and the watch
 
     def ended(self, rec: Any, pid: int | None, name: str | None, exited: bool) -> None:
-        """A recording of this window's ended (called before the window shows it ended): while a mode is held, its
-        game, still running unless `exited`, joins the games the mode is held for, and its screen hears of the undo."""
+        """A recording of this window's ended (called before the window shows it ended): its game, still running unless
+        `exited`, joins every hold, since none is undone while a game recorded since runs, and its screen hears of the
+        undo."""
         game = [pid, name, None] if pid is not None and name and not exited else None
         with self.held:
-            if self.hold is None:
+            if not self.holds:
                 if self.switching is rec:        # the switch for it is being made: the hold takes it on
                     self.early_found = self.early_found or pid is not None
                     if game is not None:
                         self.early.append(game)
                 return
-            self.hold.rec = rec
-            self.hold.found = self.hold.found or pid is not None
-            if game is not None:
-                self.hold.games.append(game)
+            for hold in self.holds.values():
+                hold.rec = rec
+                hold.found = hold.found or pid is not None
+                if game is not None:
+                    hold.games.append(list(game))
         self.wake.set()
 
     def _watch(self) -> None:
@@ -217,29 +238,32 @@ class ModeSwitch:
             except Exception as exc:  # noqa: BLE001 - logged; the change stays in the journal for Settings' Undo
                 self.log(f"Play in: watching the game failed: {exc!r}")
                 with self.held:
-                    self.hold, self.watcher = None, None
+                    self.holds, self.watcher = {}, None
                 return
             if done:
                 with self.held:
-                    if self.hold is None:        # a switch made meanwhile is this watch's to follow
+                    if not self.holds:           # a switch made meanwhile is this watch's to follow
                         self.watcher = None
                         return
 
     def tick(self) -> bool:
-        """One look: True once nothing is held any more (undone now, or before)."""
+        """One look at each hold: True once nothing is held any more."""
         with self.held:
-            hold = self.hold
-            if hold is None:
-                return True
-            games = [list(g) for g in hold.games]
-        running = self._running(games)
+            holds = list(self.holds.values())
+        for hold in holds:
+            with self.held:
+                games = [list(g) for g in hold.games]
+            running = self._running(games)
+            with self.held:
+                if self.holds.get(hold.source) is not hold:
+                    continue
+                if running or len(hold.games) != len(games):      # a game joined meanwhile: look again
+                    hold.games = running + hold.games[len(games):]
+                    continue
+                seen = len(hold.games)
+            self._back(hold, seen)
         with self.held:
-            if self.hold is not hold:
-                return self.hold is None
-            if running or len(hold.games) != len(games):      # a game joined meanwhile: look again
-                hold.games = running + hold.games[len(games):]
-                return False
-        return self._back(hold)
+            return not self.holds
 
     def _running(self, games: list) -> list:
         if not games or self.processes is None:
@@ -256,69 +280,93 @@ class ModeSwitch:
                 out.append([pid, name, seen[1]])
         return out
 
-    def _back(self, hold: Hold) -> bool:
-        """Undo the held switch, newest entry first (the fix's undo: a mode set since is left alone), and say how it
-        went; False, with the mode still held, while a recording runs, another change holds the lock, or the PC is on
-        another power source than the one the mode was set on."""
-        note, results, done = None, [], False
+    def _back(self, hold: Hold, seen: int) -> None:
+        """Undo the held switch once nothing holds it any more: never while a recording runs, while another change
+        holds the lock, or when a game joined while this waited for them (`seen`: the games the look found)."""
+        note = None
         with self.lock:
-            if not self.fix_lock.acquire(timeout=LOCK_WAIT_S):
-                return False                 # another change is being made: look again later
             self.idle.clear()
             try:
-                if self.active():
-                    return False             # a recording runs: the mode stays until it has ended
+                if not self.fix_lock.acquire(timeout=LOCK_WAIT_S):
+                    return                   # another change is being made: look again later
                 try:
-                    on = self.ghelper.source()
-                except OSError:
-                    on = None                # cannot tell: the undo's own write says
-                if on is not None and on != hold.source:
-                    if hold.waiting_said:
-                        return False
-                    hold.waiting_said = True
-                    note = views.PLAY_IN_WAITING.format(before=self.name(hold.before), mode=self.name(hold.mode),
-                                                        source=ghelper.SOURCES[hold.source])
-                else:
-                    try:
-                        journal = self.fixes.journal()
-                        for entry_id in hold.entries:
-                            entry = next((e for e in journal.outstanding() if e.id == entry_id), None)
-                            if entry is None:
-                                continue                 # undone in Settings already
-                            res = flow.undo(entry, lambda _id: self.fix(), journal, force=False)
-                            results.append(res)
-                            self.log(f"Play in: undo: {res.why or res.state}: {res.message}")
-                            if not res.ok:
-                                break
-                        note = self._back_note(results, hold)
-                    except (OSError, JournalCorrupt) as exc:
-                        self.log(f"Play in: putting G-Helper's mode back: {exc}")
-                        note = views.PLAY_IN_NOT_BACK.format(mode=self.name(hold.mode), before=self.name(hold.before),
-                                                             why="lag-doctor could not read its fix journal")
+                    if self.active():
+                        return               # a recording runs: the mode stays until it has ended
                     with self.held:
-                        if self.hold is hold:
-                            self.hold = None
-                    done = True
+                        if len(hold.games) != seen or self.holds.get(hold.source) is not hold:
+                            return           # a game joined while this waited: look again
+                    note = self._undo(hold)
+                finally:
+                    self.fix_lock.release()
             finally:
-                self.fix_lock.release()
                 self.idle.set()
         if note:
             self.told(hold.rec, note)
-        return done
 
-    def _back_note(self, results: list, hold: Hold) -> str | None:
-        if not results:
+    def _cannot(self, hold: Hold) -> str | None:
+        """Why the hold's undo cannot reach G-Helper on its own source now, in words the waiting note takes, or None."""
+        try:
+            on = self.ghelper.source()
+        except OSError:
+            on = None                        # cannot tell: the undo's own write says
+        if on is not None and on != hold.source:
+            return f"the PC is {ghelper.SOURCES[hold.source]} again"
+        try:
+            why = self.ghelper.why_not(hold.before, self.ghelper.settings())
+        except (OSError, ValueError) as exc:
+            why = f"lag-doctor could not read G-Helper's settings ({_words(exc)})"
+        return None if why is None else f"lag-doctor can reach it again ({why})"
+
+    def _undo(self, hold: Hold) -> str | None:
+        """Undo the hold's entries, newest first, with the window's lock held; the note to say, if any. The hold is kept
+        (and the reason said once) while G-Helper cannot be reached on its source, and dropped once done."""
+        when = self._cannot(hold)
+        if when is not None:
+            if hold.waiting == when:
+                return None
+            hold.waiting = when
+            return views.PLAY_IN_WAITING.format(before=self.name(hold.before), mode=self.name(hold.mode), when=when)
+        undone = False
+        try:
+            journal = self.fixes.journal()
+            while hold.entries:
+                entry = next((e for e in journal.outstanding() if e.id == hold.entries[0]), None)
+                if entry is None:
+                    hold.entries.pop(0)      # undone in Settings already
+                    continue
+                res = flow.undo(entry, lambda _id: self.fix(), journal, force=False)
+                self.log(f"Play in: undo: {res.why or res.state}: {res.message}")
+                if res.ok:
+                    hold.entries.pop(0)
+                    hold.mode, undone = entry.before, True
+                    continue
+                if res.why == "write_failed" and self._cannot(hold) is not None:
+                    return self._undo(hold)  # it went out of reach as the undo was made: it waits for it
+                self._drop(hold)
+                return self._back_note(res, hold)
+        except (OSError, JournalCorrupt) as exc:
+            self.log(f"Play in: putting G-Helper's mode back: {exc}")
+            self._drop(hold)
+            return views.PLAY_IN_NOT_BACK.format(mode=self.name(hold.mode), before=self.name(hold.before),
+                                                 why="lag-doctor could not read its fix journal")
+        self._drop(hold)
+        if not undone:
             return None                      # undone in Settings already
+        return (views.PLAY_IN_BACK if hold.found else views.PLAY_IN_BACK_NO_GAME).format(before=self.name(hold.before))
+
+    def _drop(self, hold: Hold) -> None:
+        with self.held:
+            if self.holds.get(hold.source) is hold:
+                del self.holds[hold.source]
+
+    def _back_note(self, res: Any, hold: Hold) -> str:
         mode, before = self.name(hold.mode), self.name(hold.before)
-        last = results[-1]
-        if last.ok:
-            return (views.PLAY_IN_BACK if hold.found else views.PLAY_IN_BACK_NO_GAME).format(before=before)
-        if last.why == "changed":
+        if res.why == "changed":
             return views.PLAY_IN_CHANGED
-        if last.why in views.PLAY_IN_MAYBE_WHY:
-            return views.PLAY_IN_MAYBE_NOT_BACK.format(mode=mode, before=before, why=views.PLAY_IN_MAYBE_WHY[last.why])
+        if res.why in views.PLAY_IN_MAYBE_WHY:
+            return views.PLAY_IN_MAYBE_NOT_BACK.format(mode=mode, before=before, why=views.PLAY_IN_MAYBE_WHY[res.why])
         return views.PLAY_IN_NOT_BACK.format(mode=mode, before=before,
-                                             why=views.PLAY_IN_UNDO_WHY.get(last.why, "G-Helper did not switch back"))
+                                             why=views.PLAY_IN_UNDO_WHY.get(res.why, "G-Helper did not switch back"))
 
 
 def _words(exc: BaseException) -> str:

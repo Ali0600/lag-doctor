@@ -510,8 +510,8 @@
  {
   "name": "record: a recording starts during a change",
   "file": "lagdoctor/app/main.py",
-  "old": "            if self.fix_lock.locked():              # what it records first (the PC's settings) is being changed",
-  "new": "            if False:",
+  "old": "                if self.fix_lock.locked():          # what it records first (the PC's settings) is being changed",
+  "new": "                if False:",
   "tests": [
    "tests/test_app_fixes.py::test_one_change_at_a_time"
   ]

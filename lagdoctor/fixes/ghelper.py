@@ -23,6 +23,7 @@ No report offers it (fixes/flow.NEVER_OFFERED): only a game's Play in setting as
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -150,6 +151,14 @@ def _program_folder() -> str | None:
     return None
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    """Whether two paths name one file (G-Helper kept in the very folder its settings are read from)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 def _plugged_in() -> bool:
     from lagdoctor.winapi import power
     on_battery = power.power_status()["on_battery"]
@@ -195,8 +204,11 @@ class GHelper:
         folder = self.program()
         if folder is None:
             return "G-Helper is not running"
-        if Path(folder, FILE).is_file():
+        beside = Path(folder, FILE)
+        if beside.is_file() and not _same_file(beside, self.path()):
             return "G-Helper keeps its settings beside its program, where lag-doctor does not read them"
+        if not self.keys.on_users_desktop():
+            return "Windows' sign-in screen or a prompt is in front"
         if not self.keys.held(KEYS[mode]):
             return "G-Helper does not hold its mode keys"
         return None
@@ -205,7 +217,10 @@ class GHelper:
         """Press the mode's key. modekeys.NotSent, in plain words and with nothing sent, when why_not says no; OSError
         when Windows took only part of the key."""
         from lagdoctor.winapi import modekeys
-        why = self.why_not(mode, self.settings())
+        try:
+            why = self.why_not(mode, self.settings())
+        except (OSError, ValueError) as exc:     # nothing was sent: it could not even be asked
+            raise modekeys.NotSent(0, (exc.strerror if isinstance(exc, OSError) else None) or str(exc)) from exc
         if why is not None:
             raise modekeys.NotSent(0, why)
         self.keys.press(KEYS[mode])

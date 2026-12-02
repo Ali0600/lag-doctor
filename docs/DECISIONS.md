@@ -334,15 +334,18 @@ The forks below were the lead's defaults; the owner was not asked.
 
 **Which power source.**
 - **The one at the switch, put back only on that source, waiting for it (chosen)**: a key sets the mode kept for the
-  source in use, so an undo due on the other source waits, said once, until the PC is back on the switch's source.
+  source in use, so an undo due on the other source waits, said once, until the PC is back on the switch's source. It
+  waits the same way while G-Helper cannot be reached (not running, its keys not held, the sign-in screen in front:
+  the second review round found a game closed just before the PC was locked lost its undo). One hold per source, so
+  a wait on one never holds up Play in on the other.
 - **Whatever source the PC is on at the end (rejected)**: on battery, the key would set the battery's mode and leave
   the plugged-in Turbo in place.
 - **Left to Settings' Undo (rejected)**: the first review round found Turbo then stayed the plugged-in mode, at every
   charger change, until the player found it.
 
 **A game started while a mode is held.**
-- **It joins the hold when it asks for that mode, and leaves the mode as it is otherwise (chosen)**: one hold, put
-  back once every game it was held for has closed.
+- **It joins its power source's hold when it asks for that mode, and leaves the mode as it is otherwise (chosen)**: one
+  hold per source, put back once every game it was held for has closed.
 - **A second switch on top (rejected)**: the first game's switch back would change the mode under the second.
 
 **G-Helper's keys changed in its settings** (moved, turned off, another key on them, modes kept by charger).

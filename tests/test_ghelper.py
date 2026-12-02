@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import json
 import os
+import types
 
 import pytest
 
 from lagdoctor.fixes import catalog, flow, ghelper
 from lagdoctor.fixes.base import ABSENT
 from lagdoctor.fixes.journal import Journal
-from lagdoctor.winapi import modekeys
+from lagdoctor.winapi import modekeys, ntquery
 from tests.fake_ghelper import FakeGHelper
+
+REAL_PROGRAM_FOLDER = ghelper._program_folder             # as it was before the autouse guard replaced it
 
 SILENT, BALANCED, TURBO = 2, 0, 1
 PLUGGED = {"mode": TURBO, "source": 1}
@@ -143,8 +146,18 @@ def test_a_key_is_pressed_only_while_g_helper_takes_its_default_keys_and_runs(tm
     with pytest.raises(modekeys.NotSent, match="G-Helper is not running"):
         gh.press(TURBO)
     gh.running = True
+    gh.keys.locked = True                                     # the sign-in screen has the keyboard
+    with pytest.raises(modekeys.NotSent, match="sign-in screen or a prompt"):
+        gh.press(TURBO)
+    gh.keys.locked = False
     (gh.program_dir / "config.json").write_text("{}", encoding="utf-8")       # a G-Helper kept beside its program
     with pytest.raises(modekeys.NotSent, match="keeps its settings beside its program"):
+        gh.press(TURBO)
+    (gh.program_dir / "config.json").unlink()
+    gh.program_dir = gh.path().parent                         # kept in the folder of the very file read
+    assert gh.why_not(TURBO, gh.settings()) is None
+    gh.keys.refuse = OSError(0, "Windows would not say")      # nothing could be asked: nothing was sent
+    with pytest.raises(modekeys.NotSent, match="would not say"):
         gh.press(TURBO)
     gh.path().unlink()
     with pytest.raises(modekeys.NotSent, match="could not find G-Helper's settings"):
@@ -337,3 +350,50 @@ def test_no_report_offers_it_and_settings_undoes_it_like_any_other_change():
 def test_g_helpers_settings_are_in_the_roaming_app_data_folder_windows_names():
     from lagdoctor.winapi import folders
     assert os.path.normcase(folders.roaming_app_data()) == os.path.normcase(os.environ["APPDATA"])
+
+
+def test_g_helpers_program_is_found_by_its_name_in_a_handle_free_snapshot(monkeypatch):
+    procs = {8: types.SimpleNamespace(name="GHelper (1).exe"), 9: types.SimpleNamespace(name="notepad.exe")}
+    paths = {8: "C:\\Tools\\GHelper\\GHelper (1).exe", 9: "C:\\Windows\\notepad.exe"}
+    monkeypatch.setattr(ntquery.Snapshotter, "snapshot", lambda self, *a: dict(procs))
+    monkeypatch.setattr(ntquery, "image_path", lambda pid: paths.get(pid))
+    assert REAL_PROGRAM_FOLDER() == "C:\\Tools\\GHelper"
+    paths[8] = None                                           # it ended as it was looked at
+    assert REAL_PROGRAM_FOLDER() is None
+    del procs[8]
+    assert REAL_PROGRAM_FOLDER() is None
+
+
+def test_a_key_g_helper_saved_only_late_and_could_not_be_pressed_back_is_kept_for_undo(tmp_path, monkeypatch):
+    gh = fake(tmp_path)
+    gh.keys.takes = False
+    journal = Journal(tmp_path / "journal.json")
+    fix = ghelper.GHelperModeFix(gh)
+    real = gh.keys.press
+
+    def late(vk):
+        if vk == 0x81:
+            return real(vk)
+        gh.switched(TURBO)                                    # the first key's save lands only now
+        raise modekeys.NotSent(0, "no program holds that key, so it was not sent")     # and G-Helper let go
+    monkeypatch.setattr(gh.keys, "press", late)
+    res = flow.apply(fix, fix.plan(PLUGGED), journal)
+    assert not res.ok and res.state == "applied" and gh.mode() == TURBO
+    assert [e.state for e in journal.outstanding()] == ["applied"]          # Undo can put it back
+
+
+def test_a_key_windows_took_only_part_of_has_the_original_pressed_back(tmp_path, monkeypatch):
+    gh = fake(tmp_path)
+    gh.keys.takes = False
+    journal = Journal(tmp_path / "journal.json")
+    fix = ghelper.GHelperModeFix(gh)
+    real, calls = gh.keys.press, []
+
+    def partly(vk):
+        calls.append(vk)
+        real(vk)
+        if len(calls) == 1:
+            raise OSError(0, "Windows took 5 of the key's 8 events")         # the key went down, not all up
+    monkeypatch.setattr(gh.keys, "press", partly)
+    res = flow.apply(fix, fix.plan(PLUGGED), journal)
+    assert not res.ok and res.state == "reverted" and gh.keys.pressed == [0x81, 0x7F]

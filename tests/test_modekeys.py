@@ -13,6 +13,7 @@ from lagdoctor.winapi import modekeys, ntquery
 # The module's own calls, as they were before the autouse guard replaced them for each test (read at import).
 REAL_REGISTER = modekeys._register
 REAL_SEND = modekeys._send
+REAL_DESKTOP = modekeys._desktop_name
 F18 = modekeys.VK_F18
 
 
@@ -113,6 +114,7 @@ def test_conftest_keeps_every_test_off_the_real_keys():
     # its guard is in place here too: asking reads as no program holding the key, and fails the test at its end
     assert (modekeys._register.__name__, modekeys._send.__name__) == ("no_register", "no_send")
     assert (ghelper._default_path.__name__, ghelper._program_folder.__name__) == ("no_settings", "no_program")
+    assert modekeys._desktop_name.__name__ == "no_desktop"
 
 
 def test_the_key_guard_fails_a_test_that_reached_windows():
@@ -124,8 +126,10 @@ def test_the_key_guard_fails_a_test_that_reached_windows():
     mp.setattr(modekeys, "_RegisterHotKey", lambda *a: windows.append("RegisterHotKey") or 1)
     mp.setattr(modekeys, "_UnregisterHotKey", lambda *a: windows.append("UnregisterHotKey") or 1)
     mp.setattr(modekeys, "_SendInput", lambda *a: windows.append("SendInput") or 8)
+    mp.setattr(modekeys, "_OpenInputDesktop", lambda *a: windows.append("OpenInputDesktop") or 0)
     mp.setattr(modekeys, "_register", REAL_REGISTER)
     mp.setattr(modekeys, "_send", REAL_SEND)
+    mp.setattr(modekeys, "_desktop_name", REAL_DESKTOP)
     mp.setattr(ntquery.Snapshotter, "snapshot", lambda self, *a: windows.append("snapshot") or {})
     try:
         guard = ghelper_guard(mp)
@@ -137,11 +141,39 @@ def test_the_key_guard_fails_a_test_that_reached_windows():
         with pytest.raises(OSError, match="not in a test"):
             ghelper._default_path()
         assert ghelper._program_folder() is None
+        assert modekeys.on_users_desktop() is False
         assert caught == ["a test asked Windows about this PC's key 0x81"] * 2 + [
             "a test pressed a key on this PC", "a test looked for this PC's own G-Helper settings",
-            "a test looked for this PC's own G-Helper program"]
+            "a test looked for this PC's own G-Helper program", "a test looked at this PC's input desktop"]
         assert windows == []
         with pytest.raises(AssertionError, match="a test pressed a key on this PC"):
             next(guard)
     finally:
         mp.undo()
+
+
+def test_a_refusal_before_windows_took_any_event_is_not_sent(monkeypatch):
+    seams(monkeypatch, err=5)                                 # Windows would not say whether it is held
+    with pytest.raises(modekeys.NotSent, match="would not say"):
+        modekeys.press(F18)
+    _, sent = seams(monkeypatch, taken=0)                     # held, but Windows took none of it
+    with pytest.raises(modekeys.NotSent, match="none of the key's events"):
+        modekeys.press(F18)
+    assert sent == [modekeys.events(F18)]
+
+
+def test_the_input_desktop_is_read_by_name_and_let_go(monkeypatch):
+    calls = []
+
+    def info(h, index, buf, size, needed):
+        ctypes.memmove(buf, ctypes.create_unicode_buffer("Default"), 16)
+        return 1
+    monkeypatch.setattr(modekeys, "_OpenInputDesktop", lambda flags, inherit, access: calls.append("open") or 1234)
+    monkeypatch.setattr(modekeys, "_GetUserObjectInformationW", info)
+    monkeypatch.setattr(modekeys, "_CloseDesktop", lambda h: calls.append(("close", h)) or 1)
+    assert REAL_DESKTOP() == "Default" and calls == ["open", ("close", 1234)]
+    monkeypatch.setattr(modekeys, "_OpenInputDesktop", lambda *a: 0)          # the sign-in screen: not ours to open
+    assert REAL_DESKTOP() is None
+    for name, ours in [("Default", True), ("default", True), ("Winlogon", False), (None, False)]:
+        monkeypatch.setattr(modekeys, "_desktop_name", lambda name=name: name)
+        assert modekeys.on_users_desktop() is ours, name

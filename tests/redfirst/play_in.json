@@ -47,7 +47,7 @@
  {
   "name": "keys: a key no program holds is sent",
   "file": "lagdoctor/winapi/modekeys.py",
-  "old": "    if not held(vk):",
+  "old": "    if not holds:",
   "new": "    if False:",
   "tests": [
    "tests/test_modekeys.py::test_a_key_no_program_holds_is_never_sent"
@@ -573,8 +573,8 @@
  {
   "name": "switch: a stopped recording's switch made",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "            if not should_go():\n                return None",
-  "new": "            if False:\n                return None",
+  "old": "                if not should_go():\n                    return None",
+  "new": "                if False:\n                    return None",
   "tests": [
    "tests/test_app_play_in.py::test_a_recording_stopped_before_the_key_changes_nothing_and_says_nothing",
    "tests/test_app_play_in.py::test_a_switch_checks_the_recording_was_not_stopped_once_it_holds_the_lock"
@@ -583,8 +583,8 @@
  {
   "name": "switch: made during another change",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "        if not self.fix_lock.acquire(timeout=LOCK_WAIT_S):\n            return views.PLAY_IN_LEFT",
-  "new": "        if not self.fix_lock.acquire(blocking=False) and False:\n            return views.PLAY_IN_LEFT",
+  "old": "            if not self.fix_lock.acquire(timeout=LOCK_WAIT_S):\n                return views.PLAY_IN_LEFT",
+  "new": "            if not self.fix_lock.acquire(blocking=False) and False:\n                return views.PLAY_IN_LEFT",
   "tests": [
    "tests/test_app_play_in.py::test_a_switch_waits_out_another_change_and_gives_up_after_its_bound"
   ]
@@ -628,8 +628,8 @@
  {
   "name": "switch: put back while a recording begins",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                if self.active():\n                    return False             # a recording runs",
-  "new": "                if False:\n                    return False             # a recording runs",
+  "old": "                    if self.active():\n                        return               # a recording runs: the mode stays until it has ended",
+  "new": "                    if False:\n                        return               # a recording runs: the mode stays until it has ended",
   "tests": [
    "tests/test_app_play_in.py::test_a_switch_back_never_runs_while_the_window_records",
    "tests/test_app_play_in.py::test_a_game_is_played_in_its_mode_which_is_put_back_once_it_has_closed",
@@ -675,7 +675,7 @@
  {
   "name": "switch: a mode the player chose said as not put back",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "        if last.why == \"changed\":\n            return views.PLAY_IN_CHANGED",
+  "old": "        if res.why == \"changed\":\n            return views.PLAY_IN_CHANGED",
   "new": "        if False:\n            return views.PLAY_IN_CHANGED",
   "tests": [
    "tests/test_app_play_in.py::test_a_mode_the_player_chose_while_playing_is_kept"
@@ -684,7 +684,7 @@
  {
   "name": "switch: the watch ends with a hold made as it ended",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                    if self.hold is None:        # a switch made meanwhile is this watch's to follow",
+  "old": "                    if not self.holds:           # a switch made meanwhile is this watch's to follow",
   "new": "                    if True:",
   "tests": [
    "tests/test_app_play_in.py::test_the_watch_follows_a_hold_made_as_it_was_ending"
@@ -703,7 +703,7 @@
  {
   "name": "ghelper: a G-Helper reading other settings passes",
   "file": "lagdoctor/fixes/ghelper.py",
-  "old": "        if Path(folder, FILE).is_file():",
+  "old": "        if beside.is_file() and not _same_file(beside, self.path()):",
   "new": "        if False:",
   "tests": [
    "tests/test_ghelper.py::test_a_key_is_pressed_only_while_g_helper_takes_its_default_keys_and_runs",
@@ -785,8 +785,8 @@
  {
   "name": "switch: put back on the other power source",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                if on is not None and on != hold.source:",
-  "new": "                if False:",
+  "old": "        if on is not None and on != hold.source:",
+  "new": "        if False:",
   "tests": [
    "tests/test_app_play_in.py::test_a_switch_back_waits_for_the_power_source_it_was_made_on"
   ]
@@ -794,8 +794,8 @@
  {
   "name": "switch: the wait for the power source said again and again",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "                    if hold.waiting_said:\n                        return False",
-  "new": "                    if False:\n                        return False",
+  "old": "            if hold.waiting == when:\n                return None",
+  "new": "            if False:\n                return None",
   "tests": [
    "tests/test_app_play_in.py::test_a_switch_back_waits_for_the_power_source_it_was_made_on"
   ]
@@ -830,8 +830,8 @@
  {
   "name": "switch: a game that closed with its recording reads as none",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "            self.hold.found = self.hold.found or pid is not None",
-  "new": "            pass",
+  "old": "                hold.found = hold.found or pid is not None",
+  "new": "                pass",
   "tests": [
    "tests/test_app_play_in.py::test_a_game_that_closed_with_its_recording_or_never_came_is_put_back_at_once"
   ]
@@ -857,7 +857,7 @@
  {
   "name": "switch: an undo that may not have happened said as not made",
   "file": "lagdoctor/app/mode_switch.py",
-  "old": "        if last.why in views.PLAY_IN_MAYBE_WHY:",
+  "old": "        if res.why in views.PLAY_IN_MAYBE_WHY:",
   "new": "        if False:",
   "tests": [
    "tests/test_app_play_in.py::test_an_undo_g_helper_does_not_show_says_the_mode_may_still_be_on"
@@ -902,8 +902,8 @@
  {
   "name": "app: a recording starts while a mode is put back",
   "file": "lagdoctor/app/main.py",
-  "old": "            self.mode.idle.wait(PUT_BACK_WAIT_S)",
-  "new": "            pass",
+  "old": "                self.mode.idle.wait(max(0.0, deadline - time.monotonic()))",
+  "new": "                pass",
   "tests": [
    "tests/test_app_play_in.py::test_a_recordings_start_waits_while_a_mode_is_being_put_back"
   ]
@@ -924,6 +924,225 @@
   "new": "        except OSError as exc:  # noqa: BLE001 - the game starts in whatever mode G-Helper is in",
   "tests": [
    "tests/test_app_play_in.py::test_a_failure_in_play_in_never_keeps_the_game_from_starting"
+  ]
+ },
+ {
+  "name": "switch: a game joined while the undo waited is passed over",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "                        if len(hold.games) != seen or self.holds.get(hold.source) is not hold:",
+  "new": "                        if self.holds.get(hold.source) is not hold:",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_game_that_joins_while_the_undo_waits_for_the_lock_keeps_the_mode"
+  ]
+ },
+ {
+  "name": "switch: one hold whatever the power source",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "            hold = self.holds.get(source)",
+  "new": "            hold = next(iter(self.holds.values()), None)",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_put_back_waiting_for_one_power_source_never_holds_up_play_in_on_the_other"
+  ]
+ },
+ {
+  "name": "switch: a switch being made lets a recording start",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "        self.idle.clear()\n        try:\n            if not self.fix_lock.acquire",
+  "new": "        pass\n        try:\n            if not self.fix_lock.acquire",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_switch_being_made_holds_a_new_recordings_start_off"
+  ]
+ },
+ {
+  "name": "switch: an undo out of reach midway dropped",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "                if res.why == \"write_failed\" and self._cannot(hold) is not None:",
+  "new": "                if False:",
+  "tests": [
+   "tests/test_app_play_in.py::test_an_undo_that_goes_out_of_reach_midway_waits_and_then_puts_back_the_mode_before_both"
+  ]
+ },
+ {
+  "name": "switch: the mode an undo left forgotten",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "                    hold.mode, undone = entry.before, True",
+  "new": "                    hold.mode, undone = hold.mode, True",
+  "tests": [
+   "tests/test_app_play_in.py::test_an_undo_that_goes_out_of_reach_midway_waits_and_then_puts_back_the_mode_before_both"
+  ]
+ },
+ {
+  "name": "switch: an undo that cannot reach G-Helper made anyway",
+  "file": "lagdoctor/app/mode_switch.py",
+  "old": "            why = self.ghelper.why_not(hold.before, self.ghelper.settings())",
+  "new": "            why = None",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_put_back_behind_the_sign_in_screen_waits_until_it_can_reach_g_helper"
+  ]
+ },
+ {
+  "name": "app: Play in's change refuses a recording's start",
+  "file": "lagdoctor/app/main.py",
+  "old": "                    if self.mode is not None and not self.mode.idle.is_set() and time.monotonic() < deadline:",
+  "new": "                    if False:",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_recordings_start_waits_out_play_ins_own_change_whenever_it_looks"
+  ]
+ },
+ {
+  "name": "app: the undo waits only for this window's recording",
+  "file": "lagdoctor/app/main.py",
+  "old": "active=self.mode_waits,",
+  "new": "active=self.recording_now,",
+  "tests": [
+   "tests/test_app_play_in.py::test_the_window_holds_a_mode_while_another_recording_holds_the_capture_lock"
+  ]
+ },
+ {
+  "name": "app: Explorer timed at the launch",
+  "file": "lagdoctor/app/main.py",
+  "old": "        if game is None:\n            slow()",
+  "new": "        if True:\n            slow()",
+  "tests": [
+   "tests/test_app_play_in.py::test_explorer_is_timed_only_once_the_switch_is_made"
+  ]
+ },
+ {
+  "name": "app: a recording's end reaches Play in late",
+  "file": "lagdoctor/app/main.py",
+  "old": "                self.mode.ended(rec, state.game_pid, state.game, state.reason == \"game_exited\")",
+  "new": "                threading.Timer(0.05, self.mode.ended, (rec, state.game_pid, state.game, state.reason == \"game_exited\")).start()",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_recordings_end_reaches_play_in_before_anything_sees_it_ended"
+  ]
+ },
+ {
+  "name": "ghelper: a key sent behind the sign-in screen",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "        if not self.keys.on_users_desktop():",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_ghelper.py::test_a_key_is_pressed_only_while_g_helper_takes_its_default_keys_and_runs",
+   "tests/test_app_play_in.py::test_a_put_back_behind_the_sign_in_screen_waits_until_it_can_reach_g_helper"
+  ]
+ },
+ {
+  "name": "ghelper: G-Helper kept beside its settings refused",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "        if beside.is_file() and not _same_file(beside, self.path()):",
+  "new": "        if beside.is_file():",
+  "tests": [
+   "tests/test_ghelper.py::test_a_key_is_pressed_only_while_g_helper_takes_its_default_keys_and_runs"
+  ]
+ },
+ {
+  "name": "ghelper: a refusal before asking counted as sent",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "        except (OSError, ValueError) as exc:     # nothing was sent: it could not even be asked",
+  "new": "        except ValueError as exc:     # nothing was sent: it could not even be asked",
+  "tests": [
+   "tests/test_ghelper.py::test_a_key_is_pressed_only_while_g_helper_takes_its_default_keys_and_runs"
+  ]
+ },
+ {
+  "name": "ghelper: a late save settled as a conflict",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "        if self._ours(got, plan.before, plan.after):",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_ghelper.py::test_a_key_g_helper_saved_only_late_and_could_not_be_pressed_back_is_kept_for_undo"
+  ]
+ },
+ {
+  "name": "ghelper: a key taken in part counted as not sent",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "            self._pressed = True             # part of the key may have gone out",
+  "new": "            pass",
+  "tests": [
+   "tests/test_ghelper.py::test_a_key_windows_took_only_part_of_has_the_original_pressed_back"
+  ]
+ },
+ {
+  "name": "ghelper: G-Helper's program looked for by one name",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "        if name.startswith(PROGRAM) and name.endswith(\".exe\"):",
+  "new": "        if name == \"ghelper.exe\":",
+  "tests": [
+   "tests/test_ghelper.py::test_g_helpers_program_is_found_by_its_name_in_a_handle_free_snapshot"
+  ]
+ },
+ {
+  "name": "ghelper: G-Helper's program named for its folder",
+  "file": "lagdoctor/fixes/ghelper.py",
+  "old": "                return str(Path(image).parent)",
+  "new": "                return image",
+  "tests": [
+   "tests/test_ghelper.py::test_g_helpers_program_is_found_by_its_name_in_a_handle_free_snapshot"
+  ]
+ },
+ {
+  "name": "keys: nothing taken said as part taken",
+  "file": "lagdoctor/winapi/modekeys.py",
+  "old": "    if taken == 0:\n        raise NotSent(0, \"Windows took none of the key's events\")",
+  "new": "    if False:\n        raise NotSent(0, \"Windows took none of the key's events\")",
+  "tests": [
+   "tests/test_modekeys.py::test_a_refusal_before_windows_took_any_event_is_not_sent"
+  ]
+ },
+ {
+  "name": "keys: a question Windows would not answer said as sent",
+  "file": "lagdoctor/winapi/modekeys.py",
+  "old": "    except OSError as exc:\n        raise NotSent(0, exc.strerror or str(exc)) from exc",
+  "new": "    except NotSent as exc:\n        raise NotSent(0, exc.strerror or str(exc)) from exc",
+  "tests": [
+   "tests/test_modekeys.py::test_a_refusal_before_windows_took_any_event_is_not_sent"
+  ]
+ },
+ {
+  "name": "keys: any desktop is the user's",
+  "file": "lagdoctor/winapi/modekeys.py",
+  "old": "    return name is not None and name.casefold() == USERS_DESKTOP",
+  "new": "    return True",
+  "tests": [
+   "tests/test_modekeys.py::test_the_input_desktop_is_read_by_name_and_let_go"
+  ]
+ },
+ {
+  "name": "keys: a desktop not ours to open read anyway",
+  "file": "lagdoctor/winapi/modekeys.py",
+  "old": "    if not h:\n        return None",
+  "new": "    if False:\n        return None",
+  "tests": [
+   "tests/test_modekeys.py::test_the_input_desktop_is_read_by_name_and_let_go"
+  ]
+ },
+ {
+  "name": "keys: the input desktop kept open",
+  "file": "lagdoctor/winapi/modekeys.py",
+  "old": "        _CloseDesktop(h)",
+  "new": "        pass",
+  "tests": [
+   "tests/test_modekeys.py::test_the_input_desktop_is_read_by_name_and_let_go"
+  ]
+ },
+ {
+  "name": "guard: the PC's input desktop looked at",
+  "file": "tests/conftest.py",
+  "old": "    monkeypatch.setattr(modekeys, \"_desktop_name\", no_desktop)\n",
+  "new": "",
+  "tests": [
+   "tests/test_modekeys.py::test_the_key_guard_fails_a_test_that_reached_windows",
+   "tests/test_modekeys.py::test_conftest_keeps_every_test_off_the_real_keys"
+  ]
+ },
+ {
+  "name": "guard: the PC's own G-Helper program looked for",
+  "file": "tests/conftest.py",
+  "old": "    monkeypatch.setattr(ghelper, \"_program_folder\", no_program)\n",
+  "new": "",
+  "tests": [
+   "tests/test_modekeys.py::test_the_key_guard_fails_a_test_that_reached_windows",
+   "tests/test_modekeys.py::test_conftest_keeps_every_test_off_the_real_keys"
   ]
  }
 ]

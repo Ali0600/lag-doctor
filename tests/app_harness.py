@@ -883,7 +883,8 @@ def main(argv: list[str]) -> int:
 
     def no_real_keys(*args, **kwargs):             # nor ever presses this PC's G-Helper keys, or reads its settings
         raise AssertionError("the harness reached this PC's own G-Helper")
-    modekeys._register = modekeys._send = ghelper._default_path = ghelper._program_folder = no_real_keys
+    modekeys._register = modekeys._send = modekeys._desktop_name = no_real_keys
+    ghelper._default_path = ghelper._program_folder = no_real_keys
     driver = Driver(app, facts, shots)
     app.on_ready = driver.start
 

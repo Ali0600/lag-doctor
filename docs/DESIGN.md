@@ -727,10 +727,15 @@ KEYS = {VK_F16 .. VK_F20}; MODIFIERS = Ctrl+Shift+Alt   # anything else is refus
 def held(vk: int) -> bool                         # another program holds Ctrl+Shift+Alt+vk: RegisterHotKey for this
                                                   # thread fails ERROR_HOTKEY_ALREADY_REGISTERED (one it grants is
                                                   # released at once); OSError when Windows would not say
-def press(vk: int) -> None                        # SendInput of the key's 8 events, only while held (else OSError,
-                                                  # nothing sent); a key taken only in part sends the keys up again
+def press(vk: int) -> None                        # SendInput of the key's 8 events, only while held (else NotSent,
+                                                  # nothing sent; NotSent too when Windows took none of them); a key
+                                                  # taken only in part sends the keys up again (OSError)
+def on_users_desktop() -> bool                    # the user's own desktop has the input (OpenInputDesktop's name is
+                                                  # "Default"): never the sign-in screen's or a prompt's, where a key
+                                                  # cannot reach G-Helper; a desktop object is opened, never a process
 # Measured 2026-12-01: a key sent without administrator rights switched G-Helper running with them. Its two seams,
-# _register and _send, are what tests/conftest.py's _no_real_ghelper replaces. NotSent (an OSError): refused, nothing sent.
+# _register, _send and _desktop_name, are what tests/conftest.py's _no_real_ghelper replaces. NotSent (an OSError):
+# refused, nothing sent.
 
 # winapi/sharedfile.py (a file read without getting in its writer's way) ------------------------------------------
 def open_shared(path) -> BinaryIO                 # CreateFileW, GENERIC_READ, FILE_SHARE_READ | WRITE | DELETE: the
@@ -2065,7 +2070,7 @@ itself: the fixes' own messages name internal values, which the terminal prints 
 | `windowed_optimizations_on` | `{}` | `DirectXUserGlobalSettings` field `SwapEffectUpgradeEnable=1;`, other fields kept | registry | game |
 | `background_priority` | `{"pid": int, "create_time": int, "class": "below_normal", "exclude": [pids], "name": str, "game_name": str \| None}` | priority class of one of the user's own non-game processes, for this session only | `priority_class()` | no |
 | `game_setting` | `{"file": ini path, "section": str, "key": str, "value": str, "game": exe name}` | one value in a game's own settings file, only for a settings sweep (below); refused while a process with the game's image name runs | the file read again | game |
-| `ghelper_mode` | `{"mode": 0-4, "source": 1 plugged in, 0 on battery}` | G-Helper's mode kept for that power source, through its own mode key (`winapi/modekeys.py`), only on that source, while its keys are its defaults, while a G-Helper runs that reads this settings file (none beside its program) and holds the key; only for a game's Play in (The app) | G-Helper's settings file (`performance_<source>`, else `performance_mode`, read with every share mode so G-Helper's own save never fails on it), polled until it shows the mode for up to 10 s, since G-Helper writes it about 2 s after a change; once a key went out and the file never showed it, the original's key is pressed too and the file then settles it (reverted, applied or a conflict), since G-Helper may have switched all the same | no |
+| `ghelper_mode` | `{"mode": 0-4, "source": 1 plugged in, 0 on battery}` | G-Helper's mode kept for that power source, through its own mode key (`winapi/modekeys.py`), only on that source, while its keys are its defaults, while a G-Helper runs that reads this settings file (none beside its program, unless that is this file), while the user's desktop has the input and G-Helper holds the key; only for a game's Play in (The app) | G-Helper's settings file (`performance_<source>`, else `performance_mode`, read with every share mode so G-Helper's own save never fails on it), polled until it shows the mode for up to 10 s, since G-Helper writes it about 2 s after a change; once a key went out and the file never showed it, the original's key is pressed too and the file then settles it (reverted, applied or a conflict), since G-Helper may have switched all the same | no |
 
 - Registry value semantics marked *unverified* in WT 8 are community-sourced; each such fix says so in its
   description and plan notes. The string-field fixes journal and restore only their own `key=value;` field.
@@ -2551,15 +2556,18 @@ spike, which passed the owner's run.
   game recorded since that was still running when its recording ended stays running (by pid, image name and creation
   time from handle-free snapshots, `mode_switch.processes`; `App(processes=)`), because an app recording ends with the
   start key's window, usually before its game: only then is the change undone through the fix's undo, which leaves a
-  mode the player chose since as it is. One hold at a time: a game started meanwhile joins it when it asks for the
-  same mode, and leaves the mode as it is otherwise. Each outcome is a line on that recording's screen
+  mode the player chose since as it is. One hold per power source, since G-Helper keeps a mode for each and a key sets
+  the one in use: a game started meanwhile joins its source's hold when it asks for the same mode, and leaves the mode
+  as it is otherwise. Each outcome is a line on that recording's screen
   (`RecordingState.mode_notes`, `views.PLAY_IN_*`). A window closed while a mode is held leaves the change in the
   journal, where Settings lists it with an Undo; the next switch on that power source builds on it (to the same mode
   it takes it over, to another the two are undone newest first), so the mode before either comes back. A game already
   in its mode is left as it is, with nothing to put back. The undo waits while any recording runs (this window's, or
-  another holding the capture lock: `App.mode_waits`), and on another power source than the switch's, which it says
-  once, since a key there would set that source's mode; a recording's start waits out an undo being made
-  (`ModeSwitch.idle`). Known gap: a charger change while a mode is held makes G-Helper keep that mode for the other
+  another holding the capture lock: `App.mode_waits`), and while it cannot reach G-Helper on the switch's own source
+  (the PC on the other source, G-Helper not running or not holding its keys, the sign-in screen or a prompt in front:
+  `GHelper.why_not`), which it says once for each reason, and is made once it can; one that goes out of reach midway
+  waits the same way. A recording's start waits out Play in's own change, a switch or an undo (`ModeSwitch.idle`,
+  clear from before it asks for `fix_lock` until it lets go). Known gap: a charger change while a mode is held makes G-Helper keep that mode for the other
   source too when it kept none there before, and no undo can reach that source's kept mode from this one.
 - **Program icons** (`views.icon_programs`, `App.read_icons`): a game whose tile holds no cover shows the icon of the
   first of its programs that has one: an added game's own, an installed game's as its launcher names it
@@ -2851,7 +2859,7 @@ typed on the player's PC, and the game is never started, stopped or opened by la
   `_no_real_ghelper` (autouse) replaces `winapi/modekeys`' two seams (asking Windows whether a program holds a key
   reads as none holding it, so nothing is sent; a send reads as no key taken) and `fixes/ghelper._default_path`, and
   fails a test that reached any of them, and `fixes/ghelper._program_folder` (which G-Helper runs, read from the
-  PC's own process list); `tests/test_modekeys.py` drives it with Windows' own calls stubbed below it.
+  PC's own process list) and `modekeys._desktop_name` (which desktop has the input); `tests/test_modekeys.py` drives it with Windows' own calls stubbed below it.
   A test's G-Helper is `tests/fake_ghelper.py`: the real settings reader over a file of the test's own, and stand-in
   keys that change that file as G-Helper does. An App a test builds has no Play in unless it passes one
   (`App(ghelper=)`); the window's harness, a child process out of the guard's reach, passes that stand-in and makes the

@@ -17,7 +17,7 @@ MODE_OF_KEY = {vk: mode for mode, vk in ghelper.KEYS.items()}
 class Keys:
     """winapi/modekeys' stand-in: `held` the keys a program holds (all of G-Helper's by default), `pressed` each key
     pressed, and on a press the settings file changed as G-Helper changes it (`takes`: False for a G-Helper that
-    ignores the key). `refuse`, an exception, is what held raises."""
+    ignores the key). `refuse`, an exception, is what held raises; `locked`, the sign-in screen in front."""
 
     def __init__(self, fake: "FakeGHelper") -> None:
         self.fake = fake
@@ -25,6 +25,10 @@ class Keys:
         self.pressed: list[int] = []
         self.takes = True
         self.refuse: BaseException | None = None
+        self.locked = False                  # the sign-in screen, or a prompt, has the input
+
+    def on_users_desktop(self) -> bool:
+        return not self.locked
 
     def held(self, vk: int) -> bool:
         if self.refuse is not None:

@@ -356,6 +356,11 @@ def ghelper_guard(monkeypatch):
     def no_program():
         caught.append("a test looked for this PC's own G-Helper program")
         return None                                  # none runs: nothing would be sent
+
+    def no_desktop():
+        caught.append("a test looked at this PC's input desktop")
+        return None                                  # not the user's: nothing would be sent
+    monkeypatch.setattr(modekeys, "_desktop_name", no_desktop)
     monkeypatch.setattr(modekeys, "_register", no_register)
     monkeypatch.setattr(modekeys, "_send", no_send)
     monkeypatch.setattr(ghelper, "_program_folder", no_program)

@@ -1209,7 +1209,7 @@ PLAY_IN_UNSURE = ("G-Helper may have switched mode: {why}. If it did, Settings l
                   "{before} back.")
 PLAY_IN_BACK = "The game has closed, so G-Helper is back in {before}."
 PLAY_IN_BACK_NO_GAME = "No game was recorded, so G-Helper is back in {before}."
-PLAY_IN_WAITING = "G-Helper goes back to {before} once the PC is {source} again: until then it stays in {mode}."
+PLAY_IN_WAITING = "G-Helper goes back to {before} once {when}: until then it stays in {mode}."
 PLAY_IN_CHANGED = "G-Helper's mode was changed after lag-doctor set it, so lag-doctor left it as it is."
 PLAY_IN_NOT_BACK = "G-Helper was left in {mode}: {why}. In Settings, Undo on that change puts {before} back."
 PLAY_IN_MAYBE_NOT_BACK = ("G-Helper may still be in {mode}: {why}. If it is, Settings lists the change, and Undo there "
@@ -1220,7 +1220,7 @@ PLAY_IN_APPLY_WHY = {"stale": "G-Helper changed mode just then", "failed": "G-He
                      "busy": "lag-doctor could not open its fix journal"}
 PLAY_IN_UNSURE_WHY = {"unsure": "lag-doctor could not write the change down",
                       "conflict": "G-Helper did not show the mode it was switched to"}
-PLAY_IN_UNDO_WHY = {"write_failed": "G-Helper could not be switched back (it may have closed)",
+PLAY_IN_UNDO_WHY = {"write_failed": "Windows did not take the key back",
                     "unreadable": "lag-doctor could not read G-Helper's settings"}
 PLAY_IN_MAYBE_WHY = {"no_readback": "G-Helper did not show the mode afterwards",
                      "unsure": "lag-doctor could not write the change down"}

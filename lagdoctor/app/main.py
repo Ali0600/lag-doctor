@@ -1114,18 +1114,23 @@ class App:
 
     def _start(self, argv: Callable[[], list[str]], *, play: dict | None = None, link: str | None = None,
                folder: str | None = None) -> dict:
-        if self.mode is not None:                   # Play in putting a mode back (fix_lock) ends within its bounds
-            self.mode.idle.wait(PUT_BACK_WAIT_S)
-        with self.lock:
-            if self.rec_state is not None and self.rec_state.active:
-                raise Gone("A recording is already running.")
-            if self.fix_lock.locked():              # what it records first (the PC's settings) is being changed
-                raise Gone("lag-doctor is changing a setting: record once it is done.")
-            rec = recording.Recorder(home=self.home, log=self.log, hwnd=lambda: self.window.hwnd,
-                                     argv=argv(), launcher=self.launcher, folder=folder,
-                                     post=lambda msg: self.window.call_soon(lambda: self.on_recorder(rec, msg)))
-            self.rec, self.rec_link = rec, link
-            self.rec_state = recording.RecordingState(keyed=self.start_key is not None, play=play)
+        deadline = time.monotonic() + PUT_BACK_WAIT_S
+        while True:
+            if self.mode is not None:               # Play in's own change of G-Helper's mode ends within its bounds
+                self.mode.idle.wait(max(0.0, deadline - time.monotonic()))
+            with self.lock:
+                if self.rec_state is not None and self.rec_state.active:
+                    raise Gone("A recording is already running.")
+                if self.fix_lock.locked():          # what it records first (the PC's settings) is being changed
+                    if self.mode is not None and not self.mode.idle.is_set() and time.monotonic() < deadline:
+                        continue                    # Play in's: wait it out
+                    raise Gone("lag-doctor is changing a setting: record once it is done.")
+                rec = recording.Recorder(home=self.home, log=self.log, hwnd=lambda: self.window.hwnd,
+                                         argv=argv(), launcher=self.launcher, folder=folder,
+                                         post=lambda msg: self.window.call_soon(lambda: self.on_recorder(rec, msg)))
+                self.rec, self.rec_link = rec, link
+                self.rec_state = recording.RecordingState(keyed=self.start_key is not None, play=play)
+                break
         try:
             rec.start()
         except BaseException as exc:

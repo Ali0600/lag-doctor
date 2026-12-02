@@ -72,6 +72,19 @@ _SendInput.restype = wintypes.UINT
 _MapVirtualKeyW = _user32.MapVirtualKeyW
 _MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 _MapVirtualKeyW.restype = wintypes.UINT
+_OpenInputDesktop = _user32.OpenInputDesktop
+_OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+_OpenInputDesktop.restype = wintypes.HANDLE
+_GetUserObjectInformationW = _user32.GetUserObjectInformationW
+_GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                       ctypes.POINTER(wintypes.DWORD)]
+_GetUserObjectInformationW.restype = wintypes.BOOL
+_CloseDesktop = _user32.CloseDesktop
+_CloseDesktop.argtypes = [wintypes.HANDLE]
+_CloseDesktop.restype = wintypes.BOOL
+DESKTOP_READOBJECTS = 0x0001
+UOI_NAME = 2
+USERS_DESKTOP = "default"            # the signed-in user's desktop; the sign-in screen and a prompt's are others
 
 
 class NotSent(OSError):
@@ -103,6 +116,30 @@ def _send(events: list[tuple[int, int]]) -> int:
     return _SendInput(len(events), arr, ctypes.sizeof(INPUT))
 
 
+def _desktop_name() -> str | None:
+    """The name of the desktop that takes input now, or None when this process may not open it (the sign-in screen
+    and an elevation prompt's secure desktop are not the user's to open): only a desktop is opened, never a process
+    (the tests replace this: the real one is the PC's)."""
+    h = _OpenInputDesktop(0, False, DESKTOP_READOBJECTS)
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(256)
+        needed = wintypes.DWORD(0)
+        if not _GetUserObjectInformationW(h, UOI_NAME, buf, ctypes.sizeof(buf), ctypes.byref(needed)):
+            return None
+        return buf.value
+    finally:
+        _CloseDesktop(h)
+
+
+def on_users_desktop() -> bool:
+    """Whether the user's own desktop takes input now: a key sent while the sign-in screen or a prompt has it never
+    reaches G-Helper."""
+    name = _desktop_name()
+    return name is not None and name.casefold() == USERS_DESKTOP
+
+
 def events(vk: int) -> list[tuple[int, int]]:
     """The key's events: Ctrl, Shift, Alt and the key down, then the same up in the opposite order."""
     keys = (VK_CONTROL, VK_SHIFT, VK_MENU, _check(vk))
@@ -121,12 +158,18 @@ def held(vk: int) -> bool:
 
 def press(vk: int) -> None:
     """Send Ctrl+Shift+Alt+vk, only while a program holds it: OSError, and nothing sent, when none does (the key would
-    reach the window in front: NotSent), and OSError when Windows took only part of it (the keys up are then sent
-    again, so no modifier is left down)."""
-    if not held(vk):
+    reach the window in front: NotSent, as is any refusal before Windows took an event), and OSError when Windows took
+    only part of it (the keys up are then sent again, so no modifier is left down)."""
+    try:
+        holds = held(vk)
+    except OSError as exc:
+        raise NotSent(0, exc.strerror or str(exc)) from exc
+    if not holds:
         raise NotSent(0, "no program holds that key, so it was not sent")
     sent = events(vk)
     taken = _send(sent)
+    if taken == 0:
+        raise NotSent(0, "Windows took none of the key's events")
     if taken != len(sent):
         _send([e for e in sent if e[1] == KEYEVENTF_KEYUP])
         raise OSError(0, f"Windows took {taken} of the key's {len(sent)} events")
