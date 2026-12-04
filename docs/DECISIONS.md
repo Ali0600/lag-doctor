@@ -9,13 +9,13 @@
 - **Count the game's shader compiles behind each stutter** from Windows' own Direct3D 12 trace provider
   (CreatePipelineStateObject's start and stop) in the trace the relay already runs, so `shader_compile` can say more
   than "worth checking" (2026-12-03). It is the largest of the eight: the relay's and the service's protocol change
-  (`protocol.VERSION`). Revisit hook: `rules.shader_compile` and the relay's ETW session.
+  (`protocol.VERSION`). Revisit hook: `rules._shader_compile` and the relay's ETW session.
 - **Say which limit held the GPU**, the driver's heat limit, a hardware heat limit or a power brake from the charger,
   and keep each throttle reason's share apart instead of their clamped sum (2026-12-03). Revisit hook:
-  `gpumon.THROTTLE_REASONS` and `share_pct`, and `attribute.held_by`, whose two stored words Compare and the summary read.
+  `gpumon.THROTTLE_REASONS`, `gpumon.share_pct` and `attribute.held_by`, whose stored words Compare and summary read.
 - **Say when a driver or game update has just cleared the shader cache**, from the what-changed record's driver version
   and game build, with Auto Shader Compilation as the offer, instead of the general "expect it again after an update"
-  (2026-12-03). Revisit hook: `rules.shader_compile`'s driver-update line.
+  (2026-12-03). Revisit hook: `rules._shader_compile`'s driver-update line.
 - **A latency finding from the display latency every frame already records** (CPU start to screen): flag a full render
   queue while the game is GPU-bound or held by VSync, with a cap just under the sustained rate as the fix (2026-12-03).
   Revisit hook: `model.DISPLAY_LATENCY_MS`, read today only by charts and labels.
