@@ -564,6 +564,9 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   is an administrator with UAC off, so `tests/test_cli.py` models an unelevated owner unless a test says otherwise,
   and the app's own `run()`, which refuses an elevated start, is never what a test opens: `tests/app_harness.py`
   builds `App` itself.
+- This PC's environment sets `PYTHONDONTWRITEBYTECODE=1` for every process, and GitHub's runner does not: a test of what
+  Python writes (bytecode, a `PYTHONPYCACHEPREFIX` folder) can pass here and fail there unless it sets the variable
+  itself (PR #96's prefix test, 2026-12-04). Run such a test here once with `env -u PYTHONDONTWRITEBYTECODE` too.
 - `python3` in Git Bash here is the Microsoft Store placeholder: it waits instead of running, and so does a bare
   `python` (`python -` hung a whole command on 2026-11-16). Use `uv run python`.
 - A new worktree has no `.venv`; the first `uv sync` or `uv run` builds one on Python 3.13, named by `.python-version`,
