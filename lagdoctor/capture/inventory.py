@@ -1,10 +1,10 @@
 """The static snapshot taken at the start of a session: Windows, CPU, RAM, adapters, displays, power, gaming
-settings, the game's file and what lies beside it (capture/gamefiles.py), and the OEM tools running. Keys are
-DESIGN.md's "Inventory keys"; None means unknown.
+settings, the game's file and what lies beside it (capture/gamefiles.py), NVIDIA's driver settings for the game
+(winapi/nvapi.py, read only), and the OEM tools running. Keys are DESIGN.md's "Inventory keys"; None means unknown.
 
 Nothing here touches the game process: the game's facts come from the exe path in the target dict, the
-registry and the file system. Every section degrades on its own: a section that fails is None and its reason
-goes into `errors` (section -> reason), so one broken API never hides the rest.
+registry, the file system and NVIDIA's settings database. Every section degrades on its own: a section that fails is
+None and its reason goes into `errors` (section -> reason), so one broken API never hides the rest.
 
 Registry locations and value meanings: docs/research/windows-telemetry.md (WT) section 8; several meanings
 there are community-sourced [unverified], which the comments below repeat where they matter.
@@ -31,7 +31,7 @@ from lagdoctor import build as own_build
 from lagdoctor.capture import gamefiles
 from lagdoctor.fixes.base import is_absent
 from lagdoctor.fixes.registry import RegistryBackend
-from lagdoctor.winapi import display, dxgi, memory, power, storage
+from lagdoctor.winapi import display, dxgi, memory, nvapi, power, storage
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +68,19 @@ _DEVICE_GUARD_PS = (
     "running = @($d.SecurityServicesRunning | ForEach-Object { [int]$_ })}")
 MEMORY_INTEGRITY_RUNNING = 2    # SecurityServicesRunning contains 2 = "memory integrity is running" (WT 8)
 CREATE_NO_WINDOW = 0x08000000
+
+# NVIDIA's driver settings (winapi/nvapi.py): one read took about 0.29 s here, 0.27 s of it NVIDIA's LoadSettings
+# (2026-12-03, docs/research/nvidia-profile.md); a call into the driver cannot be stopped, so this bounds the wait.
+NVIDIA_PROFILE_TIMEOUT_S = 5.0
+NVIDIA_SCOPES = ("game", "global")          # the game's settings were read, or (no program known) the global profile's
+NVIDIA_FROM = ("game", "global", "default")  # a value came from the game's own profile, the global one, the driver
+# Where a setting's value comes from (NVDRS_SETTING_LOCATION), as the global profile and as the game's own profile give
+# it. Measured here, a profile answers "not found" for a setting it does not set; a value another profile set is
+# placed by its location [unverified: no profile here set one, section 4].
+_FROM_GLOBAL = {nvapi.LOCATION_CURRENT: "global", nvapi.LOCATION_GLOBAL: "global", nvapi.LOCATION_BASE: "global",
+                nvapi.LOCATION_DEFAULT: "default"}
+_FROM_GAME = {nvapi.LOCATION_CURRENT: "game", nvapi.LOCATION_GLOBAL: "global", nvapi.LOCATION_BASE: "global",
+              nvapi.LOCATION_DEFAULT: "default"}
 
 _LUID_RE = re.compile(r"0x[0-9a-f]{8}_0x[0-9a-f]{8}")
 _device_guard_cache: dict | None = None      # only a success is cached: it cannot change without a reboot
@@ -496,6 +509,98 @@ def _start_device_guard(errors: dict[str, str]) -> tuple[Callable[[], dict | Non
     return get, probe.kill
 
 
+# ---------------------------------------------------------------- NVIDIA's driver settings --
+
+def nvidia_unavailable(why: str) -> dict:
+    """nvidia_profile on a PC without an NVIDIA driver to ask: a fact of the PC, never an error."""
+    return {"state": "unavailable", "why": why, "scope": None, "own_profile": None, "profile": None,
+            "global_profile": None, "settings": None}
+
+
+def _placed(read: dict | None, places: dict[int, str], fallback: tuple) -> tuple:
+    """(value, where it came from) of one setting as one profile gave it; `fallback` when the profile has it nowhere.
+    A value that is not a number reads as not read."""
+    if read is None:
+        return fallback
+    if read.get("value") is None:
+        return None, None
+    return read["value"], places[read["location"]]
+
+
+def nvidia_profile(got: dict) -> dict:
+    """The inventory's nvidia_profile from nvapi.read's answer: for each setting in nvapi.SETTINGS, its value for the
+    game ("game"), where that came from ("from": the game's own profile, the global one, or the driver's default) and
+    the global profile's value ("global"). A program without a profile of its own runs on the global profile; a setting
+    no profile sets is the driver's default, the header's. Without a program ("scope" "global") only the global
+    profile was read, and the game's values are None."""
+    game = got.get("game")
+    out: dict[str, dict] = {}
+    for key, (sid, default) in nvapi.SETTINGS.items():
+        glob = _placed(got["global"]["settings"].get(sid), _FROM_GLOBAL, (default, "default"))
+        if game is None:
+            mine: tuple = (None, None)
+        elif game["found"]:
+            mine = _placed(game["settings"].get(sid), _FROM_GAME, glob)
+        else:
+            mine = glob
+        out[key] = {"game": mine[0], "from": mine[1], "global": glob[0]}
+    return {"state": "read", "why": None, "scope": "global" if game is None else "game",
+            "own_profile": None if game is None else game["found"],
+            "profile": None if game is None else game["name"], "global_profile": got["global"]["name"],
+            "settings": out}
+
+
+def _game_exe(target: dict | None) -> str | None:
+    """The game's exe as NVIDIA's lookup takes it: an absolute path (the game section reports one that is not)."""
+    exe = target.get("exe") if isinstance(target, dict) else None
+    return exe if isinstance(exe, str) and ntpath.isabs(exe) and "\0" not in exe else None
+
+
+def _read_nvidia_profile(exe: str | None) -> dict:
+    try:
+        got = nvapi.read(exe, [sid for sid, _ in nvapi.SETTINGS.values()])
+    except nvapi.Unavailable as exc:
+        return nvidia_unavailable(str(exc))
+    return nvidia_profile(got)
+
+
+class _NvidiaProfileProbe:
+    """One read of NVIDIA's driver settings on a thread of its own, started early so it overlaps the rest of collect();
+    bounded by a deadline taken at start. A call into the driver cannot be stopped: past the deadline the thread is
+    left to end on its own (nvapi.read unloads the library then), and the section reads as not read."""
+
+    def __init__(self, exe: str | None, timeout_s: float) -> None:
+        self.deadline = time.monotonic() + timeout_s
+        self.timeout_s = timeout_s
+        self._done = threading.Event()
+        self._answer: dict | None = None
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._run, args=(exe,), name="lagdoctor-nvidia-profile", daemon=True)
+        self._thread.start()
+
+    def _run(self, exe: str | None) -> None:
+        try:
+            self._answer = _read_nvidia_profile(exe)
+        except BaseException as exc:  # noqa: BLE001 - handed to result(), which raises it on the caller's thread
+            self._error = exc
+        finally:
+            self._done.set()
+
+    def result(self) -> dict | None:
+        if not self._done.wait(max(0.0, self.deadline - time.monotonic())):
+            raise TimeoutError(f"NVIDIA's driver settings took over {self.timeout_s:g} s to read")
+        if self._error is not None:
+            raise self._error
+        return self._answer
+
+
+def _start_nvidia_profile(errors: dict[str, str], target: dict | None) -> Callable[[], dict | None]:
+    """Start the read now; returns a call that gives its result (by the deadline) or raises why it has none."""
+    probe = _section(errors, "nvidia_profile",
+                     lambda: _NvidiaProfileProbe(_game_exe(target), NVIDIA_PROFILE_TIMEOUT_S))
+    return probe.result if probe is not None else (lambda: None)
+
+
 # ---------------------------------------------------------------- public ---------
 
 def collect(target: dict | None = None, process_names: Iterable[str] | None = None, *,
@@ -505,11 +610,14 @@ def collect(target: dict | None = None, process_names: Iterable[str] | None = No
     `process_names` are the image names of the processes running now, from the session's own snapshot; this
     module never lists processes itself. Without them `oem.tools` is None (not checked), never [].
     `registry` lets tests point every read at a sandbox key. `network` and `nvidia` are left None for the
-    session to fill from its collectors.
+    session to fill from its collectors. `nvidia_profile` is NVIDIA's driver settings for the target's exe (the global
+    profile's alone without one), read on a thread of its own by NVIDIA_PROFILE_TIMEOUT_S; a PC without an NVIDIA
+    driver gives it as unavailable, never as an error.
     """
     reg = registry or RegistryBackend()
     errors: dict[str, str] = {}
     guard, cleanup = _start_device_guard(errors)
+    nvidia_profile_result = _start_nvidia_profile(errors, target)
     try:
         inv: dict[str, Any] = {
             "os": _section(errors, "os", lambda: _os(reg)),
@@ -527,6 +635,7 @@ def collect(target: dict | None = None, process_names: Iterable[str] | None = No
         inv["settings"] = _settings(errors, reg, inv["adapters"], target, guard)
         inv["game"] = _game(errors, reg, target)
         inv["oem"] = {"tools": oem_tools(process_names) if process_names is not None else None}
+        inv["nvidia_profile"] = _section(errors, "nvidia_profile", nvidia_profile_result)
         inv["network"] = None
         inv["nvidia"] = None
         inv["fans"] = None               # the session fills it from the fans collector: {"fans": [names]}

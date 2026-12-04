@@ -7,6 +7,7 @@ from typing import Any
 
 from lagdoctor import build as own_build
 from lagdoctor.report.charts import fmt_elapsed, number
+from lagdoctor.winapi import nvapi
 
 # A reason the capture's own sources carry can open with what the list already says it is about ("frame timing
 # (PresentMon): frame timing was skipped: ..."); earlier builds wrote this prefix for every frame source that was off.
@@ -696,3 +697,93 @@ def error_text(why: Any) -> str | None:
         return None
     why = why.strip()
     return why[len(_OS_ERROR):] if why.startswith(_OS_ERROR) else why
+
+
+# ------------------------------------------------------------------ NVIDIA's driver settings --
+
+# The recorded settings (winapi/nvapi.py, SETTINGS) by the names NVIDIA's control panel gives them, and their values in
+# plain words by the header's own value names (nvapi.VALUES); a value the header does not name shows as its number.
+NVIDIA_NAMES = {"max_fps": "Max Frame Rate", "vsync": "Vertical sync",
+                "vsync_tear_control": "Vertical sync tear control", "prerender": "Max pre-rendered frames",
+                "power": "Power management mode", "shader_cache": "Shader cache",
+                "shader_cache_size": "Shader cache size", "gsync": "G-SYNC", "optimus": "Optimus"}
+NVIDIA_WORDS = {
+    # VIRTUAL is the header's name; NVIDIA Profile Inspector calls it Fast Sync [third-party: CustomSettingNames.xml]
+    "vsync": {"PASSIVE": "set by the game", "FORCEOFF": "forced off", "FORCEON": "forced on",
+              "FLIPINTERVAL2": "at half the refresh rate", "FLIPINTERVAL3": "at a third of the refresh rate",
+              "FLIPINTERVAL4": "at a quarter of the refresh rate", "VIRTUAL": "Fast Sync"},
+    "vsync_tear_control": {"DISABLE": "off", "ENABLE": "on"},
+    "power": {"ADAPTIVE": "adaptive", "PREFER_MAX": "prefer maximum performance",
+              "DRIVER_CONTROLLED": "driver controlled", "PREFER_CONSISTENT_PERFORMANCE": "prefer consistent performance",
+              "PREFER_MIN": "prefer minimum power", "OPTIMAL_POWER": "optimal power"},
+    "shader_cache": {"OFF": "off", "ON": "on"},
+    "gsync": {"ALLOW": "allowed", "FORCE_OFF": "forced off", "DISALLOW": "not allowed", "ULMB": "ULMB",
+              "FIXED_REFRESH": "fixed refresh"},
+    "optimus": {"INTEGRATED": "integrated GPU", "ENABLE": "enabled", "AUTO_SELECT": "auto-select"},
+}
+NVIDIA_ZERO = {"max_fps": "off", "prerender": "set by the game"}     # what 0 means for a setting that counts
+NVIDIA_FROM = {"game": "its own profile", "global": "the global profile", "default": "the driver's default"}
+NVIDIA_NONE_SET = "all at the driver's defaults"
+NVIDIA_GLOBAL_ONLY = "Only the global profile was read: the game's program was not known."
+_NV_ERROR = re.compile(r"^[A-Za-z_]+(?:Error|Exception): ")          # the inventory's "TimeoutError: ..." opening
+
+
+def nvidia_number(v: Any) -> int | None:
+    """v as a setting's value: a 32-bit number, else None."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xFFFFFFFF else None
+
+
+def nvidia_value_text(key: str, v: Any) -> str:
+    """One setting's value in words: "forced on", "40", "off"; one NVIDIA's header does not name, as its number."""
+    v = nvidia_number(v)
+    if v is None:
+        return "not read"
+    if key in nvapi.RANGES:
+        return NVIDIA_ZERO[key] if v == 0 else str(v)
+    name = nvapi.VALUES.get(key, {}).get(v)
+    return NVIDIA_WORDS[key][name] if name is not None else str(v)
+
+
+def nvidia_setting_text(key: str, v: Any) -> str:
+    """"Max Frame Rate 40", "Vertical sync forced on"."""
+    return f"{NVIDIA_NAMES[key]} {nvidia_value_text(key, v)}"
+
+
+def nvidia_changed(values: Any) -> list[str]:
+    """Each setting in `values` ({key: value}) that is not at the driver's default, in words, in nvapi.SETTINGS' order;
+    one not read is left out."""
+    values = values if isinstance(values, dict) else {}
+    return [nvidia_setting_text(key, values[key]) for key, (_, default) in nvapi.SETTINGS.items()
+            if nvidia_number(values.get(key)) is not None and values[key] != default]
+
+
+def nvidia_profile_text(p: Any, error: Any = None) -> str:
+    """The HTML report's NVIDIA driver settings: whether the game has a profile of its own, each setting not at the
+    driver's default for the game with where it came from, and the global profile's; "not read" with the reason."""
+    if not isinstance(p, dict) or p.get("state") != "read" or not isinstance(p.get("settings"), dict):
+        why = p.get("why") if isinstance(p, dict) else error
+        why = _NV_ERROR.sub("", why.strip(), count=1) if isinstance(why, str) and why.strip() else None
+        return f"not read: {why}" if why else "not read"
+    settings = p["settings"]
+
+    def listed(side: str, placed: bool) -> str:
+        said = []
+        for key, (_, default) in nvapi.SETTINGS.items():
+            s = settings.get(key) if isinstance(settings.get(key), dict) else {}
+            v = nvidia_number(s.get(side))
+            if v is None or v == default:
+                continue
+            said.append(nvidia_setting_text(key, v) + (f" ({NVIDIA_FROM[s['from']]})" if placed and s.get("from")
+                                                       in NVIDIA_FROM else ""))
+        return ", ".join(said) or NVIDIA_NONE_SET
+
+    name = p.get("global_profile")
+    glob = f"Global profile{f' ({name})' if isinstance(name, str) and name else ''}: {listed('global', False)}."
+    if p.get("scope") != "game":
+        return f"{NVIDIA_GLOBAL_ONLY} {glob}"
+    own = p.get("profile")
+    head = "The game has no profile of its own."
+    if p.get("own_profile") is True:
+        head = f"The game has its own profile ({own})." if isinstance(own, str) and own else \
+            "The game has its own profile."
+    return f"{head} For this game: {listed('game', True)}. {glob}"

@@ -275,6 +275,8 @@ def test_compare_puts_two_recordings_side_by_side_and_back_returns_to_the_game(r
     # What changed in the game itself: the fan fix's files, and its settings file in another copy.
     assert rows["Drop-in files"] == ["dxgi.dll, scripts\\FrameFix.asi", "none found"]
     assert rows["Unreal settings files"] == ["Engine.ini, GameUserSettings.ini (different copy)"] * 2
+    # NVIDIA's driver settings that applied, on both sides: the demo driver's frame rate cap, the same in both
+    assert rows["NVIDIA driver settings"] == ["Max Frame Rate 60"] * 2
     # A note on one side only is no difference claimed: the other recording has none to differ from.
     assert sorted(run["compare_differs"]) == ["Drop-in files", "Unreal settings files"]
     assert run["back"] == "Demo Racer"

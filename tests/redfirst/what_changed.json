@@ -708,8 +708,8 @@
  {
   "name": "the note and the length are named as changes",
   "file": "lagdoctor/app/views.py",
-  "old": "               if c.get(\"differs\") and c[\"name\"] not in NOT_CHANGES]\n",
-  "new": "               if c.get(\"differs\")]\n",
+  "old": "if c.get(\"differs\") and c[\"name\"] not in NOT_CHANGES\n",
+  "new": "if c.get(\"differs\")\n",
   "tests": [
    "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
   ]
@@ -717,8 +717,8 @@
  {
   "name": "every condition is named as a change",
   "file": "lagdoctor/app/views.py",
-  "old": "               if c.get(\"differs\") and c[\"name\"] not in NOT_CHANGES]\n",
-  "new": "               if c[\"name\"] not in NOT_CHANGES]\n",
+  "old": "if c.get(\"differs\") and c[\"name\"] not in NOT_CHANGES\n",
+  "new": "if c[\"name\"] not in NOT_CHANGES\n",
   "tests": [
    "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"
   ]
