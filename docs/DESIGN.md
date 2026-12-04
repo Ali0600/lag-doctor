@@ -995,6 +995,20 @@ about 16 ms and 5–6 % of one CPU per tick here):
   `PDH_CSTATUS_NO_OBJECT`) keeps the thermal columns None and its status `ok` with a note (`sysmon.NO_ZONE`), which
   the Not measured list names once as the CPU's heat limit; a zone that read and then listed none, or fails another
   way, is a failed reading as before.
+- `cpu_power_w`: the processor package's power over the tick, in W, from `\Energy Meter(*)\Power` (Windows' RAPL
+  meters, "average power over each sampling interval in milliwatts", so each tick's own value, never a trailing
+  mean): the sum of every `RAPL_Package<N>_PKG` instance (any N, any case: a PC with two sockets adds both), never
+  `_Total` (its Power read 0 here and its Energy adds every meter, the package's parts twice), the cores (`PP0`),
+  the graphics (`PP1`) or `DRAM` (which reads 0 on a laptop). Read through `(*)`: an explicit instance that does not
+  exist is added without error and reads nothing. A package that failed, or a sum not over 0 and under
+  `sysmon.CPU_MAX_W` (1,000 W), is None: a meter that was not read reads 0. The figure is the whole chip's: cores,
+  the integrated GPU (which drives a hybrid laptop's panel) and the rest of it. Readable unelevated (measured
+  2026-12-03 on this laptop, where the Power counter matched the package's Energy counter's own deltas to 0.06 W).
+  A PC whose energy meter lists no processor package (none listed, only other meters, or the set not registered:
+  `PDH_CSTATUS_NO_OBJECT`) is hardware it lacks, as the thermal zone is (`sysmon.HARDWARE_NOTES`): the column stays
+  None, the status `ok` with a note (`sysmon.NO_POWER_METER`), and the Not measured list names the processor's
+  power once; a package that read and then went is a failed reading. Other hardware, virtual machines and GitHub's
+  runner are unmeasured.
 - `game_focused` from `windows.foreground_pid() == game pid`.
 - `game_pids` (reported for the network tracker) = the target plus any process whose `ppid` chain leads to
   it, `create_time` checked so a reused PID never joins.
@@ -1454,6 +1468,13 @@ gpu_heat_pct, gpu_held_by                  float, str      NVIDIA: the share of 
                                                            without readings
 fan_cpu_rpm, fan_gpu_rpm                   float | None    ASUS: each fan's median speed (attribute.fan_stats), None
                                                            without readings
+cpu_power_w                                float | None    the processor package's median power over the capture or
+                                                           part (attribute.cpu_power_stats); None without readings
+heat_gpu_w, heat_cpu_w, heat_temp_c        float | None    NVIDIA: what the GPU and the processor gave off, and the
+                                                           GPU's temperature, at the heat limit with the CPU and GPU
+                                                           fans at full speed (attribute.heat_watts, Headroom); None
+                                                           without 60 such readings (heat_cpu_w, heat_temp_c also
+                                                           without their own readings)
 refresh_hz, present_mode, runtime          float, str, str     the game's display; most common mode and runtime
 swap_chains, main_chain                    int, str        chains seen; the address the analysis used (the
                                                            HTML frame chart draws only that chain)
@@ -1550,6 +1571,19 @@ slowest top speed in G-Helper's per-model table; a middle fan tops out at 5,800 
   RPM: they were likely at full speed, and the cooler itself likely the limit. A middle fan is never said to be at
   full speed: the sentence says it is not judged;
 - **unknown**: else, the speeds alone cannot tell.
+
+The fan line's last sentence also gives the watts given off at the heat limit with the fans at full speed
+(`attribute.heat_watts`, `rules._heat_watts_text`), so the console, which shows a finding's first three lines, shows
+them: "from 4 minutes after heat first held it, with the CPU and GPU fans at full speed, the GPU gave off a median
+62 W at 87 °C and the processor 27 W". They are taken over the NVIDIA readings that named heat (`heat_named`, as the
+fan line's medians) and not `gpu_idle`, that came `HEAT_SOAK_S` (240 s) or more after the part's first such reading
+(in real recordings a heat hold's first minutes read 5 to 10 W high, so a short recording would look like a better
+cooler), that drew a power, and whose CPU and GPU fans both read at full speed by the verdict's own measure, each at
+its nearest reading within `FAN_NEAR_S`: `FAN_STEADY_SHARE` of that fan's fastest and `FAN_TOP_MIN_RPM` or more. With
+fewer than `HEAT_MIN_READINGS` (60) such readings there is no figure. The GPU's watts and temperature are the medians
+over them; the processor's, where `cpu_power_w` was read, the median of each reading's mean over the system rows in
+(t - 1 s, t] (`CPU_JOIN_S`, NVML's period). The figure says how much heat the cooling carried at its limit; it never
+scores, and it proves nothing about a cleaning or a cooling pad by itself (unmeasured).
 
 The verdict leads the advice (`rules._heat_fixes`): cleaning the vents and fans after full speed, the maker's own
 fan mode after a fan held back, then air, plugging in and a frame cap in both; air first otherwise. It never scores,
@@ -1776,7 +1810,8 @@ The 36 rules: `wrong_gpu`, `hybrid_copy`, `gpu_limit`, `cpu_limit`, `gpu_content
   `sw_power_cap` (`attribute.power_cap_readings`: on driver 591.86 the counter read 42 % over 169 readings that
   never named it), and the text says so when the counter moved without the reason. Its second line says how deep:
   the median clock against the top clock and the power against its limit (Headroom); a third, with an ASUS
-  laptop's fans read, how fast they ran meanwhile and their fastest (Headroom). Its lift test only supports
+  laptop's fans read, how fast they ran meanwhile and their fastest, and with 60 readings at the heat limit with
+  the fans at full speed, the watts the GPU and the processor gave off then (Headroom). Its lift test only supports
   (LC 4.2's event-linked variant): throttling is a steady cause, and a GPU held down 97 % of the time cannot rise
   at a stutter, so LC 5.2's "contradicts", meant for stutter causes, never counts against it. The same holds for
   `cpu_throttle`.
@@ -2656,7 +2691,8 @@ spike, which passed the owner's run.
   `steady_fps`, `bound_gpu_ms`, `bound_frame_ms`, `busiest_thread_pct`, `gpu_ceiling_fps`, `cpu_ceiling_low_fps`,
   `cpu_ceiling_high_fps`, `speedup_low`, `speedup_high`, `gpu_clock_mhz`, `gpu_clock_max_mhz`, `gpu_power_w`,
   `gpu_power_limit_w`, `gpu_heat_pct` and `headroom`, the sentence (Headroom); and `fan_cpu_rpm` and `fan_gpu_rpm` (`FAN_NUMBERS`,
-  an ASUS laptop's fans); and `pc`, what the PC ran (`summary.pc_facts`, from the inventory): `windows`,
+  an ASUS laptop's fans); and `cpu_power_w`, `heat_gpu_w`, `heat_cpu_w` and `heat_temp_c` (`WATT_NUMBERS`: the
+  processor's median power, and the watts at the heat limit with the fans at full speed); and `pc`, what the PC ran (`summary.pc_facts`, from the inventory): `windows`,
   `windows_version`, `build` ("26200.4321", the build with its update revision, None without one), `bios`,
   `bios_date`, `gpus` `[{name, driver, date, nvidia}, ...]` (at most 8; NVIDIA's own number on NVIDIA GPUs alone),
   and the settings `hags` (Windows' GPU scheduling setting: on when any GPU runs it, off when every GPU listed says
@@ -2681,7 +2717,9 @@ spike, which passed the owner's run.
   frame rate: the FPS outside lag moments (higher is better), "Limited by", GPU busy per frame ("16.1 of 16.9 ms"),
   the busiest game thread, the NVIDIA GPU clock ("780 of 2,100 MHz"), how long it was held down ("97% of the time, by
   heat", `gpu_heat_pct` in `gpu_held_by`'s words), the fans' medians ("CPU 3,500 RPM, GPU 5,800
-  RPM") and the headroom sentence, "-" in a summary from
+  RPM"), "Power drawn (median)" ("processor 27 W, NVIDIA GPU 62 W" from `cpu_power_w` and `gpu_power_w`, naming only
+  the parts read), "Watts at the heat limit (fans full)" ("GPU 62 W at 87 °C + processor 27 W", from `heat_gpu_w`,
+  `heat_temp_c` and `heat_cpu_w`; "-" without the GPU's figure) and the headroom sentence, "-" in a summary from
   before them, with `labels.HEADROOM_NOTE` in the note when either side has a sentence; beside the conditions:
   first "Your note", each recording's note or "-", differing only when both have one and they differ; then
   power plan and mode, refresh rate, how frames were timed, measured length, and what changed in the game itself:

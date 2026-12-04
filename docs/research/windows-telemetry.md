@@ -1363,6 +1363,17 @@ NVIDIA GPU [verified: `<scratch>\sampler_bench.py`]; an independent re-implement
    - GPU: `\GPU Engine(*)\Utilization Percentage`, `\GPU Adapter Memory(*)\Dedicated Usage` and `Shared
      Usage`, `\GPU Process Memory(*)\Dedicated Usage` (filter to the game's pid).
    - Thermal: `\Thermal Zone Information(*)\Temperature` and `% Passive Limit`.
+   - Power (added 2026-12-03): `\Energy Meter(*)\Power`, each RAPL meter's "average power over each sampling interval
+     in milliwatts" (PDH's explain text). Sum the `RAPL_Package<N>_PKG` instances for the processor package; leave
+     out `_Total` (its Power read 0; its Energy adds the package, its cores, its graphics and DRAM, so it counts the
+     package's parts twice), `PP0`, `PP1` and `DRAM` (0 on this laptop). Read through PdhQuery unelevated on this
+     laptop at 250 ms: unreadable after one collect (`PDH_CSTATUS_INVALID_DATA`, a rate counter), then a value every
+     tick, each matching the package's own `Energy` counter (picowatt-hours) over the same tick to within 0.06 W
+     [measured 2026-12-03]. Use `(*)`: an explicit instance that does not exist is added without error and never
+     reads. Adding it to the sampler's query raised the collect's median by 0.1 to 0.35 ms in three runs that
+     alternated the two lists (80 collects each, medians 1.7-2.1 ms without it), and by 0.6 ms in an earlier run of
+     2 x 40 collects [measured 2026-12-03]. Whether AMD processors, virtual machines or GitHub's runner list it is
+     unmeasured.
 
    Then read the arrays and work out game GPU% and overall GPU% as in §2.3: keep the per-sample values
    unclamped, average them over the 1 s window, and clamp only the average.

@@ -207,6 +207,8 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   come from Windows counters.
 - **Fan speeds are ASUS-only**: read, never set, through the ASUS System Control Interface driver that ASUS
   laptops have; on any other PC the report says they were not measured.
+- **The processor's power comes from Windows' energy meter** (its RAPL meters), read on an Intel laptop; whether
+  other processors and virtual machines list one is untested, and where none is listed the report says so.
 - **The headroom is a rough estimate**, not a benchmark: how much a faster GPU or CPU would help comes from the
   GPU's time per frame and the game's busiest thread (which read high when several threads were busy in recordings
   made before lag-doctor kept its lead thread), and work a game does per second does not grow with its frame rate,

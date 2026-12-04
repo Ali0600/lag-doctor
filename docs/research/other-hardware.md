@@ -301,7 +301,8 @@ the console's `--track_hw_measurements` adds no telemetry column [verified: Pres
 
 Windows' Energy Meter counters (RAPL, the CPU's own energy counters) list the CPU package's, cores', graphics' and
 DRAM power through PDH, unelevated, on this laptop [measured]. There the graphics one read 0 while the package read
-28.9 to 35.3 W. Whether Ryzen PCs have them is unverified.
+28.9 to 35.3 W. Whether Ryzen PCs have them is unverified. Since 2026-12-03 the system sampler records the package's
+(`cpu_power_w`), and a PC whose meter lists no package says so once in Not measured.
 
 ### 5.3 Testing without the hardware
 
