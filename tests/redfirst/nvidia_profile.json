@@ -1,0 +1,509 @@
+[
+ {
+  "name": "a write is looked up like a read",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if isinstance(fid, bool) or not isinstance(fid, int) or fid not in _ALLOWED:\n",
+  "new": "    if isinstance(fid, bool) or not isinstance(fid, int):\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_function_outside_the_reads_is_refused_before_query_interface_is_asked",
+   "tests/test_nvapi.py::test_the_reader_reaches_nvapi_only_through_its_guarded_lookup"
+  ]
+ },
+ {
+  "name": "the allow-list takes a write too",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "_ALLOWED = frozenset(READ_IDS.values())",
+  "new": "_ALLOWED = frozenset(READ_IDS.values()) | {0x577DD202}",
+  "tests": [
+   "tests/test_nvapi.py::test_a_function_outside_the_reads_is_refused_before_query_interface_is_asked",
+   "tests/test_nvapi.py::test_only_the_reader_names_nvidias_library_and_nothing_names_a_settings_write"
+  ]
+ },
+ {
+  "name": "the lookup is reached around its check",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    return {name: PROTOTYPES[name](_query(qi, fid)) for name, fid in READ_IDS.items()}",
+  "new": "    return {name: PROTOTYPES[name](qi(fid)) for name, fid in READ_IDS.items()}",
+  "tests": [
+   "tests/test_nvapi.py::test_the_reader_reaches_nvapi_only_through_its_guarded_lookup"
+  ]
+ },
+ {
+  "name": "a missing read is taken for one the driver has",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if not addr:\n        name = next(",
+  "new": "    if False:\n        name = next(",
+  "tests": [
+   "tests/test_nvapi.py::test_each_read_is_looked_up_by_its_own_id",
+   "tests/test_nvapi.py::test_a_driver_without_one_of_the_reads_is_an_error_before_it_starts"
+  ]
+ },
+ {
+  "name": "a struct of the wrong size loads",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "        if ctypes.sizeof(struct) != size:\n",
+  "new": "        if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_drifted_layout_is_refused"
+  ]
+ },
+ {
+  "name": "a field at the wrong offset loads",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "            if getattr(struct, field).offset != at:\n",
+  "new": "            if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_drifted_layout_is_refused"
+  ]
+ },
+ {
+  "name": "the layout is never checked as the module loads",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "_check_layout(LAYOUT)\n",
+  "new": "LAYOUT[0]\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_module_checks_every_struct_it_hands_the_driver_as_it_loads"
+  ]
+ },
+ {
+  "name": "the setting struct's version names another size",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "SETTING_VERSION = version(Setting, 1)",
+  "new": "SETTING_VERSION = version(Profile, 1)",
+  "tests": [
+   "tests/test_nvapi.py::test_each_struct_has_the_headers_size_offsets_and_version",
+   "tests/test_nvapi.py::test_a_read_gives_the_global_profile_and_the_games_own_and_unloads_after"
+  ]
+ },
+ {
+  "name": "an older driver's answer ends the lookup",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "        if rc == NVAPI_INCOMPATIBLE_STRUCT_VERSION:\n            continue\n",
+  "new": "        if False:\n            continue\n",
+  "tests": [
+   "tests/test_nvapi.py::test_an_older_driver_is_given_an_older_application_struct"
+  ]
+ },
+ {
+  "name": "the oldest struct is tried first",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "APPLICATION_VERSIONS = ((ApplicationV4, 4), (ApplicationV3, 3), (ApplicationV2, 2), (ApplicationV1, 1))",
+  "new": "APPLICATION_VERSIONS = ((ApplicationV1, 1), (ApplicationV2, 2), (ApplicationV3, 3), (ApplicationV4, 4))",
+  "tests": [
+   "tests/test_nvapi.py::test_each_struct_has_the_headers_size_offsets_and_version",
+   "tests/test_nvapi.py::test_an_older_driver_is_given_an_older_application_struct"
+  ]
+ },
+ {
+  "name": "every struct is sent as version 4",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "        app.version = version(struct, ver)",
+  "new": "        app.version = version(struct, 4)",
+  "tests": [
+   "tests/test_nvapi.py::test_an_older_driver_is_given_an_older_application_struct"
+  ]
+ },
+ {
+  "name": "a program no profile names is an error",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "NO_PROFILE = (NVAPI_EXECUTABLE_NOT_FOUND,)",
+  "new": "NO_PROFILE = ()",
+  "tests": [
+   "tests/test_nvapi.py::test_a_program_no_profile_names_reads_as_not_found_and_without_a_program_only_the_global_is_read"
+  ]
+ },
+ {
+  "name": "a setting set nowhere is an error",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if rc == NVAPI_SETTING_NOT_FOUND:\n        return None\n",
+  "new": "    if False:\n        return None\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_read_gives_the_global_profile_and_the_games_own_and_unloads_after"
+  ]
+ },
+ {
+  "name": "the library stays loaded after the read",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "            _free_library(lib)",
+  "new": "            pass",
+  "tests": [
+   "tests/test_nvapi.py::test_a_read_gives_the_global_profile_and_the_games_own_and_unloads_after",
+   "tests/test_nvapi.py::test_a_failed_call_is_an_error_and_the_session_and_library_are_still_let_go"
+  ]
+ },
+ {
+  "name": "NVAPI is never unloaded",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "                fns[\"NvAPI_Unload\"]()",
+  "new": "                pass",
+  "tests": [
+   "tests/test_nvapi.py::test_a_read_gives_the_global_profile_and_the_games_own_and_unloads_after"
+  ]
+ },
+ {
+  "name": "a missing library is loaded anyway",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if not os.path.isfile(path):\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_pc_without_the_library_is_unavailable_and_nothing_is_loaded",
+   "tests/test_machine_inventory.py::test_a_pc_without_an_nvidia_driver_reads_unavailable_and_reports_no_error"
+  ]
+ },
+ {
+  "name": "a driver without an NVIDIA GPU is an error",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "            if rc == NVAPI_NVIDIA_DEVICE_NOT_FOUND:\n",
+  "new": "            if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_driver_that_finds_no_nvidia_gpu_is_unavailable_and_the_library_is_freed"
+  ]
+ },
+ {
+  "name": "no NVIDIA driver is reported as an error",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "    except nvapi.Unavailable as exc:\n        return nvidia_unavailable(str(exc))\n",
+  "new": "    except KeyError as exc:\n        return nvidia_unavailable(str(exc))\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_a_pc_without_an_nvidia_driver_reads_unavailable_and_reports_no_error",
+   "tests/test_machine_inventory.py::test_a_driver_that_finds_no_nvidia_gpu_reads_unavailable_too",
+   "tests/test_machine_inventory.py::test_live_collect_agrees_with_independent_readouts"
+  ]
+ },
+ {
+  "name": "a hung driver holds the recording's start",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "        if not self._done.wait(max(0.0, self.deadline - time.monotonic())):\n",
+  "new": "        if not self._done.wait():\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_a_hung_nvidia_read_is_given_up_at_its_deadline"
+  ]
+ },
+ {
+  "name": "a program without a profile reads nothing",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "            mine = glob\n",
+  "new": "            mine = (None, None)\n",
+  "tests": [
+   "tests/test_machine_inventory.py::test_each_nvidia_setting_names_where_its_value_came_from"
+  ]
+ },
+ {
+  "name": "the game's profile hides the global profile's value",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "mine = _placed(game[\"settings\"].get(sid), _FROM_GAME, glob)",
+  "new": "mine = _placed(game[\"settings\"].get(sid), _FROM_GAME, (None, None))",
+  "tests": [
+   "tests/test_machine_inventory.py::test_each_nvidia_setting_names_where_its_value_came_from"
+  ]
+ },
+ {
+  "name": "a setting set nowhere has no value",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "_FROM_GLOBAL, (default, \"default\"))",
+  "new": "_FROM_GLOBAL, (None, \"default\"))",
+  "tests": [
+   "tests/test_machine_inventory.py::test_each_nvidia_setting_names_where_its_value_came_from",
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key"
+  ]
+ },
+ {
+  "name": "a value set in the game's own profile reads as the global one's",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "_FROM_GAME = {nvapi.LOCATION_CURRENT: \"game\",",
+  "new": "_FROM_GAME = {nvapi.LOCATION_CURRENT: \"global\",",
+  "tests": [
+   "tests/test_machine_inventory.py::test_each_nvidia_setting_names_where_its_value_came_from",
+   "tests/test_machine_inventory.py::test_collect_returns_every_design_key"
+  ]
+ },
+ {
+  "name": "a read without the game's program claims the game's",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "\"scope\": \"global\" if game is None else \"game\",",
+  "new": "\"scope\": \"game\",",
+  "tests": [
+   "tests/test_machine_inventory.py::test_without_a_target_the_game_is_unknown_and_oem_not_checked",
+   "tests/test_machine_inventory.py::test_without_a_whole_exe_path_only_the_global_profile_is_read"
+  ]
+ },
+ {
+  "name": "a path that is no whole exe path is looked up",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "_NvidiaProfileProbe(_game_exe(target), NVIDIA_PROFILE_TIMEOUT_S)",
+  "new": "_NvidiaProfileProbe((target or {}).get(\"exe\"), NVIDIA_PROFILE_TIMEOUT_S)",
+  "tests": [
+   "tests/test_machine_inventory.py::test_without_a_whole_exe_path_only_the_global_profile_is_read"
+  ]
+ },
+ {
+  "name": "the report leaves out that only the global profile was read",
+  "file": "lagdoctor/report/labels.py",
+  "old": "        return f\"{NVIDIA_GLOBAL_ONLY} {glob}\"",
+  "new": "        return glob",
+  "tests": [
+   "tests/test_report.py::test_without_the_games_program_the_report_says_only_the_global_profile_was_read"
+  ]
+ },
+ {
+  "name": "Compare leaves out that only the global profile was read",
+  "file": "lagdoctor/app/views.py",
+  "old": "(\" (the global profile's)\" if v[\"scope\"] == \"global\" else \"\")",
+  "new": "\"\"",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_row_names_each_setting_not_at_the_drivers_default"
+  ]
+ },
+ {
+  "name": "the summary keeps no NVIDIA settings",
+  "file": "lagdoctor/report/summary.py",
+  "old": "NV_SETTINGS_KEY: _nv_from(part(\"nvidia_profile\")),",
+  "new": "NV_SETTINGS_KEY: None,",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_keeps_the_nvidia_settings_that_applied_to_the_game"
+  ]
+ },
+ {
+  "name": "a summary's NVIDIA settings never read back",
+  "file": "lagdoctor/report/summary.py",
+  "old": "            NV_SETTINGS_KEY: _nv_settings(v.get(NV_SETTINGS_KEY)),",
+  "new": "            NV_SETTINGS_KEY: None,",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_settings_read_back_and_a_damaged_part_reads_as_missing",
+   "tests/test_app_views.py::test_a_summary_keeps_the_nvidia_settings_that_applied_to_the_game"
+  ]
+ },
+ {
+  "name": "the global profile's values stand for the game's",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    side = \"game\" if profile[\"scope\"] == \"game\" else \"global\"",
+  "new": "    side = \"global\"",
+  "tests": [
+   "tests/test_app_views.py::test_a_summary_keeps_the_nvidia_settings_that_applied_to_the_game"
+  ]
+ },
+ {
+  "name": "a damaged value reads back as kept",
+  "file": "lagdoctor/report/summary.py",
+  "old": "{key: labels.nvidia_number(values.get(key)) for key in nvapi.SETTINGS}",
+  "new": "{key: values.get(key) for key in nvapi.SETTINGS}",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_settings_read_back_and_a_damaged_part_reads_as_missing"
+  ]
+ },
+ {
+  "name": "Results names the whole row, never the setting that changed",
+  "file": "lagdoctor/app/views.py",
+  "old": "               for said in (c.get(\"changes\") or [f\"{c['name']}: {c['a']} → {c['b']}\"])]",
+  "new": "               for said in [f\"{c['name']}: {c['a']} → {c['b']}\"]]",
+  "tests": [
+   "tests/test_app_views.py::test_since_names_each_nvidia_setting_that_changed"
+  ]
+ },
+ {
+  "name": "a changed setting is no change",
+  "file": "lagdoctor/app/views.py",
+  "old": "            \"differs\": bool(moved),",
+  "new": "            \"differs\": False,",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_row_names_each_setting_not_at_the_drivers_default",
+   "tests/test_app_views.py::test_since_names_each_nvidia_setting_that_changed"
+  ]
+ },
+ {
+  "name": "the global profile's values are compared with the game's",
+  "file": "lagdoctor/app/views.py",
+  "old": "    same = va is not None and vb is not None and va[\"scope\"] == vb[\"scope\"]",
+  "new": "    same = va is not None and vb is not None",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_row_names_each_setting_not_at_the_drivers_default"
+  ]
+ },
+ {
+  "name": "Compare's row is left out",
+  "file": "lagdoctor/app/views.py",
+  "old": "    rows.append(nvidia_row(a.get(NV_SETTINGS_KEY), b.get(NV_SETTINGS_KEY)))",
+  "new": "    pass",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
+   "tests/test_app_views.py::test_compare_puts_the_conditions_beside_the_numbers_and_says_which_is_better"
+  ]
+ },
+ {
+  "name": "a setting at the driver's default is listed",
+  "file": "lagdoctor/report/labels.py",
+  "old": "            if nvidia_number(values.get(key)) is not None and values[key] != default]",
+  "new": "            if nvidia_number(values.get(key)) is not None]",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_row_names_each_setting_not_at_the_drivers_default",
+   "tests/test_app_views.py::test_compare_puts_the_conditions_beside_the_numbers_and_says_which_is_better"
+  ]
+ },
+ {
+  "name": "settings not read show as something",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return {\"name\": NV_ROW, \"a\": _nvidia_text(va) or \"-\",",
+  "new": "    return {\"name\": NV_ROW, \"a\": _nvidia_text(va) or \"not read\",",
+  "tests": [
+   "tests/test_app_views.py::test_the_pc_rows_say_what_each_recording_ran",
+   "tests/test_app_views.py::test_the_nvidia_row_names_each_setting_not_at_the_drivers_default"
+  ]
+ },
+ {
+  "name": "a value the header does not name is hidden",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    return NVIDIA_WORDS[key][name] if name is not None else str(v)",
+  "new": "    return NVIDIA_WORDS[key][name] if name is not None else \"unknown\"",
+  "tests": [
+   "tests/test_app_views.py::test_the_nvidia_row_names_each_setting_not_at_the_drivers_default",
+   "tests/test_report.py::test_the_nvidia_words_cover_every_setting_and_every_value_the_header_names"
+  ]
+ },
+ {
+  "name": "the report leaves the NVIDIA settings out",
+  "file": "lagdoctor/report/html.py",
+  "old": "    if \"nvidia_profile\" in inv:",
+  "new": "    if False:",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_the_nvidia_settings_that_applied_and_where_each_came_from",
+   "tests/test_report.py::test_nvidia_settings_that_were_not_read_say_why"
+  ]
+ },
+ {
+  "name": "the report says no setting's origin",
+  "file": "lagdoctor/report/labels.py",
+  "old": "            said.append(nvidia_setting_text(key, v) + (f\" ({NVIDIA_FROM[s['from']]})\" if placed",
+  "new": "            said.append(nvidia_setting_text(key, v) + (f\"\" if placed",
+  "tests": [
+   "tests/test_report.py::test_the_pc_details_name_the_nvidia_settings_that_applied_and_where_each_came_from"
+  ]
+ },
+ {
+  "name": "a write is named in the inventory",
+  "file": "lagdoctor/capture/inventory.py",
+  "old": "# NVIDIA's driver settings (winapi/nvapi.py): one read took about",
+  "new": "# NVIDIA's driver settings (winapi/nvapi.py, never SetSetting): one read took about",
+  "tests": [
+   "tests/test_nvapi.py::test_only_the_reader_names_nvidias_library_and_nothing_names_a_settings_write"
+  ]
+ },
+ {
+  "name": "the library is named outside the reader",
+  "file": "lagdoctor/report/labels.py",
+  "old": "# The recorded settings (winapi/nvapi.py, SETTINGS) by the names",
+  "new": "# The recorded settings (nvapi64.dll, SETTINGS) by the names",
+  "tests": [
+   "tests/test_nvapi.py::test_only_the_reader_names_nvidias_library_and_nothing_names_a_settings_write"
+  ]
+ },
+ {
+  "name": "the reader holds a write's id",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    \"NvAPI_Initialize\": 0x0150E828,                     # nvapi_interface.h:32\n",
+  "new": "    \"NvAPI_Initialize\": 0x0150E828,                     # nvapi_interface.h:32, never 0xFCBC7E14\n",
+  "tests": [
+   "tests/test_nvapi.py::test_only_the_reader_names_nvidias_library_and_nothing_names_a_settings_write"
+  ]
+ },
+ {
+  "name": "the driver guard catches nothing",
+  "file": "tests/conftest.py",
+  "old": "    monkeypatch.setattr(nvapi, \"dll_path\", refuse)\n",
+  "new": "    pass\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_driver_guard_fails_a_test_that_reached_the_driver",
+   "tests/test_nvapi.py::test_no_test_reaches_the_real_driver"
+  ]
+ },
+ {
+  "name": "the driver guard never fails a test",
+  "file": "tests/conftest.py",
+  "old": "    yield caught\n    assert not caught, \" and \".join(caught)\n",
+  "new": "    yield caught\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_driver_guard_fails_a_test_that_reached_the_driver"
+  ]
+ },
+ {
+  "name": "the library is named by its bare name",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    return os.path.join(system_dir(), DLL_NAME)\n",
+  "new": "    return DLL_NAME\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_library_is_named_by_its_full_path_in_the_system_folder",
+   "tests/test_nvapi.py::test_a_read_loads_the_library_by_that_full_path_never_by_a_bare_name"
+  ]
+ },
+ {
+  "name": "a read loads the library by its bare name",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "        lib = _load_library(path)\n",
+  "new": "        lib = _load_library(DLL_NAME)\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_read_loads_the_library_by_that_full_path_never_by_a_bare_name"
+  ]
+ },
+ {
+  "name": "the loader searches for the library's name",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    return ctypes.CDLL(path)\n",
+  "new": "    return ctypes.CDLL(os.path.basename(path))\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_loader_loads_exactly_the_path_it_is_given"
+  ]
+ },
+ {
+  "name": "a setting the driver answered for another id is kept",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if s.settingId != setting_id:\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_setting_that_is_no_number_reads_as_none_and_one_for_another_id_is_an_error"
+  ]
+ },
+ {
+  "name": "a program that is not text is looked up",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if exe is not None and not isinstance(exe, str):\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_program_that_is_not_text_is_refused_before_the_library_is_loaded"
+  ]
+ },
+ {
+  "name": "the scan misses the reader imported under another name",
+  "file": "tests/test_nvapi.py",
+  "old": "                             for a in n.names if a.name == \"nvapi\"}\n",
+  "new": "                             for a in n.names if a.name == \"nvapi\" and not a.asname}\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_scan_finds_a_planted_mention"
+  ]
+ },
+ {
+  "name": "the scan misses the reader's module imported under another name",
+  "file": "tests/test_nvapi.py",
+  "old": "                  if a.asname and a.name.rsplit(\".\", 1)[-1] == \"nvapi\"}\n",
+  "new": "                  if False}\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_scan_finds_a_planted_mention"
+  ]
+ },
+ {
+  "name": "the scan misses the reader by its dotted path",
+  "file": "tests/test_nvapi.py",
+  "old": "                        or isinstance(n.value, ast.Attribute) and n.value.attr == \"nvapi\")}\n",
+  "new": "                        )}\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_scan_finds_a_planted_mention"
+  ]
+ },
+ {
+  "name": "an NVIDIA setting not read counts as at its default",
+  "file": "lagdoctor/report/labels.py",
+  "old": "                unread.append(NVIDIA_NAMES[key])\n",
+  "new": "                pass\n",
+  "tests": [
+   "tests/test_report.py::test_an_nvidia_setting_that_was_not_read_is_named_and_never_counted_as_at_its_default"
+  ]
+ }
+]

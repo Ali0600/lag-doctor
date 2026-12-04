@@ -4,8 +4,9 @@ The app's library lists every recorded game from these, so it never loads a capt
 (docs/LAUNCHER-PLAN.md, M1). It holds who and when (game, exe, start, tool version, kind) and the numbers the game page
 and Compare show (the verdict's figures and the conditions a recording ran under, the game's own files among them),
 and the player's note on the recording (watch --note), and what limited its frame rate with how close the other
-parts were to theirs (the headroom figures and sentence, DESIGN Headroom), and what the PC ran: Windows with its
-update, the BIOS, each GPU's driver and four Windows settings (pc, which Compare and Results line up).
+parts were to theirs (the headroom figures and sentence, DESIGN Headroom), the fans' speeds, the processor's and the
+GPU's watts, and what the PC ran: Windows with its update, the BIOS, each GPU's driver, four Windows settings and
+NVIDIA's driver settings for the game (pc, which Compare and Results line up).
 A session saved before summaries existed has none; the library then reads its folder's name
 (lagdoctor/app/library.py). Keys added to the schema later are optional: an older summary reads back with them None.
 """
@@ -21,6 +22,7 @@ from lagdoctor import __version__
 from lagdoctor.model import Capture, Diagnosis, clean_note
 from lagdoctor.report import labels
 from lagdoctor.report.charts import number
+from lagdoctor.winapi import nvapi
 
 SUMMARY_NAME = "summary.json"
 SCHEMA = "lagdoctor.summary/1"
@@ -45,6 +47,9 @@ HEADROOM_NUMBERS = ("steady_fps", "bound_gpu_ms", "bound_frame_ms", "busiest_thr
                     "cpu_ceiling_low_fps", "cpu_ceiling_high_fps", "speedup_low", "speedup_high", "gpu_clock_mhz",
                     "gpu_clock_max_mhz", "gpu_power_w", "gpu_power_limit_w", "gpu_heat_pct")
 FAN_NUMBERS = ("fan_cpu_rpm", "fan_gpu_rpm")    # each fan's median speed (attribute.fan_stats), ASUS laptops only
+# The processor package's median power (attribute.cpu_power_stats), and the watts the GPU and the processor gave off
+# at the heat limit with the fans at full speed, at the GPU's temperature (attribute.heat_watts): added after the fans
+WATT_NUMBERS = ("cpu_power_w", "heat_gpu_w", "heat_cpu_w", "heat_temp_c")
 CHOICES = {"bound": tuple(labels.BOUND), "next_limit": ("cpu", "gpu", "display", "cpu_or_display"),
            "gpu_held_by": ("heat", "heat or its power brake")}     # attribute.held_by's two answers
 HEADROOM_KEY = "headroom"             # the sentence (rules.headroom_text), when a finding carried it
@@ -53,6 +58,11 @@ HEADROOM_KEY = "headroom"             # the sentence (rules.headroom_text), when
 # before it.
 PC_KEY = "pc"
 PC_FLAGS = ("hags", "memory_integrity", "game_mode", "vrr")
+# NVIDIA's driver settings that applied to the game (the inventory's nvidia_profile, winapi/nvapi.py): {scope, values:
+# {setting: number}}, the game's values, or the global profile's where the game's program was not known (scope
+# "global"); None when not read, on a PC without an NVIDIA driver, and in a summary from before it.
+NV_SETTINGS_KEY = "nvidia_settings"
+NV_SCOPES = ("game", "global")
 MAX_GPUS = 8
 MAX_FIRMWARE_TEXT = 64
 _BUILD = re.compile(r"\d{4,6}\.\d{1,10}")                 # 26200.4321: the build and its update revision
@@ -86,8 +96,8 @@ def _choice(key: str, v: Any) -> str | None:
 
 
 def headroom_fields(stats: dict[str, Any]) -> dict[str, Any]:
-    """The summary's bound, headroom and fan keys from Diagnosis.stats (or a summary read back), each checked."""
-    out: dict[str, Any] = {key: number(stats.get(key)) for key in HEADROOM_NUMBERS + FAN_NUMBERS}
+    """The summary's bound, headroom, fan and watt keys from Diagnosis.stats (or a summary read back), each checked."""
+    out: dict[str, Any] = {key: number(stats.get(key)) for key in HEADROOM_NUMBERS + FAN_NUMBERS + WATT_NUMBERS}
     out.update({key: _choice(key, stats.get(key)) for key in CHOICES})
     out[HEADROOM_KEY] = _text(stats.get(HEADROOM_KEY))
     return out
@@ -179,6 +189,15 @@ def _flag(v: Any) -> bool | None:
     return v if isinstance(v, bool) else None
 
 
+def _nv_settings(v: Any) -> dict[str, Any] | None:
+    """The pc's nvidia_settings as kept and as read back: None unless it names its scope and holds its values in a
+    dict; each setting nvapi.SETTINGS lists, a 32-bit number or None; any other key is dropped."""
+    if not isinstance(v, dict) or v.get("scope") not in NV_SCOPES or not isinstance(v.get("values"), dict):
+        return None
+    values = v["values"]
+    return {"scope": v["scope"], "values": {key: labels.nvidia_number(values.get(key)) for key in nvapi.SETTINGS}}
+
+
 def _read_pc(v: Any) -> dict[str, Any] | None:
     """The pc field as kept and as read back: each part of its shape or None; the GPUs None unless each names one."""
     if not isinstance(v, dict):
@@ -200,6 +219,7 @@ def _read_pc(v: Any) -> dict[str, Any] | None:
             "bios": bios if bios is not None and len(bios) <= MAX_FIRMWARE_TEXT else None,
             "bios_date": v.get("bios_date") if labels.day_text(v.get("bios_date")) else None,
             "gpus": gpus, **{key: _flag(v.get(key)) for key in PC_FLAGS},
+            NV_SETTINGS_KEY: _nv_settings(v.get(NV_SETTINGS_KEY)),
             "tool_version": _shaped(_TOOL_VERSION, v.get("tool_version")),
             "tool_kind": v.get("tool_kind") if v.get("tool_kind") in TOOL_KINDS else None,
             "tool_commit": _shaped(_COMMIT, v.get("tool_commit"))}
@@ -207,6 +227,17 @@ def _read_pc(v: Any) -> dict[str, Any] | None:
 
 def _whole(v: Any) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _nv_from(profile: dict) -> dict[str, Any] | None:
+    """nvidia_settings from the inventory's nvidia_profile: the game's values, or the global profile's when only it
+    was read; None unless it was read."""
+    settings = profile.get("settings")
+    if profile.get("state") != "read" or profile.get("scope") not in NV_SCOPES or not isinstance(settings, dict):
+        return None
+    side = "game" if profile["scope"] == "game" else "global"
+    return {"scope": profile["scope"],
+            "values": {key: s.get(side) for key, s in settings.items() if isinstance(s, dict)}}
 
 
 def pc_facts(inv: dict) -> dict[str, Any]:
@@ -233,6 +264,7 @@ def pc_facts(inv: dict) -> dict[str, Any]:
                      "build": f"{build}.{ubr}" if build is not None and ubr is not None else None,
                      "bios": bios.get("version"), "bios_date": bios.get("date"), "gpus": gpus,
                      **{key: settings.get(key) for key in PC_FLAGS}, "hags": hags,
+                     NV_SETTINGS_KEY: _nv_from(part("nvidia_profile")),
                      "tool_version": tool.get("version"), "tool_kind": tool.get("kind"),
                      "tool_commit": tool.get("commit")})
 

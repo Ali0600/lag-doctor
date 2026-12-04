@@ -28,6 +28,7 @@ from lagdoctor.model import F
 from lagdoctor.report import html, summary
 from lagdoctor.stores import Game
 from lagdoctor.stores import launch as store_launch
+from lagdoctor.winapi import nvapi
 from tests import synth
 
 # A name that would be markup if the page ever parsed it (and an inline handler the page's CSP would block anyway):
@@ -56,6 +57,7 @@ class Demo:
     note: str = ""        # the player's note (watch --note); "": none
     key_at: float | None = None   # when its start key was pressed (M5): the part analysed is KEY_WINDOW_S from it
     folder: str = ""      # its install folder under C:\Games ("": its exe sits in C:\Games itself)
+    nvidia: bool = False  # its PC's made-up NVIDIA driver capped the frame rate (NVIDIA_PROFILE); False: not read
 
 
 # A made-up Unreal game's folder before and after a fan fix: a drop-in DLL and an ASI plugin added, and the settings
@@ -89,11 +91,21 @@ GAME_FILES = {
 }
 
 
+# A made-up NVIDIA driver's settings (the inventory's nvidia_profile, capture/inventory.py): the game has no profile of
+# its own, and the global profile caps every game at 60 FPS; the rest are at the driver's defaults. Both Demo Racer
+# recordings ran under it, so Compare shows it on both sides and Results names no change.
+NVIDIA_PROFILE = {"state": "read", "why": None, "scope": "game", "own_profile": False, "profile": None,
+                  "global_profile": "Base Profile",
+                  "settings": {key: ({"game": 60, "from": "global", "global": 60} if key == "max_fps" else
+                                     {"game": default, "from": "default", "global": default})
+                               for key, (_, default) in nvapi.SETTINGS.items()}}
+
+
 DEMOS = (
     Demo("Demo Racer", "demoracer.exe", "hitch", datetime(2026, 11, 1, 20, 15, 0), files="before",
-         folder="Demo Racer"),
+         folder="Demo Racer", nvidia=True),
     Demo("Demo Racer", "demoracer.exe", "smooth", datetime(2026, 11, 3, 21, 0, 0), files="after", note=MARKUP_NOTE,
-         folder="Demo Racer"),
+         folder="Demo Racer", nvidia=True),
     Demo("Star Planner", "starplanner.exe", "hog", datetime(2026, 11, 2, 18, 30, 0), summary=False),
     Demo(MARKUP_TITLE, MARKUP_EXE, "hitch", datetime(2026, 11, 4, 19, 45, 0), last=True, key_at=4.0),
 )
@@ -102,9 +114,9 @@ DEMOS = (
 # For the README's pictures: the same steps work on it (the harness opens the game whose name holds "Quest").
 PICTURES = (
     Demo("Demo Racer", "demoracer.exe", "hitch", datetime(2026, 11, 1, 20, 15, 0), files="before",
-         folder="Demo Racer"),
+         folder="Demo Racer", nvidia=True),
     Demo("Demo Racer", "demoracer.exe", "smooth", datetime(2026, 11, 3, 21, 0, 0), files="after", note=PLAIN_NOTE,
-         folder="Demo Racer"),
+         folder="Demo Racer", nvidia=True),
     Demo("Star Planner", "starplanner.exe", "hog", datetime(2026, 11, 2, 18, 30, 0)),
     Demo("Night Harbour", "nightharbour.exe", "pace", datetime(2026, 10, 28, 22, 10, 0)),
     Demo("Ember Quest", "emberquest.exe", "hitch-io", datetime(2026, 11, 4, 19, 45, 0), last=True, key_at=4.0),
@@ -185,6 +197,8 @@ def build(home: Path, demos: tuple[Demo, ...] = DEMOS, seconds: float = 30.0) ->
         cap.tool_version = "0.1.0"
         if demo.files:
             cap.inventory = dict(cap.inventory, game=dict(cap.inventory["game"], **GAME_FILES[demo.files]))
+        if demo.nvidia:
+            cap.inventory = dict(cap.inventory, nvidia_profile=json.loads(json.dumps(NVIDIA_PROFILE)))
         cap.note = demo.note or None
         if demo.key_at is not None:      # as watch keeps the press, and analyses the part it measured
             cap.start_key = {"key": "ctrl+alt+s", "registered": True, "window_s": KEY_WINDOW_S, "at": demo.key_at}

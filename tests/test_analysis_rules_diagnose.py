@@ -604,7 +604,8 @@ STATS_KEYS = ("frames duration_s avg_fps low1_fps low01_fps p1_fps median_frame_
               "ping_gw_ms ping_inet_ms ping_server_ms jitter_ms loss_pct steady_fps bound_gpu_ms bound_frame_ms "
               "busiest_thread_pct gpu_ceiling_fps cpu_ceiling_low_fps cpu_ceiling_high_fps cpu_ceiling_from "
               "display_steps_fps next_limit speedup_low speedup_high headroom headroom_note gpu_clock_mhz "
-              "gpu_clock_max_mhz gpu_power_w gpu_power_limit_w gpu_heat_pct gpu_held_by").split()   # DESIGN, stats
+              "gpu_clock_max_mhz gpu_power_w gpu_power_limit_w gpu_heat_pct gpu_held_by fan_cpu_rpm fan_gpu_rpm "
+              "cpu_power_w heat_gpu_w heat_cpu_w heat_temp_c").split()   # DESIGN, stats
 
 
 def test_the_stats_hold_every_key_design_lists():

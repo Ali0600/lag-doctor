@@ -1131,7 +1131,22 @@ def _fans_text(e: _Env, verdict: attribute.FanVerdict | None) -> str | None:
     said = _sentence(f"while {attribute.held_by(e.cap)} held it down, {ran}; the fastest "
                      f"{'it' if len(fans) == 1 else 'they'} ran in {e.part} was {fastest} RPM")
     verdict_text = _fan_verdict_text(e, verdict)
-    return f"{said} {verdict_text}" if verdict_text else said
+    line = f"{said} {verdict_text}" if verdict_text else said
+    watts = _heat_watts_text(e)          # in the last sentence: the console shows a finding's first three lines only
+    return f"{line.removesuffix('.')}; {watts}." if watts else line
+
+
+def _heat_watts_text(e: _Env) -> str:
+    """"from 4 minutes after heat first held it, with the CPU and GPU fans at full speed, the GPU gave off a median
+    62 W at 87 °C and the processor 27 W" (attribute.heat_watts; the processor only where its power was read); ""
+    without the figure. What it gave off says how much heat the cooling carried away at its limit, nothing more."""
+    hot = attribute.heat_watts(e.cap)
+    if hot is None:
+        return ""
+    temp = f" at {hot['temp_c']:.0f} °C" if hot["temp_c"] is not None else ""
+    cpu = f" and the processor {hot['cpu_w']:.0f} W" if hot["cpu_w"] is not None else ""
+    return (f"from {attribute.HEAT_SOAK_S / 60:.0f} minutes after heat first held it, with the CPU and GPU fans at full "
+            f"speed, the GPU gave off a median {hot['gpu_w']:.0f} W{temp}{cpu}")
 
 
 def _fan_names(words: tuple[str, ...]) -> str:

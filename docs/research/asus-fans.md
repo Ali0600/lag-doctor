@@ -286,7 +286,9 @@ code, after the research.
 - As built, the GPU heat finding (`rules._gpu_throttle`) adds one line while heat held the NVIDIA GPU down: each
   fan's median speed over those readings and its fastest in the part analysed, two stray readings left out. Since
   2026-11-19 a second sentence judges the fans within the recording where heat alone held the GPU (section 10); it
-  never scores.
+  never scores. Since 2026-12-03 the line ends with the watts the GPU and the processor gave off at the heat limit
+  while the CPU and GPU fans both read at full speed by that judgement (each reading's own fans, 4 minutes into the
+  hold, 60 readings at least: DESIGN.md, Headroom).
 
 ## 8. Open questions, with what section 9 answered
 

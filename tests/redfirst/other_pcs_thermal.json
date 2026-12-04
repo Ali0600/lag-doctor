@@ -2,17 +2,17 @@
  {
   "name": "no zone: any path that lists no instance counts as no zone",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "                if path in THERMAL_PATHS and query.last_status.get(path) == PDH_NO_DATA:",
+  "old": "                if path in HARDWARE_NOTES and query.last_status.get(path) == PDH_NO_DATA:",
   "new": "                if query.last_status.get(path) == PDH_NO_DATA:",
   "tests": [
-   "tests/test_sysmon_sampler.py::test_only_the_thermal_set_can_be_missing_without_a_failure"
+   "tests/test_sysmon_sampler.py::test_only_a_set_of_hardware_a_pc_may_lack_can_be_missing_without_a_failure"
   ]
  },
  {
   "name": "no zone: any empty thermal read counts as no zone",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "                if path in THERMAL_PATHS and query.last_status.get(path) == PDH_NO_DATA:",
-  "new": "                if path in THERMAL_PATHS:",
+  "old": "                if path in HARDWARE_NOTES and query.last_status.get(path) == PDH_NO_DATA:",
+  "new": "                if path in HARDWARE_NOTES:",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_thermal_zone_that_fails_another_way_is_a_failed_reading"
   ]
@@ -20,7 +20,7 @@
  {
   "name": "no zone: a zone that lists none is never judged absent",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "            if path not in self._zone_read and self._warm_reads and none == self._warm_reads:",
+  "old": "            if path not in self._listed and self._warm_reads and none == self._warm_reads:",
   "new": "            if False:",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_pc_whose_windows_lists_no_thermal_zone_says_so_once_and_stays_ok"
@@ -38,8 +38,8 @@
  {
   "name": "no zone: judged absent when no warm tick read it",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "if path not in self._zone_read and self._warm_reads and none",
-  "new": "if path not in self._zone_read and none",
+  "old": "if path not in self._listed and self._warm_reads and none",
+  "new": "if path not in self._listed and none",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_zone_that_no_tick_after_the_first_could_read_is_not_said_missing"
   ]
@@ -47,8 +47,8 @@
  {
   "name": "no zone: a zone read on the first tick only counts as none",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "            if out[path] and path in THERMAL_PATHS:",
-  "new": "            if self._warm and out[path] and path in THERMAL_PATHS:",
+  "old": "            if listed and path in HARDWARE_NOTES:",
+  "new": "            if self._warm and listed and path in HARDWARE_NOTES:",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_thermal_zone_that_read_and_then_listed_none_missed_those_readings"
   ]
@@ -65,7 +65,7 @@
  {
   "name": "no zone: a missing thermal set kept as a problem",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "                if path in THERMAL_PATHS and st == PDH_CSTATUS_NO_OBJECT:",
+  "old": "                if path in HARDWARE_NOTES and st == PDH_CSTATUS_NO_OBJECT:",
   "new": "                if False:",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_pc_without_the_thermal_counter_set_says_no_zone_and_stays_ok"
@@ -74,8 +74,8 @@
  {
   "name": "no zone: any thermal add error read as no zone",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "                if path in THERMAL_PATHS and st == PDH_CSTATUS_NO_OBJECT:",
-  "new": "                if path in THERMAL_PATHS:",
+  "old": "                if path in HARDWARE_NOTES and st == PDH_CSTATUS_NO_OBJECT:",
+  "new": "                if path in HARDWARE_NOTES:",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_thermal_zone_that_fails_another_way_is_a_failed_reading"
   ]
@@ -83,16 +83,16 @@
  {
   "name": "no zone: any missing counter set read as no zone",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "                if path in THERMAL_PATHS and st == PDH_CSTATUS_NO_OBJECT:",
+  "old": "                if path in HARDWARE_NOTES and st == PDH_CSTATUS_NO_OBJECT:",
   "new": "                if st == PDH_CSTATUS_NO_OBJECT:",
   "tests": [
-   "tests/test_sysmon_sampler.py::test_only_the_thermal_set_can_be_missing_without_a_failure"
+   "tests/test_sysmon_sampler.py::test_only_a_set_of_hardware_a_pc_may_lack_can_be_missing_without_a_failure"
   ]
  },
  {
   "name": "no zone: a missing thermal set never says no zone",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "        absent = set(self._no_zone_set)",
+  "old": "        absent = set(self._no_set)",
   "new": "        absent = set()",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_pc_without_the_thermal_counter_set_says_no_zone_and_stays_ok"
@@ -101,7 +101,7 @@
  {
   "name": "no zone: the note left out",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "            notes.append(NO_ZONE)",
+  "old": "            notes.append(note)",
   "new": "            pass",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_pc_whose_windows_lists_no_thermal_zone_says_so_once_and_stays_ok",
@@ -111,8 +111,8 @@
  {
   "name": "no zone: the note said once for each path",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "            notes.append(NO_ZONE)",
-  "new": "            notes.extend([NO_ZONE] * len(absent))",
+  "old": "for note in dict.fromkeys(HARDWARE_NOTES[path] for path in HARDWARE_NOTES if path in absent):",
+  "new": "for note in [HARDWARE_NOTES[path] for path in HARDWARE_NOTES if path in absent]:",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_pc_whose_windows_lists_no_thermal_zone_says_so_once_and_stays_ok",
    "tests/test_sysmon_sampler.py::test_a_pc_without_the_thermal_counter_set_says_no_zone_and_stays_ok"
@@ -121,8 +121,8 @@
  {
   "name": "no zone: said on every PC",
   "file": "lagdoctor/capture/sysmon.py",
-  "old": "        if absent:\n            notes.append(NO_ZONE)",
-  "new": "        if True:\n            notes.append(NO_ZONE)",
+  "old": "for note in dict.fromkeys(HARDWARE_NOTES[path] for path in HARDWARE_NOTES if path in absent):",
+  "new": "for note in dict.fromkeys(HARDWARE_NOTES[path] for path in HARDWARE_NOTES):",
   "tests": [
    "tests/test_sysmon_sampler.py::test_a_thermal_zone_that_read_and_then_listed_none_missed_those_readings",
    "tests/test_sysmon_sampler.py::test_live_sampler_says_no_thermal_zone_exactly_where_none_is_declared"
@@ -140,8 +140,8 @@
  {
   "name": "no zone: Not measured never names the missing zone",
   "file": "lagdoctor/report/labels.py",
-  "old": "    if _no_thermal_zone(sources.get(\"system\")):",
-  "new": "    if False:",
+  "old": "    for note, line in ((NO_ZONE, NO_ZONE_LINE), (NO_POWER_METER, NO_POWER_LINE)):",
+  "new": "    for note, line in ((NO_POWER_METER, NO_POWER_LINE),):",
   "tests": [
    "tests/test_report.py::test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_both_reports"
   ]
@@ -149,8 +149,8 @@
  {
   "name": "no zone: named under a sampler that did not run cleanly too",
   "file": "lagdoctor/report/labels.py",
-  "old": "    return getattr(st, \"state\", None) == \"ok\" and isinstance(detail, str) and NO_ZONE in detail",
-  "new": "    return isinstance(detail, str) and NO_ZONE in detail",
+  "old": "    return getattr(st, \"state\", None) == \"ok\" and isinstance(detail, str) and note in detail",
+  "new": "    return isinstance(detail, str) and note in detail",
   "tests": [
    "tests/test_report.py::test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_both_reports"
   ]

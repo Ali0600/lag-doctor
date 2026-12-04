@@ -1,0 +1,218 @@
+[
+ {
+  "name": "the power is every meter added up",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    packages = [v for name, v in power.items() if PACKAGE.match(name)]",
+  "new": "    packages = [v for name, v in power.items()]",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter"
+  ]
+ },
+ {
+  "name": "_Total taken in with the packages",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "for name, v in power.items() if PACKAGE.match(name)]",
+  "new": "for name, v in power.items() if PACKAGE.match(name) or name == \"_Total\"]",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter",
+   "tests/test_sysmon_sampler.py::test_a_processor_power_that_was_not_read_is_none_never_0"
+  ]
+ },
+ {
+  "name": "only the first package counted",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "PACKAGE = re.compile(r\"^RAPL_Package\\d+_PKG$\", re.IGNORECASE)",
+  "new": "PACKAGE = re.compile(r\"^RAPL_Package0_PKG$\", re.IGNORECASE)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter"
+  ]
+ },
+ {
+  "name": "a package named in another case is missed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "_PKG$\", re.IGNORECASE)",
+  "new": "_PKG$\")",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter"
+  ]
+ },
+ {
+  "name": "a name that only starts like a package counts",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "_PKG$\", re.IGNORECASE)",
+  "new": "_PKG\", re.IGNORECASE)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter"
+  ]
+ },
+ {
+  "name": "milliwatts read as watts",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    watts = sum(packages) / 1000.0",
+  "new": "    watts = sum(packages)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter",
+   "tests/test_sysmon_sampler.py::test_the_processors_power_bound_is_just_under_1_kw",
+   "tests/test_sysmon_sampler.py::test_the_sampler_records_each_ticks_own_processor_power"
+  ]
+ },
+ {
+  "name": "a meter that read 0 is a reading",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "watts if 0 < watts < CPU_MAX_W else None",
+  "new": "watts if 0 <= watts < CPU_MAX_W else None",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_processor_power_that_was_not_read_is_none_never_0"
+  ]
+ },
+ {
+  "name": "no upper bound",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "watts if 0 < watts < CPU_MAX_W else None",
+  "new": "watts if 0 < watts else None",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_processor_power_that_was_not_read_is_none_never_0"
+  ]
+ },
+ {
+  "name": "a package that failed is skipped",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "    if not packages or any(v is None for v in packages):",
+  "new": "    packages = [v for v in packages if v is not None]\n    if not packages:",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_processor_power_that_was_not_read_is_none_never_0"
+  ]
+ },
+ {
+  "name": "the column never filled",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        row.update(cpu_power_columns(get(E_POWER)))\n",
+  "new": "",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_sampler_records_each_ticks_own_processor_power"
+  ]
+ },
+ {
+  "name": "the meter left out of the query",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "T_TEMP, T_PASSIVE, E_POWER)",
+  "new": "T_TEMP, T_PASSIVE)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_the_counter_list_is_wt_11_1_and_never_a_forbidden_counter",
+   "tests/test_sysmon_sampler.py::test_the_sampler_records_each_ticks_own_processor_power"
+  ]
+ },
+ {
+  "name": "the energy meter is no hardware a PC may lack",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "HARDWARE_NOTES = {T_TEMP: NO_ZONE, T_PASSIVE: NO_ZONE, E_POWER: NO_POWER_METER}",
+  "new": "HARDWARE_NOTES = {T_TEMP: NO_ZONE, T_PASSIVE: NO_ZONE}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_pc_whose_energy_meter_has_no_processor_package_says_so_once_and_stays_ok"
+  ]
+ },
+ {
+  "name": "a meter listing no package counts as listed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "        return any(PACKAGE.match(name) for name in values)",
+  "new": "        return bool(values)",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_pc_whose_energy_meter_has_no_processor_package_says_so_once_and_stays_ok",
+   "tests/test_sysmon_sampler.py::test_a_package_meter_that_read_and_then_went_missed_those_readings"
+  ]
+ },
+ {
+  "name": "meters read without a package never count as none listed",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "            elif self._warm and not listed:",
+  "new": "            elif False:",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_pc_whose_energy_meter_has_no_processor_package_says_so_once_and_stays_ok",
+   "tests/test_sysmon_sampler.py::test_a_package_meter_that_read_and_then_went_missed_those_readings"
+  ]
+ },
+ {
+  "name": "the absent meter's own note left out",
+  "file": "lagdoctor/capture/sysmon.py",
+  "old": "HARDWARE_NOTES = {T_TEMP: NO_ZONE, T_PASSIVE: NO_ZONE, E_POWER: NO_POWER_METER}",
+  "new": "HARDWARE_NOTES = {T_TEMP: NO_ZONE, T_PASSIVE: NO_ZONE, E_POWER: NO_ZONE}",
+  "tests": [
+   "tests/test_sysmon_sampler.py::test_a_pc_whose_energy_meter_has_no_processor_package_says_so_once_and_stays_ok"
+  ]
+ },
+ {
+  "name": "Not measured never names the missing power meter",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    for note, line in ((NO_ZONE, NO_ZONE_LINE), (NO_POWER_METER, NO_POWER_LINE)):",
+  "new": "    for note, line in ((NO_ZONE, NO_ZONE_LINE),):",
+  "tests": [
+   "tests/test_report.py::test_a_pc_with_no_processor_power_meter_says_its_power_was_not_read_once_in_both_reports"
+  ]
+ },
+ {
+  "name": "the column has no label",
+  "file": "lagdoctor/report/labels.py",
+  "old": "    \"cpu_power_w\": (\"processor power, the whole chip\", \"W\"),\n",
+  "new": "",
+  "tests": [
+   "tests/test_watts.py::test_the_processors_power_column_is_labelled_in_plain_words",
+   "tests/test_app_views.py::test_every_model_column_but_t_is_charted_with_a_label_or_listed_as_not_charted"
+  ]
+ },
+ {
+  "name": "the analysis takes a meter that read 0",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "if when is not None and x is not None and 0 < x < CPU_MAX_W:",
+  "new": "if when is not None and x is not None and 0 <= x < CPU_MAX_W:",
+  "tests": [
+   "tests/test_watts.py::test_the_analysis_reads_only_a_processor_power_over_0_and_under_1_kw",
+   "tests/test_watts.py::test_without_a_processor_power_reading_the_stat_is_none"
+  ]
+ },
+ {
+  "name": "the analysis takes any power past 0",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "if when is not None and x is not None and 0 < x < CPU_MAX_W:",
+  "new": "if when is not None and x is not None and 0 < x:",
+  "tests": [
+   "tests/test_watts.py::test_the_analysis_reads_only_a_processor_power_over_0_and_under_1_kw"
+  ]
+ },
+ {
+  "name": "the diagnosis keeps no processor power",
+  "file": "lagdoctor/analysis/diagnose.py",
+  "old": "    stats.update(attribute.cpu_power_stats(cap))\n",
+  "new": "",
+  "tests": [
+   "tests/test_watts.py::test_the_diagnosis_keeps_the_processors_median_power_and_the_summary_carries_it"
+  ]
+ },
+ {
+  "name": "the summary leaves the processor's power out",
+  "file": "lagdoctor/report/summary.py",
+  "old": "WATT_NUMBERS = (\"cpu_power_w\", \"heat_gpu_w\", \"heat_cpu_w\", \"heat_temp_c\")",
+  "new": "WATT_NUMBERS = (\"heat_gpu_w\", \"heat_cpu_w\", \"heat_temp_c\")",
+  "tests": [
+   "tests/test_watts.py::test_the_diagnosis_keeps_the_processors_median_power_and_the_summary_carries_it"
+  ]
+ },
+ {
+  "name": "Compare reads a missing part as 0 W",
+  "file": "lagdoctor/app/views.py",
+  "old": "        cpu, gpu = number(n.get(\"cpu_power_w\")), number(n.get(\"gpu_power_w\"))",
+  "new": "        cpu, gpu = number(n.get(\"cpu_power_w\")) or 0.0, number(n.get(\"gpu_power_w\")) or 0.0",
+  "tests": [
+   "tests/test_watts.py::test_compare_puts_each_recordings_processor_and_gpu_power_side_by_side",
+   "tests/test_app_views.py::test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_was"
+  ]
+ },
+ {
+  "name": "Compare shows no power row",
+  "file": "lagdoctor/app/views.py",
+  "old": "                    said(\"Power drawn (median)\", drawn(na), drawn(nb)),\n",
+  "new": "",
+  "tests": [
+   "tests/test_watts.py::test_compare_puts_each_recordings_processor_and_gpu_power_side_by_side"
+  ]
+ }
+]

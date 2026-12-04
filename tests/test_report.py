@@ -14,6 +14,7 @@ from lagdoctor.analysis.diagnose import diagnose
 from lagdoctor.model import (F, N, S, Capture, Diagnosis, Evidence, Finding, FixSuggestion, LagEvent,
                              SeriesBuilder, SourceStatus)
 from lagdoctor.report import charts, console, html as html_report, labels
+from lagdoctor.winapi import nvapi
 from lagdoctor.winapi import power as winapi_power
 from tests import synth
 
@@ -210,6 +211,28 @@ def test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_
     assert labels.NO_ZONE_LINE in labels.not_measured(cap.sources, d.measured)
     for other in (SourceStatus("ok", "120 rows at 4 Hz"), SourceStatus("partial", NO_ZONE)):
         assert labels.NO_ZONE_LINE not in labels.not_measured({"system": other}, {}), other
+
+
+def test_a_pc_with_no_processor_power_meter_says_its_power_was_not_read_once_in_both_reports():
+    # As the thermal zone: only the ok sampler's own note knows the meter is missing, and each line shows once, in the
+    # order the sampler's notes give
+    from lagdoctor.capture.sysmon import NO_POWER_METER, NO_ZONE
+    line = ("the processor's power (Windows' energy meter): this PC has none: Windows lists no power meter for its "
+            "processor")
+    cap = make_capture()
+    cap.sources["system"] = SourceStatus("ok", f"120 rows at 4 Hz; {NO_POWER_METER}")
+    d = diagnose(cap)
+    text = " ".join(console.render(d, cap, width=300).split())
+    page = " ".join(_visible(html_report.render(d, cap)).split())
+    for out in (text, page):
+        assert out.count(line) == 1, out
+        assert "heat limit (ACPI thermal zone)" not in out and "the system sampler" not in out
+    assert labels.not_measured(cap.sources, d.measured).count(labels.NO_POWER_LINE) == 1
+    assert labels.NO_ZONE_LINE not in labels.not_measured(cap.sources, d.measured)
+    both = {"system": SourceStatus("ok", f"120 rows at 4 Hz; {NO_ZONE}; {NO_POWER_METER}")}
+    assert labels.not_measured(both, {}) == [labels.NO_ZONE_LINE, labels.NO_POWER_LINE]
+    for other in (SourceStatus("ok", "120 rows at 4 Hz"), SourceStatus("partial", NO_POWER_METER)):
+        assert labels.NO_POWER_LINE not in labels.not_measured({"system": other}, {}), other
 
 
 def _absence_cases():
@@ -723,6 +746,96 @@ def test_the_pc_details_name_the_windows_update_the_bios_and_each_gpus_driver():
             "dated 20 Jan 2026</td></tr>") in pc
     # NVIDIA's own number is the NVIDIA GPU's alone; a driver whose date was not read is named without one.
     assert "<tr><th>GPU</th><td>UHD, integrated, 128 MB; driver 31.0.101.5555</td></tr>" in pc
+
+
+NV_ROW = "<tr><th>NVIDIA driver settings</th><td>"
+
+
+def nv_settings(game: dict, glob: dict, came_from: dict) -> dict:
+    """The inventory's nvidia_profile settings: each at the driver's default (NvApiDriverSettings.h's _DEFAULT) but
+    those given for the game and the global profile."""
+    defaults = {k: d for k, (_, d) in nvapi.SETTINGS.items()}
+    return {k: {"game": game.get(k, d), "from": came_from.get(k, "default"), "global": glob.get(k, d)}
+            for k, d in defaults.items()}
+
+
+def test_the_pc_details_name_the_nvidia_settings_that_applied_and_where_each_came_from():
+    cap = make_capture()
+    cap.inventory["nvidia_profile"] = {
+        "state": "read", "why": None, "scope": "game", "own_profile": True, "profile": "<b>Quest</b>",
+        "global_profile": "Base Profile",
+        "settings": nv_settings({"max_fps": 40, "vsync": 0x47814940}, {"max_fps": 40},
+                                {"max_fps": "global", "vsync": "game"})}
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    # the profile's name is text from the driver's own file: on the page as text, never as markup
+    assert (NV_ROW + "The game has its own profile (&lt;b&gt;Quest&lt;/b&gt;). For this game: Max Frame Rate 40 (the "
+            "global profile), Vertical sync forced on (its own profile). Global profile (Base Profile): Max Frame "
+            "Rate 40.</td></tr>") in pc and "<b>Quest" not in pc
+    cap.inventory["nvidia_profile"].update(own_profile=False, profile=None,
+                                           settings=nv_settings({}, {}, {}))
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert (NV_ROW + "The game has no profile of its own. For this game: all at the driver&#x27;s defaults. Global "
+            "profile (Base Profile): all at the driver&#x27;s defaults.</td></tr>") in pc
+
+
+def test_an_nvidia_setting_that_was_not_read_is_named_and_never_counted_as_at_its_default():
+    cap = make_capture()
+    settings = nv_settings({}, {}, {})
+    settings["max_fps"] = {"game": None, "from": None, "global": None}      # a value that is not a number
+    cap.inventory["nvidia_profile"] = {
+        "state": "read", "why": None, "scope": "game", "own_profile": False, "profile": None,
+        "global_profile": "Base Profile", "settings": settings}
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert (NV_ROW + "The game has no profile of its own. For this game: not read: Max Frame Rate. Global profile "
+            "(Base Profile): not read: Max Frame Rate.</td></tr>") in pc and "driver&#x27;s defaults" not in pc
+    # after the settings read and changed; a setting missing from the record (another build's) was not read either
+    settings = nv_settings({"vsync": 0x47814940}, {}, {"vsync": "game"})
+    settings["max_fps"]["game"] = None
+    del settings["gsync"]
+    cap.inventory["nvidia_profile"].update(own_profile=True, profile="Ember Quest", settings=settings)
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert (NV_ROW + "The game has its own profile (Ember Quest). For this game: Vertical sync forced on (its own "
+            "profile), not read: Max Frame Rate, G-SYNC. Global profile (Base Profile): not read: G-SYNC."
+            "</td></tr>") in pc
+
+
+def test_without_the_games_program_the_report_says_only_the_global_profile_was_read():
+    cap = make_capture()
+    settings = nv_settings({}, {"vsync": 0x08416747}, {})
+    cap.inventory["nvidia_profile"] = {
+        "state": "read", "why": None, "scope": "global", "own_profile": None, "profile": None,
+        "global_profile": "Base Profile",
+        "settings": {k: dict(s, game=None, **{"from": None}) for k, s in settings.items()}}
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert (NV_ROW + "Only the global profile was read: the game&#x27;s program was not known. Global profile (Base "
+            "Profile): Vertical sync forced off.</td></tr>") in pc
+
+
+@pytest.mark.parametrize("profile, errors, said", [
+    ({"state": "unavailable", "why": "no NVIDIA driver: nvapi64.dll is not in the Windows system folder",
+      "scope": None, "own_profile": None, "profile": None, "global_profile": None, "settings": None}, {},
+     "not read: no NVIDIA driver: nvapi64.dll is not in the Windows system folder"),
+    (None, {"nvidia_profile": "TimeoutError: NVIDIA's driver settings took over 5 s to read"},
+     "not read: NVIDIA&#x27;s driver settings took over 5 s to read"),
+    (None, {}, "not read"),
+])
+def test_nvidia_settings_that_were_not_read_say_why(profile, errors, said):
+    cap = make_capture()
+    cap.inventory["nvidia_profile"] = profile
+    cap.inventory["errors"] = errors
+    assert f"{NV_ROW}{said}</td></tr>" in section(html_report.render(make_diagnosis(), cap), "This PC")
+
+
+def test_the_nvidia_words_cover_every_setting_and_every_value_the_header_names():
+    assert set(labels.NVIDIA_NAMES) == set(nvapi.SETTINGS)
+    for key, names in nvapi.VALUES.items():
+        assert set(labels.NVIDIA_WORDS[key]) == set(names.values()), key
+    assert set(labels.NVIDIA_ZERO) == set(nvapi.RANGES)
+    assert [labels.nvidia_value_text("max_fps", v) for v in (0, 40, 1023, 5000, None, True, -1)] == [
+        "off", "40", "1023", "5000", "not read", "not read", "not read"]
+    assert labels.nvidia_value_text("prerender", 0) == "set by the game"
+    assert labels.nvidia_value_text("vsync", 0x18888888) == "Fast Sync"
+    assert labels.nvidia_value_text("optimus", 0x80000001) == "2147483649"      # bits the header names no value of
 
 
 def test_an_older_captures_pc_details_read_as_they_did():

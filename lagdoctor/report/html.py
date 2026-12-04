@@ -615,6 +615,9 @@ def _pc(cap: Capture) -> str:
                                  f"{_yes_no(st.get('hags'))}; windowed-game optimisations "
                                  f"{_yes_no(st.get('windowed_optimizations'))}; memory integrity "
                                  f"{_yes_no(st.get('memory_integrity'))}"))
+    if "nvidia_profile" in inv:          # a capture from before lag-doctor read NVIDIA's driver settings has none
+        rows.append(("NVIDIA driver settings", labels.nvidia_profile_text(
+            inv["nvidia_profile"], _dict(inv.get("errors")).get("nvidia_profile"))))
     game = _dict(inv.get("game"))
     if game:
         date = labels.date_text(game.get("exe_modified"))

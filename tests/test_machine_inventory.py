@@ -13,6 +13,7 @@ import os
 import struct
 import subprocess
 import sys
+import threading
 import time
 import winreg
 from ctypes import wintypes
@@ -25,7 +26,9 @@ import pytest
 from lagdoctor.capture import gamefiles, inventory
 from lagdoctor.fixes.base import ABSENT
 from lagdoctor.fixes.registry import dword, sz
-from lagdoctor.winapi import display, dxgi, power, storage
+from lagdoctor.winapi import display, dxgi, nvapi, power, storage
+
+REAL_NVIDIA_READ = nvapi.read
 
 POWERSHELL = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" \
     / "powershell.exe"
@@ -53,6 +56,31 @@ DROP_INS = {"folder": r"D:\SteamLibrary\steamapps\common\Some Game", "more": 0,
                        "bytes": 2048, "modified": "2026-11-01T10:00:00+00:00", "sha256": "a" * 64, "why": None}]}
 NOT_UNREAL = {"found": False, "project": None, "looked_in": [], "config": [], "config_more": 0, "mods": [],
               "mods_more": 0}
+# A made-up NVIDIA driver (winapi/nvapi.read's answer, tested on a stand-in library in tests/test_nvapi.py): the global
+# profile caps the frame rate at 60, and the game has a profile of its own that forces vertical sync on.
+FPS, VSYNC = nvapi.SETTINGS["max_fps"][0], nvapi.SETTINGS["vsync"][0]
+FORCE_ON, PASSIVE = 0x47814940, 0x60925292          # NvApiDriverSettings.h: VSYNCMODE_FORCEON, VSYNCMODE_PASSIVE
+
+
+def nv_answer(exe, ids, game=None, glob=None, found=True):
+    glob = {FPS: {"value": 60, "location": 0}} if glob is None else glob
+    game = {VSYNC: {"value": FORCE_ON, "location": 0}} if game is None else game
+    return {"load_s": 0.27, "global": {"name": "Base Profile", "settings": {i: glob.get(i) for i in ids}},
+            "game": None if exe is None else {"found": found, "name": "Some Game" if found else None,
+                                              "settings": {i: game.get(i) for i in ids} if found else None}}
+
+
+def nv_defaults(**changed) -> dict:
+    """nvidia_profile's settings with each at the driver's default, but those given."""
+    out = {key: {"game": d, "from": "default", "global": d} for key, (_, d) in nvapi.SETTINGS.items()}
+    out.update(changed)
+    return out
+
+
+NV_PROFILE = {"state": "read", "why": None, "scope": "game", "own_profile": True, "profile": "Some Game",
+              "global_profile": "Base Profile",
+              "settings": nv_defaults(max_fps={"game": 60, "from": "global", "global": 60},
+                                      vsync={"game": FORCE_ON, "from": "game", "global": PASSIVE})}
 
 
 def guard_child(script: str) -> list[str]:
@@ -103,6 +131,9 @@ def machine(monkeypatch, reg_sandbox):
         "unreal_for", []).append((exe, prints)) or dict(NOT_UNREAL))
     # The build lag-doctor says it is (lagdoctor/build.py, tested on made-up trees): never this checkout's .git.
     monkeypatch.setattr(inventory.own_build, "identity", lambda root=None: dict(MADE_UP_BUILD))
+    # A made-up NVIDIA driver: never this PC's own settings (tests/conftest.py fails a test that reaches them).
+    monkeypatch.setattr(nvapi, "read", lambda exe, ids: state.setdefault("nvidia_for", []).append(
+        (exe, list(ids))) or nv_answer(exe, ids))
     reg = reg_sandbox
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "ProductName", sz("Windows 10 Home"))
     reg.set("HKLM", inventory.NT_CURRENT_VERSION, "UBR", dword(4321))
@@ -136,6 +167,7 @@ DESIGN_KEYS = {
     "game": {"exe", "drive", "media", "free_gb", "gpu_preference", "monitor_device", "launcher", "exe_bytes",
              "exe_modified", "drop_ins", "unreal"},
     "oem": {"tools"},
+    "nvidia_profile": {"state", "why", "scope", "own_profile", "profile", "global_profile", "settings"},
 }
 
 
@@ -143,7 +175,10 @@ def test_collect_returns_every_design_key(machine):
     inv = collect(machine, {"exe": EXE, "monitor_device": PANEL["device"], "adapter_luid": NVIDIA["luid"]},
                   ["explorer.exe"])
     assert set(inv) == {"os", "cpu", "ram_gb", "laptop", "bios", "lagdoctor", "adapters", "displays", "power",
-                        "settings", "game", "oem", "network", "nvidia", "fans", "errors"}
+                        "settings", "game", "oem", "nvidia_profile", "network", "nvidia", "fans", "errors"}
+    # NVIDIA's driver settings for the game's exe: every recorded setting, each asked for once by its id
+    assert inv["nvidia_profile"] == NV_PROFILE
+    assert machine["nvidia_for"] == [(EXE, [sid for sid, _ in nvapi.SETTINGS.values()])]
     from lagdoctor import __version__
     assert inv["lagdoctor"] == {"version": __version__, **MADE_UP_BUILD}       # which build made the recording
     assert inv["fans"] is None                       # the session fills it from the fans collector
@@ -185,6 +220,105 @@ def test_without_a_target_the_game_is_unknown_and_oem_not_checked(machine):
     assert inv["game"] == dict.fromkeys(DESIGN_KEYS["game"])
     assert inv["oem"] == {"tools": None}                             # not checked, which is not "none found"
     assert inv["settings"]["hags"] is True                           # no game adapter: the discrete one's
+    # No program to look up: the global profile alone was read, and the record says so (scope "global")
+    assert machine["nvidia_for"][0][0] is None
+    assert inv["nvidia_profile"] == {"state": "read", "why": None, "scope": "global", "own_profile": None,
+                                     "profile": None, "global_profile": "Base Profile",
+                                     "settings": {key: {"game": None, "from": None, "global": s["global"]}
+                                                  for key, s in NV_PROFILE["settings"].items()}}
+    assert inv["errors"] == {}
+
+
+@pytest.mark.parametrize("target", [{"exe": "Game.exe"}, {"exe": None}, {"exe": 5}, {"exe": "C:\\Game\0.exe"}, {}])
+def test_without_a_whole_exe_path_only_the_global_profile_is_read(machine, target):
+    assert collect(machine, target)["nvidia_profile"]["scope"] == "global" and machine["nvidia_for"][0][0] is None
+
+
+# ======================================================================== NVIDIA's driver settings
+
+GAME_SET, GLOBAL_SET = {"value": 30, "location": 0}, {"value": 60, "location": 0}
+
+
+@pytest.mark.parametrize("game, glob, found, want", [
+    # set in the game's own profile: the game's, over the global profile's
+    ({FPS: GAME_SET}, {FPS: GLOBAL_SET}, True, {"game": 30, "from": "game", "global": 60}),
+    # not set in the game's own profile: the global profile's applies
+    ({}, {FPS: GLOBAL_SET}, True, {"game": 60, "from": "global", "global": 60}),
+    # a program without a profile of its own runs on the global profile
+    ({FPS: GAME_SET}, {FPS: GLOBAL_SET}, False, {"game": 60, "from": "global", "global": 60}),
+    # set nowhere: the driver's default, NVIDIA's header's (FRL_FPS_DEFAULT, off)
+    ({}, {}, True, {"game": 0, "from": "default", "global": 0}),
+    ({}, {}, False, {"game": 0, "from": "default", "global": 0}),
+    # a value the game's profile gives from elsewhere is placed by its location
+    ({FPS: {"value": 60, "location": 1}}, {FPS: GLOBAL_SET}, True, {"game": 60, "from": "global", "global": 60}),
+    ({FPS: {"value": 60, "location": 2}}, {}, True, {"game": 60, "from": "global", "global": 0}),
+    ({FPS: {"value": 0, "location": 3}}, {FPS: {"value": 0, "location": 3}}, True,
+     {"game": 0, "from": "default", "global": 0}),
+    # a setting that is no number is not read, never a value
+    ({FPS: {"value": None, "location": 0}}, {FPS: GLOBAL_SET}, True, {"game": None, "from": None, "global": 60}),
+    ({}, {FPS: {"value": None, "location": 0}}, False, {"game": None, "from": None, "global": None}),
+])
+def test_each_nvidia_setting_names_where_its_value_came_from(game, glob, found, want):
+    p = inventory.nvidia_profile(nv_answer(EXE, [sid for sid, _ in nvapi.SETTINGS.values()], game, glob, found))
+    assert p["settings"]["max_fps"] == want
+    assert (p["state"], p["scope"], p["own_profile"]) == ("read", "game", found)
+    assert p["profile"] == ("Some Game" if found else None) and p["global_profile"] == "Base Profile"
+
+
+def test_a_pc_without_an_nvidia_driver_reads_unavailable_and_reports_no_error(machine, monkeypatch, tmp_path):
+    # The real reader, with the library where this PC has none: CI's runner has no NVIDIA driver, and its live
+    # collect must stay without errors.
+    monkeypatch.setattr(nvapi, "read", REAL_NVIDIA_READ)
+    monkeypatch.setattr(nvapi, "dll_path", lambda: str(tmp_path / "nvapi64.dll"))
+    inv = collect(machine, {"exe": EXE})
+    assert inv["nvidia_profile"] == inventory.nvidia_unavailable(
+        "no NVIDIA driver: nvapi64.dll is not in the Windows system folder")
+    assert inv["errors"] == {}
+
+
+def test_a_driver_that_finds_no_nvidia_gpu_reads_unavailable_too(machine, monkeypatch):
+    def none_found(exe, ids):
+        raise nvapi.Unavailable("the NVIDIA driver found no NVIDIA GPU")
+    monkeypatch.setattr(nvapi, "read", none_found)
+    inv = collect(machine, {"exe": EXE})
+    assert (inv["nvidia_profile"]["state"], inv["nvidia_profile"]["why"]) == (
+        "unavailable", "the NVIDIA driver found no NVIDIA GPU")
+    assert inv["nvidia_profile"]["settings"] is None and inv["errors"] == {}
+
+
+def test_a_failed_nvidia_read_is_reported_and_the_rest_still_arrive(machine, monkeypatch):
+    def broken(exe, ids):
+        raise nvapi.NvapiError(-1, "NvAPI_DRS_LoadSettings", "made-up error")
+    monkeypatch.setattr(nvapi, "read", broken)
+    inv = collect(machine, {"exe": EXE})
+    assert inv["nvidia_profile"] is None
+    assert inv["errors"] == {"nvidia_profile": "NvapiError: NvAPI_DRS_LoadSettings failed: made-up error (NVAPI "
+                                               "status -1)"}
+    assert inv["game"]["exe"] == EXE and inv["power"]["scheme_name"] == "Silent"
+
+
+def test_a_hung_nvidia_read_is_given_up_at_its_deadline(machine, monkeypatch):
+    # A call into the driver cannot be stopped: the inventory stops waiting for it, and the thread ends once it returns
+    release, ended = threading.Event(), threading.Event()
+
+    def hung(exe, ids):
+        try:
+            release.wait(5.0)                     # bounded: with the deadline gone, collect would wait this long
+            return nv_answer(exe, ids)
+        finally:
+            ended.set()
+    monkeypatch.setattr(inventory, "NVIDIA_PROFILE_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(nvapi, "read", hung)
+    start = time.monotonic()
+    try:
+        inv = collect(machine, {"exe": EXE})
+        elapsed = time.monotonic() - start
+    finally:
+        release.set()
+    assert elapsed < 2.0, f"collect took {elapsed:.1f} s; the 0.3 s deadline was not kept"
+    assert inv["nvidia_profile"] is None
+    assert inv["errors"] == {"nvidia_profile": "TimeoutError: NVIDIA's driver settings took over 0.3 s to read"}
+    assert ended.wait(5.0), "the read's thread never ended"
 
 
 @pytest.mark.parametrize("key, name, value, field", [
@@ -503,7 +637,14 @@ def test_live_ram_is_the_figure_psutil_gave():
     assert inventory._ram_gb() == round(psutil.virtual_memory().total / 2**30, 1)
 
 
-def test_live_power_read_again_is_the_same_read_as_the_inventorys():
+@pytest.fixture
+def no_nvidia_library(monkeypatch, tmp_path):
+    """A live collect reads NVIDIA's driver settings as a PC without the library does (the real reader's own check),
+    here and on CI alike: this PC's own settings are tests/test_nvapi_live.py's."""
+    monkeypatch.setattr(nvapi, "dll_path", lambda: str(tmp_path / "nvapi64.dll"))
+
+
+def test_live_power_read_again_is_the_same_read_as_the_inventorys(no_nvidia_library):
     # what the session reads as a recording stops (inventory power_end): the start's own section, read again, so the
     # analysis compares like with like. Read-only; the settings rarely move between the two reads, and each that did
     # would show in this test as a wrong value, so the comparison is of the slow-moving ones only.
@@ -514,9 +655,10 @@ def test_live_power_read_again_is_the_same_read_as_the_inventorys():
         assert again[key] == start[key], key
 
 
-def test_live_collect_agrees_with_independent_readouts():
+def test_live_collect_agrees_with_independent_readouts(no_nvidia_library):
     inv = inventory.collect({"exe": sys._base_executable})
     assert inv["errors"] == {}
+    assert inv["nvidia_profile"]["state"] == "unavailable"          # no library: a fact of the PC, never an error
     cim = json.loads(subprocess.run(
         [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-NoLogo", "-Command",
          "$b = Get-CimInstance Win32_BIOS; $v = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'; "

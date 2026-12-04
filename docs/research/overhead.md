@@ -416,7 +416,10 @@ Microsoft's D3DDDI_ESCAPEFLAGS page; whether NVML's escapes are flagged so is un
   own process would still be unmeasured. LagLab is OpenGL and not PCL-instrumented, so even that would not test
   section 5.1.
 - **The tracker live**, the tracker's event rate during a download, and the console window's drawing cost.
-- **Power**: package watts and C-state residency need a driver or an administrator.
+- **Power**: C-state residency needs a driver or an administrator. Package watts do not: Windows' energy meter
+  (`\Energy Meter(*)\Power`) read them unelevated on this laptop (2026-12-03), and the system sampler records them
+  since (`cpu_power_w`). Adding that counter raised the PDH collect's median by 0.1 to 0.6 ms (windows-telemetry.md
+  11.1); its effect on the frames is not measured.
 - **Other games and frame rates**: the real-recording figures are one game at about 56 FPS with VSync on 91 % of
   frames.
 - **Section 5.1's risk**, no longer lag-doctor's since the flag was dropped: measuring it needs a game built with PC

@@ -138,6 +138,14 @@ FAN_SLOW_RPM = 4_000.0       # held back under this while hot: under 3/4 of the 
 FAN_STEADY_SHARE = 0.9       # near its fastest: a median while hot of at least this share of it
 FAN_SLOWED_SHARE = 0.75      # held back: a median while hot under this share of it
 FANS_TOPPED = (C.CPU_FAN_RPM, C.GPU_FAN_RPM)   # the fans FAN_TOP_MIN_RPM holds for: a middle fan tops out higher
+CPU_MAX_W = 1000.0           # [inferred] a processor package drawing 1 kW or more is corrupt (sysmon.CPU_MAX_W)
+# The watts given off while heat held the NVIDIA GPU with the CPU and GPU fans at full speed (heat_watts). In real
+# recordings of a laptop GPU held by heat (read 2026-12-03) its watts fell over the first 4 to 6 minutes of the hold,
+# the first minutes 5 to 10 W high, so a short recording would look like a better cooler: the figure counts readings
+# from HEAT_SOAK_S after the first one that named heat, and needs HEAT_MIN_READINGS of them.
+HEAT_SOAK_S = 240.0
+HEAT_MIN_READINGS = 60       # a minute of NVML's readings, one a second
+CPU_JOIN_S = 1.0             # a reading's processor watts: the mean of the system rows in (t - 1 s, t], NVML's period
 
 CPU_SIDE = ("game_cpu_spike", "asset_streaming", "memory_paging", "background_cpu", "cpu_throttle")
 GPU_SIDE = ("gpu_throttle", "vram_overflow")
@@ -453,16 +461,19 @@ def nvidia_depth(cap: Capture, keep: Callable[[Any], bool] | None = None) -> dic
 
 NVIDIA_STATS = {"gpu_clock_mhz": "clock_mhz", "gpu_clock_max_mhz": "clock_max_mhz", "gpu_power_w": "power_w",
                 "gpu_power_limit_w": "power_limit_w"}
+HEAT_STATS = {"heat_gpu_w": "gpu_w", "heat_cpu_w": "cpu_w", "heat_temp_c": "temp_c"}     # heat_watts' figures
 
 
 def nvidia_stats(cap: Capture) -> dict[str, float | None]:
     """Diagnosis.stats' NVIDIA keys (DESIGN): nvidia_depth over every reading that is not idle; gpu_heat_pct, the
     share of the time heat or the HW power brake held the GPU down (heat_share, gpu_throttle's own figure), and
-    gpu_held_by, which of them its reasons named (held_by); each None without its readings."""
+    gpu_held_by, which of them its reasons named (held_by); and the watts given off at the heat limit with the fans
+    at full speed (heat_watts); each None without its readings."""
     d = nvidia_depth(cap) or {}
     heat = heat_share(cap)
+    hot = heat_watts(cap) or {}
     return {**{key: d.get(part) for key, part in NVIDIA_STATS.items()}, "gpu_heat_pct": heat[1] if heat else None,
-            "gpu_held_by": held_by(cap) if heat else None}
+            "gpu_held_by": held_by(cap) if heat else None, **{key: hot.get(part) for key, part in HEAT_STATS.items()}}
 
 
 def fan_readings(cap: Capture) -> dict[str, list[tuple[float, float]]]:
@@ -499,16 +510,19 @@ def fans_while(cap: Capture, keep: Callable[[Any], bool]) -> list[tuple[str, flo
         if not pairs or not when:
             continue
         times = [p[0] for p in pairs]
-        near = []
-        for w in when:
-            k = bisect.bisect_left(times, w)
-            best = min((j for j in (k - 1, k) if 0 <= j < len(pairs)), key=lambda j: abs(times[j] - w))
-            if abs(times[best] - w) <= FAN_NEAR_S:
-                near.append(pairs[best][1])
+        near = [x for w in when if (x := _fan_near(times, pairs, w)) is not None]
         if near:
             med = st.median(near)
             out.append((words, med, max(med, fan_fastest([p[1] for p in pairs]))))
     return out
+
+
+def _fan_near(times: list[float], pairs: list[tuple[float, float]], w: float) -> float | None:
+    """The speed of a fan's reading nearest to time `w` (`times` its readings' times, in order), when it is within
+    FAN_NEAR_S of it; else None."""
+    k = bisect.bisect_left(times, w)
+    best = min((j for j in (k - 1, k) if 0 <= j < len(pairs)), key=lambda j: abs(times[j] - w))
+    return pairs[best][1] if abs(times[best] - w) <= FAN_NEAR_S else None
 
 
 def fan_fastest(speeds: list[float]) -> float:
@@ -563,6 +577,75 @@ def fan_stats(cap: Capture) -> dict[str, float | None]:
     readings = fan_readings(cap)
     return {key: (st.median([x for _, x in readings[col]]) if col in readings else None)
             for key, col in FAN_STATS.items()}
+
+
+def cpu_power_readings(cap: Capture) -> list[tuple[float, float]]:
+    """(t, watts) of every system row with a real time and a processor power over 0 and under CPU_MAX_W, in time
+    order: one past the bound is corrupt, and 0 is a meter that was not read, so both are missing."""
+    system = cap.system if isinstance(cap.system, dict) else {}
+    t, v = fa._col(system, S.T), fa._col(system, S.CPU_POWER_W)
+    out = []
+    for i, ti in enumerate(t):
+        when, x = fa._bounded(ti), fa._num(fa._at(v, i))
+        if when is not None and x is not None and 0 < x < CPU_MAX_W:
+            out.append((float(when), float(x)))
+    return sorted(out)
+
+
+def cpu_power_stats(cap: Capture) -> dict[str, float | None]:
+    """Diagnosis.stats' processor key (DESIGN): cpu_power_w, the median processor package power over the capture (or
+    part); None without readings, as in a capture from before the column."""
+    watts = [x for _, x in cpu_power_readings(cap)]
+    return {"cpu_power_w": st.median(watts) if watts else None}
+
+
+def heat_watts(cap: Capture) -> dict[str, Any] | None:
+    """The watts given off while heat held the NVIDIA GPU down with the CPU and GPU fans at full speed, over the NVIDIA
+    readings that named heat (heat_named) and not gpu_idle, came HEAT_SOAK_S or more after the first such reading of
+    the capture (or part), drew a power, and whose CPU and GPU fans each read, at their nearest reading within
+    FAN_NEAR_S, at full speed by fan_verdict's own measure: FAN_STEADY_SHARE of the fan's fastest (fan_fastest) and
+    FAN_TOP_MIN_RPM or more. With HEAT_MIN_READINGS of them or more: {"gpu_w": their median nv_power_w, "temp_c": their
+    median nv_temp_c (None without one), "cpu_w": the median over them of each one's mean processor power in
+    (t - CPU_JOIN_S, t] (None without the column's readings there), "readings": how many}; else None. Only where
+    fan_verdict judged the fans "full", which it does only where heat alone held the GPU: where the power brake or
+    NVIDIA's HW slowdown was named, or the fans were held back or cannot be told, the watts would not measure the
+    cooler at its limit, so None."""
+    judged = fan_verdict(cap)
+    if judged is None or judged.kind != "full":
+        return None
+    gpu = cap.gpu if isinstance(cap.gpu, dict) else {}
+    t, why = fa._col(gpu, G.T), fa._col(gpu, G.REASONS)
+    hot = [(when, i) for i, ti in enumerate(t) if (when := fa._bounded(ti)) is not None
+           and not idle_named(fa._at(why, i)) and heat_named(fa._at(why, i))]
+    readings = fan_readings(cap)
+    if not hot or any(col not in readings for col in FANS_TOPPED):
+        return None
+    fans = []
+    for col in FANS_TOPPED:
+        pairs = readings[col]
+        floor = max(FAN_STEADY_SHARE * fan_fastest([x for _, x in pairs]), FAN_TOP_MIN_RPM)
+        fans.append(([p[0] for p in pairs], pairs, floor))
+    soaked = min(when for when, _ in hot) + HEAT_SOAK_S
+    watts, temps = fa._col(gpu, G.POWER_W), fa._col(gpu, G.TEMP_C)
+    kept = []
+    for when, i in hot:
+        power = _nv_value(fa._at(watts, i), NV_MAX_W)
+        if when < soaked or power is None:
+            continue
+        if all((x := _fan_near(times, pairs, when)) is not None and x >= floor for times, pairs, floor in fans):
+            kept.append((when, power, read(G.TEMP_C, fa._at(temps, i))))
+    if len(kept) < HEAT_MIN_READINGS:
+        return None
+    cpu = cpu_power_readings(cap)
+    cpu_t = [when for when, _ in cpu]
+    means = []
+    for when, _, _ in kept:
+        lo, hi = bisect.bisect_right(cpu_t, when - CPU_JOIN_S), bisect.bisect_right(cpu_t, when)
+        if hi > lo:
+            means.append(math.fsum(x for _, x in cpu[lo:hi]) / (hi - lo))
+    temp = [c for _, _, c in kept if c is not None]
+    return {"gpu_w": st.median([p for _, p, _ in kept]), "temp_c": st.median(temp) if temp else None,
+            "cpu_w": st.median(means) if means else None, "readings": len(kept)}
 
 
 def _gpu_heat(cap: Capture) -> _Series:
