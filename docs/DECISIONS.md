@@ -2,6 +2,23 @@
 
 ## Backlog: alternatives worth trying later
 
+- **Name the frame-rate cap in the GPU heat advice**: the highest divisor of the refresh rate the heat-held GPU
+  sustained (40 FPS on 120 Hz, three refreshes a frame), and say when the game's own menu lacks it, instead of "cap the
+  frame rate a little lower" (2026-12-03, the research's eight additions). It promises even pacing, not less heat: a cap
+  saving power on this GPU family is unmeasured. Revisit hook: `rules._heat_fixes`, beside `vsync_judder`'s `hz/(lo+1)`.
+- **Count the game's shader compiles behind each stutter** from Windows' own Direct3D 12 trace provider
+  (CreatePipelineStateObject's start and stop) in the trace the relay already runs, so `shader_compile` can say more
+  than "worth checking" (2026-12-03). It is the largest of the eight: the relay's and the service's protocol change
+  (`protocol.VERSION`). Revisit hook: `rules.shader_compile` and the relay's ETW session.
+- **Say which limit held the GPU**, the driver's heat limit, a hardware heat limit or a power brake from the charger,
+  and keep each throttle reason's share apart instead of their clamped sum (2026-12-03). Revisit hook:
+  `gpumon.THROTTLE_REASONS` and `share_pct`, and `attribute.held_by`, whose two stored words Compare and the summary read.
+- **Say when a driver or game update has just cleared the shader cache**, from the what-changed record's driver version
+  and game build, with Auto Shader Compilation as the offer, instead of the general "expect it again after an update"
+  (2026-12-03). Revisit hook: `rules.shader_compile`'s driver-update line.
+- **A latency finding from the display latency every frame already records** (CPU start to screen): flag a full render
+  queue while the game is GPU-bound or held by VSync, with a cap just under the sustained rate as the fix (2026-12-03).
+  Revisit hook: `model.DISPLAY_LATENCY_MS`, read today only by charts and labels.
 - **Watch the power settings throughout a recording**, every 2 seconds, and note each change with its time, so the
   analysed part is judged by what held for most of it and the report says when it changed ("Best power efficiency for
   the first 0:48, then Best performance"): the read at the stop says only whether it changed (2026-12-01, the power
@@ -277,6 +294,56 @@
   each published release on its own (2026-11-26, Stage 5). Revisit hook: ci.yml's msi job.
 
 ---
+
+## 2026-12-03: The watts at the heat limit, the processor's watts, and NVIDIA's driver settings
+
+The owner asked what else would help game performance, and for research. Four research streams (laptop heat, the game
+side, Windows and driver settings, other diagnostic tools) proposed ideas, a skeptic checked each claim against its
+sources, and the result was eight things lag-doctor could add. The owner answered "Do 1, 4, 6".
+
+**Which of the eight to build** (asked; the owner chose 1, 4 and 6).
+- **1. The watts a laptop gives off while heat holds its GPU with the fans at full speed (chosen)**: a figure to compare
+  before and after cleaning or a cooling pad. Revisit hook: `attribute.heat_watts`.
+- **4. The processor package's watts in every recording (chosen)**, from Windows' Energy Meter counters, readable
+  without administrator rights, shown beside the GPU's. Revisit hook: `sysmon.cpu_power_columns`.
+- **6. NVIDIA's driver settings for the game, read only (chosen)**: a driver frame cap or forced VSync shows in the
+  recording, and a change shows between two recordings. Revisit hook: `lagdoctor/winapi/nvapi.py` and the inventory's
+  `nvidia_profile`.
+- **2. Naming the cap in the heat advice (deferred, worth trying)**: small; it promises pacing, not less heat.
+- **3. Counting shader compiles (deferred, worth trying)**: the largest; a protocol change.
+- **5. Saying which limit held the GPU (deferred, worth trying)**: small; on this laptop's recordings no reading named a
+  hardware reason, so it would not change what the owner sees.
+- **7. A cleared shader cache after an update (deferred, worth trying)**: small.
+- **8. A latency finding (deferred, worth trying)**: small; no rule reads the column yet.
+
+Each deferred one is in the Backlog above.
+
+The forks below were the lead's defaults; the owner was not asked.
+
+**Which readings the heat figure takes.**
+- **Readings heat alone held, with the fan verdict "full", from 4 minutes after heat first held, at least 60 of them
+  (chosen)**: on this laptop's recordings the first minutes of a hold read 5 to 10 W high, so a short recording would
+  look like a better cooler; where the power brake held, more cooling may not help, as the fan verdict already says.
+- **Every heat-named reading (rejected)**: the first minutes, and readings the brake held, inflate it.
+- **Also leaving out readings at the GPU's lowest clock (rejected)**: in one recording only 15 readings remained.
+- Measured caveat: on this laptop the GPU's watts alone did not tell the cooling-pad recording from those without it
+  (about 63 W against 61 to 65 W), while its clock did (990 against 780 MHz). Whether the GPU's and the processor's
+  watts together do is unmeasured: recordings before this change hold no processor watts.
+
+**Which processor figure.**
+- **The package (chosen)**: the cores, the built-in graphics and the rest of the chip, which is what the cooler carries.
+- **The cores alone (rejected)**: it leaves out about 9 W here, and the built-in graphics that drive the laptop's own
+  screen.
+
+**Where the driver settings are read.**
+- **In the recorder, once as the recording starts, on a worker thread with a 5-second deadline, then unloaded
+  (chosen)**: as NVIDIA's monitoring library already runs there; one read took about 0.3 s here.
+- **In a short-lived child process (rejected)**: it needs an interpreter path in the installed runtime, for a read the
+  deadline already bounds.
+
+**What the rules do with the driver settings.**
+- **Nothing yet (chosen)**: they are recorded and shown first; `frame_cap` and `vsync_judder` can name a driver cap once
+  recordings that hold one exist to check the wording against. Revisit hook: those two rules.
 
 ## 2026-12-01: A game started in the laptop mode picked for it
 
