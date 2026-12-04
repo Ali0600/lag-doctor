@@ -1502,8 +1502,9 @@ cpu_power_w                                float | None    the processor package
 heat_gpu_w, heat_cpu_w, heat_temp_c        float | None    NVIDIA: what the GPU and the processor gave off, and the
                                                            GPU's temperature, at the heat limit with the CPU and GPU
                                                            fans at full speed (attribute.heat_watts, Headroom); None
-                                                           without 60 such readings (heat_cpu_w, heat_temp_c also
-                                                           without their own readings)
+                                                           without 60 such readings or a fan verdict of "full"
+                                                           (heat_cpu_w, heat_temp_c also without their own
+                                                           readings)
 refresh_hz, present_mode, runtime          float, str, str     the game's display; most common mode and runtime
 swap_chains, main_chain                    int, str        chains seen; the address the analysis used (the
                                                            HTML frame chart draws only that chain)
@@ -1609,7 +1610,10 @@ fan line's medians) and not `gpu_idle`, that came `HEAT_SOAK_S` (240 s) or more 
 (in real recordings a heat hold's first minutes read 5 to 10 W high, so a short recording would look like a better
 cooler), that drew a power, and whose CPU and GPU fans both read at full speed by the verdict's own measure, each at
 its nearest reading within `FAN_NEAR_S`: `FAN_STEADY_SHARE` of that fan's fastest and `FAN_TOP_MIN_RPM` or more. With
-fewer than `HEAT_MIN_READINGS` (60) such readings there is no figure. The GPU's watts and temperature are the medians
+fewer than `HEAT_MIN_READINGS` (60) such readings there is no figure, nor is there one unless the fan verdict is
+"full" (which needs heat alone to have held the GPU): where the power brake or NVIDIA's HW slowdown was named, or the
+fans were held back or cannot be told, the watts would not measure the cooler at its limit, so the fan line, the
+stats, the summary and Compare give none. The GPU's watts and temperature are the medians
 over them; the processor's, where `cpu_power_w` was read, the median of each reading's mean over the system rows in
 (t - 1 s, t] (`CPU_JOIN_S`, NVML's period). The figure says how much heat the cooling carried at its limit; it never
 scores, and it proves nothing about a cleaning or a cooling pad by itself (unmeasured).
@@ -2201,7 +2205,9 @@ itself: the fixes' own messages name internal values, which the terminal prints 
   falls back to a note on odd values instead of failing the page. The system snapshot (This PC) has an "NVIDIA
   driver settings" row when the capture read them (`labels.nvidia_profile_text`): whether the game has a profile of
   its own, each setting not at the driver's default for the game with where it came from, the global profile's, or
-  "Only the global profile was read: the game's program was not known."; "not read" with the reason otherwise.
+  "Only the global profile was read: the game's program was not known."; each side then names the settings whose
+  value was not read ("not read: Max Frame Rate"), never counted as at the driver's default; "not read" with the
+  reason otherwise.
 - **A measured part** (a diagnosis whose `stats["span"]` is set, `labels.measured_part`): both reports still draw the
   whole recording, every time a time into it. The header adds "10m analysed" and one sentence (`labels.part_note`:
   "Analysed 10m, from 3m 12s to 13m 12s of the recording (the part you chose); the rest is not counted, nor the 2

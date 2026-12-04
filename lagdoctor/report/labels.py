@@ -764,7 +764,9 @@ def nvidia_changed(values: Any) -> list[str]:
 
 def nvidia_profile_text(p: Any, error: Any = None) -> str:
     """The HTML report's NVIDIA driver settings: whether the game has a profile of its own, each setting not at the
-    driver's default for the game with where it came from, and the global profile's; "not read" with the reason."""
+    driver's default for the game with where it came from, and the global profile's, each side then naming the
+    settings whose value was not read ("not read: Max Frame Rate"), never counted as at their default; "not read"
+    with the reason."""
     if not isinstance(p, dict) or p.get("state") != "read" or not isinstance(p.get("settings"), dict):
         why = p.get("why") if isinstance(p, dict) else error
         why = _NV_ERROR.sub("", why.strip(), count=1) if isinstance(why, str) and why.strip() else None
@@ -772,14 +774,19 @@ def nvidia_profile_text(p: Any, error: Any = None) -> str:
     settings = p["settings"]
 
     def listed(side: str, placed: bool) -> str:
-        said = []
+        said, unread = [], []
         for key, (_, default) in nvapi.SETTINGS.items():
             s = settings.get(key) if isinstance(settings.get(key), dict) else {}
             v = nvidia_number(s.get(side))
-            if v is None or v == default:
+            if v is None:                    # not a number, or not in the record: not read, never a default
+                unread.append(NVIDIA_NAMES[key])
+                continue
+            if v == default:
                 continue
             said.append(nvidia_setting_text(key, v) + (f" ({NVIDIA_FROM[s['from']]})" if placed and s.get("from")
                                                        in NVIDIA_FROM else ""))
+        if unread:
+            said.append("not read: " + ", ".join(unread))
         return ", ".join(said) or NVIDIA_NONE_SET
 
     name = p.get("global_profile")

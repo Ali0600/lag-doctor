@@ -606,7 +606,13 @@ def heat_watts(cap: Capture) -> dict[str, Any] | None:
     FAN_NEAR_S, at full speed by fan_verdict's own measure: FAN_STEADY_SHARE of the fan's fastest (fan_fastest) and
     FAN_TOP_MIN_RPM or more. With HEAT_MIN_READINGS of them or more: {"gpu_w": their median nv_power_w, "temp_c": their
     median nv_temp_c (None without one), "cpu_w": the median over them of each one's mean processor power in
-    (t - CPU_JOIN_S, t] (None without the column's readings there), "readings": how many}; else None."""
+    (t - CPU_JOIN_S, t] (None without the column's readings there), "readings": how many}; else None. Only where
+    fan_verdict judged the fans "full", which it does only where heat alone held the GPU: where the power brake or
+    NVIDIA's HW slowdown was named, or the fans were held back or cannot be told, the watts would not measure the
+    cooler at its limit, so None."""
+    judged = fan_verdict(cap)
+    if judged is None or judged.kind != "full":
+        return None
     gpu = cap.gpu if isinstance(cap.gpu, dict) else {}
     t, why = fa._col(gpu, G.T), fa._col(gpu, G.REASONS)
     hot = [(when, i) for i, ti in enumerate(t) if (when := fa._bounded(ti)) is not None

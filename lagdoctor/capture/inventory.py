@@ -76,7 +76,7 @@ NVIDIA_SCOPES = ("game", "global")          # the game's settings were read, or 
 NVIDIA_FROM = ("game", "global", "default")  # a value came from the game's own profile, the global one, the driver
 # Where a setting's value comes from (NVDRS_SETTING_LOCATION), as the global profile and as the game's own profile give
 # it. Measured here, a profile answers "not found" for a setting it does not set; a value another profile set is
-# placed by its location [unverified: no profile here set one, section 4].
+# placed by its location [unverified: no profile here set one, section 5].
 _FROM_GLOBAL = {nvapi.LOCATION_CURRENT: "global", nvapi.LOCATION_GLOBAL: "global", nvapi.LOCATION_BASE: "global",
                 nvapi.LOCATION_DEFAULT: "default"}
 _FROM_GAME = {nvapi.LOCATION_CURRENT: "game", nvapi.LOCATION_GLOBAL: "global", nvapi.LOCATION_BASE: "global",

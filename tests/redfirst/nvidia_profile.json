@@ -423,5 +423,87 @@
   "tests": [
    "tests/test_nvapi.py::test_the_driver_guard_fails_a_test_that_reached_the_driver"
   ]
+ },
+ {
+  "name": "the library is named by its bare name",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    return os.path.join(system_dir(), DLL_NAME)\n",
+  "new": "    return DLL_NAME\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_library_is_named_by_its_full_path_in_the_system_folder",
+   "tests/test_nvapi.py::test_a_read_loads_the_library_by_that_full_path_never_by_a_bare_name"
+  ]
+ },
+ {
+  "name": "a read loads the library by its bare name",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "        lib = _load_library(path)\n",
+  "new": "        lib = _load_library(DLL_NAME)\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_read_loads_the_library_by_that_full_path_never_by_a_bare_name"
+  ]
+ },
+ {
+  "name": "the loader searches for the library's name",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    return ctypes.CDLL(path)\n",
+  "new": "    return ctypes.CDLL(os.path.basename(path))\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_loader_loads_exactly_the_path_it_is_given"
+  ]
+ },
+ {
+  "name": "a setting the driver answered for another id is kept",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if s.settingId != setting_id:\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_setting_that_is_no_number_reads_as_none_and_one_for_another_id_is_an_error"
+  ]
+ },
+ {
+  "name": "a program that is not text is looked up",
+  "file": "lagdoctor/winapi/nvapi.py",
+  "old": "    if exe is not None and not isinstance(exe, str):\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_nvapi.py::test_a_program_that_is_not_text_is_refused_before_the_library_is_loaded"
+  ]
+ },
+ {
+  "name": "the scan misses the reader imported under another name",
+  "file": "tests/test_nvapi.py",
+  "old": "                             for a in n.names if a.name == \"nvapi\"}\n",
+  "new": "                             for a in n.names if a.name == \"nvapi\" and not a.asname}\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_scan_finds_a_planted_mention"
+  ]
+ },
+ {
+  "name": "the scan misses the reader's module imported under another name",
+  "file": "tests/test_nvapi.py",
+  "old": "                  if a.asname and a.name.rsplit(\".\", 1)[-1] == \"nvapi\"}\n",
+  "new": "                  if False}\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_scan_finds_a_planted_mention"
+  ]
+ },
+ {
+  "name": "the scan misses the reader by its dotted path",
+  "file": "tests/test_nvapi.py",
+  "old": "                        or isinstance(n.value, ast.Attribute) and n.value.attr == \"nvapi\")}\n",
+  "new": "                        )}\n",
+  "tests": [
+   "tests/test_nvapi.py::test_the_scan_finds_a_planted_mention"
+  ]
+ },
+ {
+  "name": "an NVIDIA setting not read counts as at its default",
+  "file": "lagdoctor/report/labels.py",
+  "old": "                unread.append(NVIDIA_NAMES[key])\n",
+  "new": "                pass\n",
+  "tests": [
+   "tests/test_report.py::test_an_nvidia_setting_that_was_not_read_is_named_and_never_counted_as_at_its_default"
+  ]
  }
 ]

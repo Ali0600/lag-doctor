@@ -1,8 +1,9 @@
 """NVIDIA's driver settings reader (winapi/nvapi.py): it only reads, and it reads what NVIDIA's header says.
 
 No test here loads the real nvapi64.dll: tests/conftest.py fails any that reaches nvapi.dll_path, and the reads go to a
-stand-in library whose nvapi_QueryInterface hands out C function pointers to Python stand-ins. tests/test_nvapi_live.py
-reads the real driver, on a PC with an NVIDIA GPU only.
+stand-in library whose nvapi_QueryInterface hands out C function pointers to Python stand-ins. The real dll_path, which
+only asks Windows for its system folder, is kept before that guard stands in for it, and only named or given a system
+folder of the test's own. tests/test_nvapi_live.py reads the real driver, on a PC with an NVIDIA GPU only.
 
 Every id and size below is a literal from NVIDIA's NVAPI SDK at commit 51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e
 (nvapi_interface.h, nvapi.h, nvapi_lite_common.h), never read from the module under test.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import ctypes
+import os
 import re
 from pathlib import Path
 
@@ -19,6 +21,8 @@ import pytest
 from lagdoctor.winapi import nvapi
 
 ROOT = Path(__file__).resolve().parents[1]
+# The real nvapi.dll_path, kept as this module loads: tests/conftest.py's autouse guard stands in for it in every test.
+REAL_DLL_PATH = nvapi.dll_path
 
 # nvapi_interface.h:32-34 and 510-542: the functions the reader may look up, then every other DRS function.
 ALLOWED = {"NvAPI_Initialize": 0x0150E828, "NvAPI_Unload": 0xD22BDD7E, "NvAPI_GetErrorMessage": 0x6C2D048C,
@@ -212,7 +216,9 @@ LIBRARY = re.compile(r"nvapi64|nvapi_queryinterface", re.IGNORECASE)
 def nvapi_mentions(root: Path) -> list[str]:
     """Each module under `root` that names one of NVIDIA's settings writes (by its name, with or without NvAPI_DRS_, in
     any case, or by its id in hex or decimal), and each one but winapi/nvapi.py that names NVIDIA's library or its
-    export, or reaches into the reader: the reader is the one way in, and it only reads."""
+    export, or reaches into the reader: the reader is the one way in, and it only reads. The reader is reached through
+    any name the module binds to it (`nvapi`, `from ... import nvapi as nv`, `import lagdoctor.winapi.nvapi as nv`)
+    and through a dotted path ending in `.nvapi`."""
     found = []
     for path in sorted(root.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
@@ -226,8 +232,13 @@ def nvapi_mentions(root: Path) -> list[str]:
         if LIBRARY.search(text):
             found.append(f"{rel} names NVIDIA's library")
         tree = ast.parse(text)
+        bound = {"nvapi"} | {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                             for a in n.names if a.name == "nvapi"}
+        bound |= {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+                  if a.asname and a.name.rsplit(".", 1)[-1] == "nvapi"}
         insides = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in READER_INSIDES
-                   and isinstance(n.value, ast.Name) and n.value.id == "nvapi"}
+                   and (isinstance(n.value, ast.Name) and n.value.id in bound
+                        or isinstance(n.value, ast.Attribute) and n.value.attr == "nvapi")}
         insides |= {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and (n.module or "").endswith(
             "nvapi") for a in n.names if a.name in READER_INSIDES}
         if insides:
@@ -254,16 +265,25 @@ def test_the_scan_finds_a_planted_mention(tmp_path):
         "export.py": "QI = 'nvapi_queryinterface'\n",
         "inside.py": "from lagdoctor.winapi import nvapi\nnvapi._load_library('x')\n",
         "fromimport.py": "from lagdoctor.winapi.nvapi import _query\n",
-        # a read's name, a longer word, a plain use of the reader and the bare word "nvapi": fine
+        "alias.py": "from lagdoctor.winapi import nvapi as nv\nnv._load_library('x')\n",
+        "importas.py": "import lagdoctor.winapi.nvapi as nvx\nnvx._query_function(None)\n",
+        "dotted.py": "import lagdoctor.winapi.nvapi\nlagdoctor.winapi.nvapi._bind(None)\n",
+        # a read's name, a longer word, a plain use of the reader (by its own name and by another), the bare word
+        # "nvapi", and another module's own insides under a short name: fine
         "fine.py": ("from lagdoctor.winapi import nvapi\nr = nvapi.read(None, [])  # winapi/nvapi.py\n"
-                    f"LOAD = 'NvAPI_DRS_LoadSettings'\nWORD = 'SetSettings'\nN = 9{WRITES['NvAPI_DRS_SetSetting']}9\n"),
+                    f"LOAD = 'NvAPI_DRS_LoadSettings'\nWORD = 'SetSettings'\nN = 9{WRITES['NvAPI_DRS_SetSetting']}9\n"
+                    "from lagdoctor.winapi import nvapi as nv\nr = nv.read(None, [])\n"
+                    "from lagdoctor.winapi import nvml as nm\nnm._load_library('x')\n"),
     }
     for name, text in plants.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     assert nvapi_mentions(tmp_path) == [
+        "alias.py reaches into the reader (_load_library)",
         "bare.py names a settings write (SetSetting)", "decimal.py holds a settings write's id",
+        "dotted.py reaches into the reader (_bind)",
         "export.py names NVIDIA's library", "fromimport.py reaches into the reader (_query)",
         "full.py names a settings write (SaveSettings)", "hex.py holds a settings write's id",
+        "importas.py reaches into the reader (_query_function)",
         "inside.py reaches into the reader (_load_library)", "library.py names NVIDIA's library",
         "lower.py names a settings write (restoreprofiledefaultsetting)", "padded.py holds a settings write's id"]
     # the reader itself may name its library, never a write
@@ -282,11 +302,13 @@ GAME = "C:\\Games\\Ember Quest\\EmberQuest.exe"          # made up
 class FakeDriver:
     """The read functions of a made-up driver, for FakeLibrary. `settings` maps (profile, setting id) to (value,
     location, type); `apps` maps a program's path to its profile; `versions` are the application struct versions it
-    takes; `fail` maps a function name to the status it answers. `calls` keeps each call's name in order."""
+    takes; `fail` maps a function name to the status it answers; `answer_as` maps a setting id to the id GetSetting
+    says it answered for (its own by default). `calls` keeps each call's name in order."""
 
-    def __init__(self, *, init=0, settings=None, apps=None, versions=(4, 3, 2, 1), fail=None):
+    def __init__(self, *, init=0, settings=None, apps=None, versions=(4, 3, 2, 1), fail=None, answer_as=None):
         self.init, self.versions, self.fail = init, versions, fail or {}
         self.settings = settings or {}
+        self.answer_as = answer_as or {}
         self.apps = apps if apps is not None else {GAME: OWN}
         self.calls: list[str] = []
         self.tried: list[int] = []
@@ -356,7 +378,7 @@ class FakeDriver:
             if got is None:
                 return -160                     # NVAPI_SETTING_NOT_FOUND
             value, location, kind = got
-            ps.contents.settingId = sid
+            ps.contents.settingId = self.answer_as.get(sid, sid)
             ps.contents.settingType = kind
             ps.contents.settingLocation = location
             ps.contents.current.u32 = value
@@ -428,6 +450,32 @@ def test_a_pc_without_the_library_is_unavailable_and_nothing_is_loaded(monkeypat
         nvapi.read(GAME, [FPS])
 
 
+def test_the_library_is_named_by_its_full_path_in_the_system_folder():
+    path = REAL_DLL_PATH()                                    # GetSystemDirectoryW alone: nothing is loaded
+    assert os.path.isabs(path)
+    expected = os.path.join(os.environ["SystemRoot"], "System32", "nvapi64.dll")      # an independent readout
+    assert os.path.normcase(path) == os.path.normcase(expected)
+
+
+def test_a_read_loads_the_library_by_that_full_path_never_by_a_bare_name(monkeypatch, tmp_path):
+    (tmp_path / "nvapi64.dll").write_bytes(b"MZ")
+    monkeypatch.setattr(nvapi, "system_dir", lambda: str(tmp_path))      # a system folder of the test's own
+    monkeypatch.setattr(nvapi, "dll_path", REAL_DLL_PATH)
+    lib = FakeLibrary(FakeDriver().impl())
+    given: list = []
+    monkeypatch.setattr(nvapi, "_load_library", lambda path: given.append(path) or lib)
+    monkeypatch.setattr(nvapi, "_free_library", lambda lib_: None)
+    assert nvapi.read(None, [FPS])["global"]["name"] == "Base Profile"
+    assert given == [os.path.join(str(tmp_path), "nvapi64.dll")] and os.path.isabs(given[0])
+
+
+def test_the_loader_loads_exactly_the_path_it_is_given(tmp_path):
+    # version.dll is in System32 and is no KnownDLL: under tmp_path there is no such file, so a load of that full path
+    # fails, where a load by the bare name would find System32's copy
+    with pytest.raises(FileNotFoundError):
+        nvapi._load_library(str(tmp_path / "version.dll"))
+
+
 def test_a_driver_that_finds_no_nvidia_gpu_is_unavailable_and_the_library_is_freed(driver):
     fake, lib, freed = driver(init=-6)
     with pytest.raises(nvapi.Unavailable, match="found no NVIDIA GPU"):
@@ -464,6 +512,20 @@ def test_a_setting_that_is_no_number_reads_as_none_and_one_for_another_id_is_an_
     fake, _, _ = driver(settings={(GLOBAL, FPS): (40, 7, 0)})            # no such location
     with pytest.raises(nvapi.NvapiError, match="unknown location 7"):
         nvapi.read(None, [FPS])
+
+    # asked for Max Frame Rate, it answers for vertical sync: its value would be kept as the frame rate cap
+    _, lib, freed = driver(settings={(GLOBAL, FPS): (40, 0, 0)}, answer_as={FPS: VSYNC})
+    with pytest.raises(nvapi.NvapiError, match=f"NvAPI_DRS_GetSetting failed: it answered for setting {VSYNC}"):
+        nvapi.read(None, [FPS])
+    assert freed == [lib._handle]
+
+
+@pytest.mark.parametrize("exe", [GAME.encode("utf-16-le"), GAME.encode("ascii"), 1], ids=["utf16", "bytes", "int"])
+def test_a_program_that_is_not_text_is_refused_before_the_library_is_loaded(driver, exe):
+    fake, _, freed = driver()
+    with pytest.raises(ValueError, match="the program is a path"):
+        nvapi.read(exe, [FPS])
+    assert fake.calls == [] and freed == []
 
 
 @pytest.mark.parametrize("bad", [[True], [-1], [2 ** 32], ["0x10835002"]])

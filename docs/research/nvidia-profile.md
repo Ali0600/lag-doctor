@@ -31,7 +31,7 @@ give; nothing in lag-doctor's code rests on it alone.
 - Read-only cannot come from the library: the same lookup hands out the writes (save the settings, set a setting,
   make or delete a profile, restore defaults) and writes outside the profiles that change the displays. lag-doctor
   looks up only ten ids and refuses every other before the export is asked, and a test fails if anything in
-  `lagdoctor/` names a write (section 4).
+  `lagdoctor/` names a write (section 3).
 - Unelevated reads work, and a whole read takes about 0.3 s, most of it NVIDIA's LoadSettings [measured: section 7].
 - A program no profile names answers `NVAPI_EXECUTABLE_NOT_FOUND` (-166), not the `NVAPI_APPLICATION_NOT_FOUND` the
   header's text names (which `NvAPI_Status` does not define). A setting a profile does not set answers

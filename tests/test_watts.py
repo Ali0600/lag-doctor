@@ -183,10 +183,16 @@ def test_full_speed_is_nine_tenths_of_the_fans_fastest(rpm, counts):
     assert (figure(hot(fans=fans)) is not None) is counts
 
 
-@pytest.mark.parametrize("rpm, counts", [(5500, True), (5400, False)])
-def test_full_speed_is_at_least_the_slowest_top_speed_known_for_an_asus_fan(rpm, counts):
-    fans = fan_table(float(SECONDS), cpu_fan_rpm=rpm, gpu_fan_rpm=rpm)       # steady: always near its own fastest
-    assert (figure(hot(fans=fans)) is not None) is counts
+@pytest.mark.parametrize("rpm, n", [(5500, 160), (5400, 60)])
+def test_full_speed_is_at_least_the_slowest_top_speed_known_for_an_asus_fan(rpm, n):
+    # 5,800 RPM to 300 s, so the fans are judged "full"; then `rpm`, within nine tenths of 5,800 (5,220) either way:
+    # 5,500 still counts, 5,400 does not, so only 241 to 300 count
+    def speed(t):
+        return 5800 if t <= 300 else rpm
+
+    cap = hot(fans=fan_table(float(SECONDS), cpu_fan_rpm=speed, gpu_fan_rpm=speed))
+    assert attribute.fan_verdict(cap).kind == "full"
+    assert figure(cap) == (62.0, 87.0, pytest.approx(25.0), n)
 
 
 def test_a_reading_counts_only_with_a_fan_reading_within_a_second():
@@ -239,6 +245,39 @@ def test_the_gpu_heat_finding_says_the_watts_given_off_with_the_fans_full_in_its
     assert res.score == short.score and res.confidence == short.confidence      # context, never scored
     no_cpu = throttle(hot(sys_=synth.system_table(SECONDS, game_gpu_pct=98.0)))
     assert no_cpu.evidence[2].text.endswith(", the GPU gave off a median 62 W at 87 °C.")
+
+
+def assert_no_figure(cap):
+    """No watts at the heat limit anywhere: not the figure, not the stats, not the GPU heat finding's fan line."""
+    assert figure(cap) is None
+    assert {k: v for k, v in attribute.nvidia_stats(cap).items() if k.startswith("heat_")} == {
+        "heat_gpu_w": None, "heat_cpu_w": None, "heat_temp_c": None}
+    res = throttle(cap)
+    assert is_finding(res)
+    fans = [ev.text for ev in res.evidence if "the CPU fan ran at a median" in ev.text]       # the fan line is said
+    assert len(fans) == 1 and not any("gave off" in ev.text for ev in res.evidence)
+
+
+@pytest.mark.parametrize("reasons", ["hw_power_brake_slowdown", "sw_thermal_slowdown,hw_slowdown"],
+                         ids=["power-brake", "hw-slowdown"])
+def test_no_figure_where_the_power_brake_or_nvidias_hw_slowdown_was_named(reasons):
+    # every reading would count by its own fans (6,700 RPM, 4 minutes in), but what held the GPU may be the brake,
+    # which more cooling may not lift: the fans get no verdict, and the watts would not measure the cooler
+    cap = hot(reasons=reasons)
+    assert attribute.held_by(cap) == "heat or its power brake" and attribute.fan_verdict(cap) is None
+    assert_no_figure(cap)
+
+
+@pytest.mark.parametrize("seconds, slow_rpm, until, kind", [(400, 5400, 300, "unknown"), (900, 3800, 780, "held")])
+def test_no_figure_unless_the_fan_verdict_is_full(seconds, slow_rpm, until, kind):
+    # the fans ran slower until `until`, then at 6,700 RPM: the 100 or 120 readings after count by their own fans,
+    # but the verdict over the whole hold is not "full", and the line saying so would end with the fans at full speed
+    def speed(t):
+        return slow_rpm if t <= until else 6700
+
+    cap = hot(seconds, fans=fan_table(float(seconds), cpu_fan_rpm=speed, gpu_fan_rpm=speed))
+    assert attribute.fan_verdict(cap).kind == kind
+    assert_no_figure(cap)
 
 
 def test_the_stats_and_the_summary_keep_the_watts_at_the_heat_limit(tmp_path):

@@ -217,5 +217,23 @@
    "tests/test_watts.py::test_compare_shows_the_watts_at_the_heat_limit_with_the_fans_full",
    "tests/test_app_views.py::test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_was"
   ]
+ },
+ {
+  "name": "watts at the heat limit where the fan verdict is not full",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    if judged is None or judged.kind != \"full\":\n",
+  "new": "    if judged is None:\n",
+  "tests": [
+   "tests/test_watts.py::test_no_figure_unless_the_fan_verdict_is_full"
+  ]
+ },
+ {
+  "name": "watts at the heat limit where the power brake or HW slowdown was named",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    if judged is None or judged.kind != \"full\":\n",
+  "new": "    if judged is not None and judged.kind != \"full\":\n",
+  "tests": [
+   "tests/test_watts.py::test_no_figure_where_the_power_brake_or_nvidias_hw_slowdown_was_named"
+  ]
  }
 ]

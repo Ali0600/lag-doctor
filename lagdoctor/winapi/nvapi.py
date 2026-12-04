@@ -57,7 +57,7 @@ NVAPI_EXECUTABLE_NOT_FOUND = -166            # "Application not found in the Pro
 NVAPI_EXECUTABLE_PATH_IS_AMBIGUOUS = -182
 # What FindApplicationByName answers for a program no profile names. nvapi.h:25153 documents
 # NVAPI_APPLICATION_NOT_FOUND, which NvAPI_Status does not define; the driver measured here answered
-# NVAPI_EXECUTABLE_NOT_FOUND (docs/research/nvidia-profile.md, section 4).
+# NVAPI_EXECUTABLE_NOT_FOUND (docs/research/nvidia-profile.md, section 7).
 NO_PROFILE = (NVAPI_EXECUTABLE_NOT_FOUND,)
 
 # NVDRS_SETTING_LOCATION (nvapi.h:24525-24531): where a setting's current value comes from.

@@ -778,6 +778,27 @@ def test_the_pc_details_name_the_nvidia_settings_that_applied_and_where_each_cam
             "profile (Base Profile): all at the driver&#x27;s defaults.</td></tr>") in pc
 
 
+def test_an_nvidia_setting_that_was_not_read_is_named_and_never_counted_as_at_its_default():
+    cap = make_capture()
+    settings = nv_settings({}, {}, {})
+    settings["max_fps"] = {"game": None, "from": None, "global": None}      # a value that is not a number
+    cap.inventory["nvidia_profile"] = {
+        "state": "read", "why": None, "scope": "game", "own_profile": False, "profile": None,
+        "global_profile": "Base Profile", "settings": settings}
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert (NV_ROW + "The game has no profile of its own. For this game: not read: Max Frame Rate. Global profile "
+            "(Base Profile): not read: Max Frame Rate.</td></tr>") in pc and "driver&#x27;s defaults" not in pc
+    # after the settings read and changed; a setting missing from the record (another build's) was not read either
+    settings = nv_settings({"vsync": 0x47814940}, {}, {"vsync": "game"})
+    settings["max_fps"]["game"] = None
+    del settings["gsync"]
+    cap.inventory["nvidia_profile"].update(own_profile=True, profile="Ember Quest", settings=settings)
+    pc = section(html_report.render(make_diagnosis(), cap), "This PC")
+    assert (NV_ROW + "The game has its own profile (Ember Quest). For this game: Vertical sync forced on (its own "
+            "profile), not read: Max Frame Rate, G-SYNC. Global profile (Base Profile): not read: G-SYNC."
+            "</td></tr>") in pc
+
+
 def test_without_the_games_program_the_report_says_only_the_global_profile_was_read():
     cap = make_capture()
     settings = nv_settings({}, {"vsync": 0x08416747}, {})
