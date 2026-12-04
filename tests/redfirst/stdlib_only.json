@@ -1,8 +1,8 @@
 [
   {"name": "stdlib-only: import psutil planted in inventory.py",
    "file": "lagdoctor/capture/inventory.py",
-   "old": "from lagdoctor.winapi import display, dxgi, memory, power, storage",
-   "new": "import psutil\nfrom lagdoctor.winapi import display, dxgi, memory, power, storage",
+   "old": "from lagdoctor.winapi import display, dxgi, memory, nvapi, power, storage",
+   "new": "import psutil\nfrom lagdoctor.winapi import display, dxgi, memory, nvapi, power, storage",
    "tests": ["tests/test_stdlib_only.py::test_lagdoctor_imports_only_the_standard_library_and_itself"]},
   {"name": "stdlib-only: a lazy from-import of psutil planted in presentmon.py",
    "file": "lagdoctor/capture/presentmon.py",

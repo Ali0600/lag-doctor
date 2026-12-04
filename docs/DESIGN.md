@@ -78,7 +78,7 @@ verification log; trust a note's *Corrected* entries over its body.
 
 | Needs | Works unelevated | Needs ETW rights |
 |---|---|---|
-| Capture | system sampler, NVML, pings, Wi-Fi, inventory, hotkey | PresentMon frame timing: an elevated token or membership of Performance Log Users (exit 6 "access denied" otherwise, PM 6.2); ETW network flows: an elevated token only (E1) |
+| Capture | system sampler, NVML, pings, Wi-Fi, inventory (NVIDIA's driver settings too: measured unelevated, 2026-12-03), hotkey | PresentMon frame timing: an elevated token or membership of Performance Log Users (exit 6 "access denied" otherwise, PM 6.2); ETW network flows: an elevated token only (E1) |
 | Fixes | everything in the catalogue (HKCU, power scheme, display mode, priority of the user's own processes) | nothing: fixes never run elevated |
 
 - E1 (`scripts/etw_access.py`, measured 2026-11-06 on build 26200; `docs/research/install-and-rights.md`):
@@ -413,6 +413,7 @@ lagdoctor/
             memory.py folders.py
             nvml.py                                     NVIDIA telemetry     (capture/gpumon)
             atkacpi.py                                  an ASUS laptop's fans, read only (capture/fanmon)
+            nvapi.py                                    NVIDIA's driver settings, read only (capture/inventory)
             icmp.py iphlp.py wlan.py                    network probes       (capture/netmon)
             etw.py                                      ETW sessions         (capture/netflows)
             elevation.py                                rights + UAC relaunch, the locks' named mutexes
@@ -586,6 +587,20 @@ class Nvml:
     def close(self) -> None
 # nvml.dll and nvidia-smi.exe load from GetSystemDirectoryW() by absolute path. Failures raise NvmlError
 # (an OSError) carrying the NVML return code in .code; .winerror is None.
+
+# winapi/nvapi.py (NVIDIA's NVAPI SDK at 51e5aae; docs/research/nvidia-profile.md) -----------------------------
+def read(exe: str | None, setting_ids) -> dict      # {load_s, global: {name, settings: {id: {value, location}|None}},
+                                                  #  game: None without exe, else {found, name, settings|None}}
+# One read of NVIDIA's driver settings (DRS): Initialize, CreateSession, LoadSettings, the current global profile,
+# FindApplicationByName(exe) (application struct version 4, then 3, 2, 1 on NVAPI_INCOMPATIBLE_STRUCT_VERSION),
+# GetSetting per id, DestroySession, Unload, FreeLibrary. A setting None is NVAPI_SETTING_NOT_FOUND (set in no
+# profile: the driver's default applies); a program no profile names is NVAPI_EXECUTABLE_NOT_FOUND (measured).
+# Read only: nvapi64.dll loads from GetSystemDirectoryW() by absolute path, and `_query` refuses any id outside
+# READ_IDS (Initialize, Unload, GetErrorMessage and seven DRS reads) before nvapi_QueryInterface is asked. Every
+# struct's size is checked as the module loads (NVDRS_SETTING_V1 12320 bytes, NVDRS_APPLICATION_V4 20492,
+# NVDRS_PROFILE_V1 4116). Unavailable without nvapi64.dll or when NVAPI finds no NVIDIA GPU; NvapiError (an
+# OSError, .code the NvAPI_Status) when a call fails. SETTINGS {key: (id, the driver's default)}, VALUES (the
+# header's value names) and RANGES are NvApiDriverSettings.h's.
 
 # winapi/icmp.py (NE 1) ---------------------------------------------------------------------------------
 def ping(ip: str, timeout_ms: int = 1000, ttl: int = 128) -> tuple[int, float | None, str | None]
@@ -1166,6 +1181,20 @@ game      {exe, drive, media, free_gb, gpu_preference, monitor_device, launcher,
           ("game.drop_ins", "game.unreal", "game.exe_file"); a folder that does not exist holds nothing. None of
           it opens the game's process.
 oem       {tools: [names of running OEM utilities, e.g. "ArmouryCrate.Service.exe"]}
+nvidia_profile {state, why, scope, own_profile, profile, global_profile, settings}   NVIDIA's driver settings that
+          applied to the game (winapi/nvapi.read, read only), read on a thread of its own started as collect() begins
+          and waited for by NVIDIA_PROFILE_TIMEOUT_S (5 s from its start; a whole read took about 0.3 s here). state
+          "read", or "unavailable" with why ("no NVIDIA driver: ..." without nvapi64.dll, "the NVIDIA driver found no
+          NVIDIA GPU"), a fact of the PC and never an errors entry (CI's runner has no NVIDIA driver). scope "game"
+          (the target's exe, an absolute path, was looked up) or "global" (no exe known, as in `check`: only the global
+          profile was read, and the reports say so); own_profile whether a profile of its own names the game, profile
+          its name, global_profile the current global profile's. settings {max_fps, vsync, vsync_tear_control,
+          prerender, power, shader_cache, shader_cache_size, gsync, optimus} (nvapi.SETTINGS, ids NVIDIA's header
+          documents), each {game, from, global}: the value for the game (None in scope "global"), where it came from
+          ("game": its own profile; "global": the global profile, also for a program without a profile of its own;
+          "default": set in no profile, so the header's _DEFAULT value), and the global profile's value; a value that
+          is not a number is None with from None. A read that fails or misses its deadline leaves it None, its reason
+          in errors["nvidia_profile"]. A capture from before this read has no key.
 network   {name, kind, band, channel}                    filled by the session from the network collector
 fans      {fans: ["cpu", "gpu", "mid" the firmware has]}       filled by the session from the fans collector
 nvidia    {name, clock_max_mhz, mem_total_mb, temp_target_c, power_default_w, driver}   from the gpu collector
@@ -2169,7 +2198,10 @@ itself: the fixes' own messages name internal values, which the terminal prints 
   the reason where the reader failed), VRAM chart,
   ping chart (lost pings from the collector's own record), marks on every time chart,
   finding cards, marked moments, worst moments, checked-and-fine, system snapshot, not measured. Each section
-  falls back to a note on odd values instead of failing the page.
+  falls back to a note on odd values instead of failing the page. The system snapshot (This PC) has an "NVIDIA
+  driver settings" row when the capture read them (`labels.nvidia_profile_text`): whether the game has a profile of
+  its own, each setting not at the driver's default for the game with where it came from, the global profile's, or
+  "Only the global profile was read: the game's program was not known."; "not read" with the reason otherwise.
 - **A measured part** (a diagnosis whose `stats["span"]` is set, `labels.measured_part`): both reports still draw the
   whole recording, every time a time into it. The header adds "10m analysed" and one sentence (`labels.part_note`:
   "Analysed 10m, from 3m 12s to 13m 12s of the recording (the part you chose); the rest is not counted, nor the 2
@@ -2696,7 +2728,10 @@ spike, which passed the owner's run.
   `windows_version`, `build` ("26200.4321", the build with its update revision, None without one), `bios`,
   `bios_date`, `gpus` `[{name, driver, date, nvidia}, ...]` (at most 8; NVIDIA's own number on NVIDIA GPUs alone),
   and the settings `hags` (Windows' GPU scheduling setting: on when any GPU runs it, off when every GPU listed says
-  it does not; `settings.hags` is the game's GPU's alone), `memory_integrity`, `game_mode` and `vrr`, and the build
+  it does not; `settings.hags` is the game's GPU's alone), `memory_integrity`, `game_mode` and `vrr`, and
+  `nvidia_settings` `{scope, values: {setting: number}}`, NVIDIA's driver settings that applied to the game (the
+  inventory's `nvidia_profile`: the game's values, or with scope "global" the global profile's; each value a 32-bit
+  number or None; None when not read or unavailable), and the build
   of lag-doctor that made the recording, `tool_version`, `tool_kind` and `tool_commit`, each part None when the
   capture did not record
   it (a capture from before these reads keeps its Windows name, its GPUs without drivers and its settings), built
@@ -2728,7 +2763,11 @@ spike, which passed the owner's run.
   sides were read, and a summary from before the folder check shows "-"; last, what the PC ran (`pc_rows`):
   Windows with its update, the BIOS, each GPU's driver (one row a GPU name, so two GPUs of one name share one;
   NVIDIA's own number first when NVML gave it), then GPU scheduling, memory integrity, Game Mode and Windows'
-  variable refresh rate setting, and last "lag-doctor", the build that made each ("0.1.0, built from commit
+  variable refresh rate setting, then "NVIDIA driver settings" (`views.nvidia_row`): each side's settings not at the
+  driver's default in words ("Max Frame Rate 40, Vertical sync forced on", `labels.nvidia_changed`; "(the global
+  profile's)" after a side that read only the global profile), "-" when none is or none was read; it differs when
+  both sides read the same scope and a setting both read differs, and its `changes` name each such setting for
+  Results ("NVIDIA Max Frame Rate: off → 40"), and last "lag-doctor", the build that made each ("0.1.0, built from commit
   979ed5b8a1c2"; another version differs, and another commit when both are known). A row differs only when both
   sides read it, and a date only when both read it: a
   driver by its Windows version and date (by NVIDIA's own number where a side lacks Windows' form), so one recording
@@ -2745,7 +2784,8 @@ spike, which passed the owner's run.
   "(held down by heat 95% → 97% of the time)" where both read that share (`_clock_moved`; "heat or its power brake"
   unless both readings named heat alone): a laptop at its heat limit in both runs as fast as its cooling lets it, so
   the clock is what moves; then every condition Compare marks as differing but the note, the measured length and
-  how frames were timed, "old → new"; `SINCE_NOTHING` when none does and both recordings hold their record of the PC,
+  how frames were timed, "old → new" (a row that names its own changes, NVIDIA's driver settings, by them: one line
+  a setting); `SINCE_NOTHING` when none does and both recordings hold their record of the PC,
   `SINCE_OLDER` when the previous one holds none (older, or its summary lost) and `SINCE_UNREAD` when this one's
   cannot be read. It names the changes beside the numbers and blames none of them.
   The note also shows on a game's recordings (`game_view`'s sessions, from the summary) and on Results (from the
@@ -2892,6 +2932,11 @@ typed on the player's PC, and the game is never started, stopped or opened by la
   that counts the players made (`players`, which control mode and a sweep run keep at 0) and what it was asked to play
   (`played`). A test that runs `watch` in a child process, out of its reach, passes `--hotkey none --start-key none`
   (and `--no-sound` for a console watch): the lag key is a real key too.
+- **No test reads this PC's NVIDIA driver settings** but those marked `needs("nvidia")` (`tests/test_nvapi_live.py`):
+  the inventory reads them for every recording, so `tests/conftest.py`'s `_no_real_nvidia_driver` (autouse) answers
+  `winapi/nvapi.dll_path` with a library that is not there (a PC without the driver) and fails a test that reached it;
+  `tests/test_nvapi.py` drives it. The inventory's fake machine stands in for `nvapi.read`, and its live collects
+  point `nvapi.dll_path` at a missing file, so they read as CI's runner does (unavailable, no error).
 - **No test presses G-Helper's keys or reads the owner's G-Helper**: Play in's keys would switch this laptop's own mode
   (its fans, its power limits, Windows' power mode), and G-Helper would keep it. `tests/conftest.py`'s
   `_no_real_ghelper` (autouse) replaces `winapi/modekeys`' two seams (asking Windows whether a program holds a key

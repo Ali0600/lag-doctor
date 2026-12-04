@@ -115,6 +115,36 @@ def asus_device_guard(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_nvidia_driver(request, monkeypatch):
+    """No test reads this PC's NVIDIA driver settings (winapi/nvapi.py) but those marked needs("nvidia"): the inventory
+    reads them for every recording, so a test that reaches the real reader would read this laptop's settings and pass or
+    fail on what the PC has. A reach is caught at nvapi.dll_path, answered as a PC without the driver (a library that
+    is not there), and fails the test at its end. A test's own patch of nvapi.dll_path overrides this; a test that asks
+    for this fixture gets the list of reaches."""
+    if any("nvidia" in m.args for m in request.node.iter_markers("needs")):
+        yield
+        return
+    yield from nvidia_driver_guard(monkeypatch)
+
+
+def nvidia_driver_guard(monkeypatch):
+    """_no_real_nvidia_driver's body: refuses the real library while it is suspended, yields the list of reaches, and
+    raises AssertionError at its end if anything reached (tests/test_nvapi.py drives it to prove that)."""
+    import tempfile
+
+    from lagdoctor.winapi import nvapi
+    caught = []
+    gone = os.path.join(tempfile.gettempdir(), f"lagdoctor-test-no-driver-{uuid.uuid4().hex}", nvapi.DLL_NAME)
+
+    def refuse():
+        caught.append("a test tried to load NVIDIA's real driver library")
+        return gone
+    monkeypatch.setattr(nvapi, "dll_path", refuse)
+    yield caught
+    assert not caught, " and ".join(caught)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_keys_or_sounds(monkeypatch):
     """No test registers a key the owner may use (Ctrl+Alt+L, Ctrl+Alt+S: their own watch or sweep may hold it), and
     none makes a sound. Since `watch` measures from a start key by default, a test that reaches the real listener

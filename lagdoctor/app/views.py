@@ -30,7 +30,8 @@ from lagdoctor.fixes.base import is_gone
 from lagdoctor.model import C, Capture, Diagnosis, G, N, S, clean_note
 from lagdoctor.report import html, labels
 from lagdoctor.report.charts import fmt_elapsed, number
-from lagdoctor.report.summary import CHECKED, NOT_UNREAL, PC_KEY, headroom_fields
+from lagdoctor.report.summary import CHECKED, NOT_UNREAL, NV_SETTINGS_KEY, PC_KEY, headroom_fields
+from lagdoctor.winapi import nvapi
 
 MAX_EVENTS = 1000                     # lag moments listed on Results (worst first are never cut: see results_view)
 MAX_FRAMES = 4_000_000                # frames handed to the page's chart (64 MB of doubles)
@@ -876,10 +877,36 @@ def _moved(a: tuple, b: tuple) -> bool:
     return ma != mb or (da is not None and db is not None and da != db)
 
 
+NV_ROW = "NVIDIA driver settings"
+
+
+def _nvidia_text(v: dict | None) -> str | None:
+    """The NVIDIA driver settings not at the driver's defaults ("Max Frame Rate 40, Vertical sync forced on"); None
+    when none is, or none was read."""
+    said = labels.nvidia_changed(v["values"]) if v is not None else []
+    if not said:
+        return None
+    return ", ".join(said) + (" (the global profile's)" if v["scope"] == "global" else "")
+
+
+def nvidia_row(va: dict | None, vb: dict | None) -> dict[str, Any]:
+    """Compare's NVIDIA driver settings row: each side's settings not at the driver's defaults, "-" when none is or none
+    was read. It differs when both sides read the same scope and a setting both read differs; `changes` names each
+    such setting, "NVIDIA Max Frame Rate: off → 40", for Results' what-changed."""
+    same = va is not None and vb is not None and va["scope"] == vb["scope"]
+    moved = [key for key in nvapi.SETTINGS if same and labels.nvidia_number(va["values"].get(key)) is not None
+             and labels.nvidia_number(vb["values"].get(key)) is not None and va["values"][key] != vb["values"][key]]
+    return {"name": NV_ROW, "a": _nvidia_text(va) or "-", "b": _nvidia_text(vb) or "-", "better": None,
+            "differs": bool(moved),
+            "changes": [f"NVIDIA {labels.NVIDIA_NAMES[key]}: {labels.nvidia_value_text(key, va['values'][key])} → "
+                        f"{labels.nvidia_value_text(key, vb['values'][key])}" for key in moved]}
+
+
 def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
     """Compare's rows of what the PC ran (summary's pc): Windows with its update, the BIOS, each GPU's driver, then
-    four Windows settings, and the build of lag-doctor that made each. A row differs only when both sides read it; a
-    GPU one side lists and the other's list lacks differs too. Two GPUs of one name share a row."""
+    four Windows settings, NVIDIA's driver settings for the game, and the build of lag-doctor that made each. A row
+    differs only when both sides read it; a GPU one side lists and the other's list lacks differs too. Two GPUs of one
+    name share a row."""
     a, b = pa or {}, pb or {}
 
     def row(name, ta, tb, ka, kb):
@@ -915,6 +942,7 @@ def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
         rows.append({"name": f"{name} driver", "a": text(x, ga) or "-", "b": text(y, gb) or "-", "better": None,
                      "differs": differs})
     rows += [row(name, _on_off(a.get(key)), _on_off(b.get(key)), a.get(key), b.get(key)) for name, key in PC_FLAG_ROWS]
+    rows.append(nvidia_row(a.get(NV_SETTINGS_KEY), b.get(NV_SETTINGS_KEY)))
     # Which build of lag-doctor made each: another build can measure, or say, something another way.
     rows.append({"name": "lag-doctor", "a": labels.tool_text(a.get("tool_version"), a.get("tool_kind"),
                                                             a.get("tool_commit")) or "-",
@@ -1067,10 +1095,11 @@ def _clock_moved(na: dict[str, Any], nb: dict[str, Any]) -> list[str]:
 def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
     """Results' "since the game's previous recording": what Compare would mark as changed between the two, beside how
     the numbers moved. It names the changes and blames none of them, and says nothing changed only when both
-    recordings hold their record of the PC."""
+    recordings hold their record of the PC. A row that names its own changes (NVIDIA's driver settings, one a setting)
+    is said by them."""
     view = compare_view(previous, entry)
-    changes = [f"{c['name']}: {c['a']} → {c['b']}" for c in view["conditions"]
-               if c.get("differs") and c["name"] not in NOT_CHANGES]
+    changes = [said for c in view["conditions"] if c.get("differs") and c["name"] not in NOT_CHANGES
+               for said in (c.get("changes") or [f"{c['name']}: {c['a']} → {c['b']}"])]
     na, nb = numbers(previous), numbers(entry)
     moved = [f"{name} {fmt(na.get(key))} → {fmt(nb.get(key))}" for name, key in (("1% low FPS", "low1_fps"),
                                                                                   ("average FPS", "avg_fps"))

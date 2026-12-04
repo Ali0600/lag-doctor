@@ -16,8 +16,10 @@ from lagdoctor.analysis.diagnose import diagnose
 from lagdoctor.analysis.frames import main_chain
 from lagdoctor.analysis.window import window
 from lagdoctor.app import library, views
+from lagdoctor.capture import inventory
 from lagdoctor.model import COLUMN_CLASSES, F, G, N, S, Diagnosis, Evidence, Finding, FixSuggestion, LagEvent
 from lagdoctor.report import labels, summary
+from lagdoctor.winapi import nvapi
 from tests import app_demo, synth
 
 
@@ -588,8 +590,12 @@ def test_compare_puts_the_conditions_beside_the_numbers_and_says_which_is_better
     assert names == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
                      "Game's exe file", "Drop-in files", "Unreal settings files", "Windows", "BIOS",
                      "NVIDIA GeForce RTX 3070 Laptop GPU driver", "Intel(R) UHD Graphics driver", "GPU scheduling",
-                     "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)", "lag-doctor"]
+                     "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)",
+                     "NVIDIA driver settings", "lag-doctor"]
     assert v["note"] == ""
+    # the demo's made-up driver caps both recordings at 60 FPS (tests/app_demo.py): shown, and no change
+    nv = next(r for r in v["conditions"] if r["name"] == "NVIDIA driver settings")
+    assert (nv["a"], nv["b"], nv["differs"]) == ("Max Frame Rate 60",) * 2 + (False,)
 
 
 def test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_was(demo):
@@ -1147,8 +1153,8 @@ PC = {"windows": "Windows 11 Home", "windows_version": "25H2", "build": "26200.4
       "bios_date": "2021-04-07",
       "gpus": [{"name": NV_GPU, "driver": "32.0.15.9186", "date": "2026-01-20", "nvidia": "591.86"},
                {"name": "Intel(R) UHD Graphics", "driver": "31.0.101.5555", "date": "2023-06-15", "nvidia": None}],
-      "hags": True, "memory_integrity": False, "game_mode": True, "vrr": None, "tool_version": "0.1.0",
-      "tool_kind": "installer", "tool_commit": "0123456789abcdef0123456789abcdef01234567"}
+      "hags": True, "memory_integrity": False, "game_mode": True, "vrr": None, "nvidia_settings": None,
+      "tool_version": "0.1.0", "tool_kind": "installer", "tool_commit": "0123456789abcdef0123456789abcdef01234567"}
 
 
 def test_a_summary_keeps_what_the_pc_ran():
@@ -1243,8 +1249,10 @@ def row_of(pa, pb, name: str) -> tuple:
 def test_the_pc_rows_say_what_each_recording_ran():
     rows = rows_of(PC, PC)
     assert list(rows) == ["Windows", "BIOS", f"{NV_GPU} driver", "Intel(R) UHD Graphics driver", "GPU scheduling",
-                          "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)", "lag-doctor"]
+                          "Memory integrity", "Game Mode", "Variable refresh rate (Windows setting)",
+                          "NVIDIA driver settings", "lag-doctor"]
     assert rows["lag-doctor"] == ("0.1.0, built from commit 0123456789ab",) * 2 + (False,)
+    assert rows["NVIDIA driver settings"] == ("-", "-", False)                       # not read: no change
     assert rows["Windows"] == ("Windows 11 Home 25H2, build 26200.4321",) * 2 + (False,)
     assert rows["BIOS"] == ("X123.45, dated 7 Apr 2021",) * 2 + (False,)
     assert rows[f"{NV_GPU} driver"] == ("591.86 (32.0.15.9186), dated 20 Jan 2026",) * 2 + (False,)
@@ -1307,20 +1315,116 @@ def test_a_gpu_only_the_newer_recording_lists_is_a_row_of_its_own():
                                                          date="2025-10-01", nvidia=None)]})
     assert rows["Radeon RX 7600 driver"] == (views.NOT_IN_PC, "32.0.21001.9024, dated 1 Oct 2025", True)
     assert list(rows).index("Radeon RX 7600 driver") == 4             # after the GPUs both list
-    assert rows_of(None, None)["Windows"] == ("-", "-", False) and len(views.pc_rows(None, None)) == 7
+    assert rows_of(None, None)["Windows"] == ("-", "-", False) and len(views.pc_rows(None, None)) == 8
+
+
+FORCE_ON, PASSIVE = 0x47814940, 0x60925292      # NvApiDriverSettings.h: VSYNCMODE_FORCEON, VSYNCMODE_PASSIVE
+NV_DEFAULTS = {"max_fps": 0, "vsync": PASSIVE, "vsync_tear_control": 0x96861077, "prerender": 0, "power": 5,
+               "shader_cache": 1, "shader_cache_size": 0x4000, "gsync": 0, "optimus": 0x10}   # each _DEFAULT there
+
+
+def nv_profile(scope="game", **game) -> dict:
+    """The inventory's nvidia_profile (capture/inventory.py) of a made-up driver: each setting at its default but
+    those given for the game; the global profile caps the frame rate at 40."""
+    glob = dict(NV_DEFAULTS, max_fps=40)
+    values = dict(NV_DEFAULTS, **game)
+    return {"state": "read", "why": None, "scope": scope, "own_profile": True if scope == "game" else None,
+            "profile": "Some Game" if scope == "game" else None, "global_profile": "Base Profile",
+            "settings": {k: {"game": values[k] if scope == "game" else None,
+                             "from": "game" if scope == "game" else None, "global": glob[k]} for k in NV_DEFAULTS}}
+
+
+def nv(scope="game", **changed) -> dict:
+    return {"scope": scope, "values": dict(NV_DEFAULTS, **changed)}
+
+
+def test_a_summary_keeps_the_nvidia_settings_that_applied_to_the_game():
+    assert NV_DEFAULTS == {k: d for k, (_, d) in nvapi.SETTINGS.items()}
+    pc = summary.pc_facts(dict(PC_INV, nvidia_profile=nv_profile(max_fps=40, vsync=FORCE_ON)))
+    assert pc == dict(PC, nvidia_settings=nv(max_fps=40, vsync=FORCE_ON))
+    # without the game's program only the global profile was read: its values, and the scope says so
+    pc = summary.pc_facts(dict(PC_INV, nvidia_profile=nv_profile("global")))
+    assert pc["nvidia_settings"] == nv("global", max_fps=40)
+    for unread in (inventory.nvidia_unavailable("no NVIDIA driver: made up"), None, "read",
+                   dict(nv_profile(), settings=None), dict(nv_profile(), state="unavailable"),
+                   dict(nv_profile(), scope="all")):
+        assert summary.pc_facts(dict(PC_INV, nvidia_profile=unread))["nvidia_settings"] is None, unread
+
+
+@pytest.mark.parametrize("kept, read", [
+    (nv(max_fps=40), nv(max_fps=40)),
+    (nv("global", vsync=FORCE_ON), nv("global", vsync=FORCE_ON)),
+    # a damaged value reads as not read, and a key the summary does not know is dropped
+    (nv(max_fps=True, vsync=-1, power=2 ** 32, gsync="0", other=7), dict(nv(), values=dict(
+        NV_DEFAULTS, max_fps=None, vsync=None, power=None, gsync=None))),
+    ({"scope": "game", "values": {"max_fps": 40}}, {"scope": "game", "values": dict.fromkeys(NV_DEFAULTS) | {
+        "max_fps": 40}}),
+    (nv("everything"), None), ({"scope": "game", "values": [40]}, None), ({"values": NV_DEFAULTS}, None), ("60", None),
+])
+def test_the_nvidia_settings_read_back_and_a_damaged_part_reads_as_missing(tmp_path, kept, read):
+    base = {"schema": summary.SCHEMA, "kind": "watch"}
+    (tmp_path / summary.SUMMARY_NAME).write_text(json.dumps({**base, summary.PC_KEY: dict(PC, nvidia_settings=kept)}),
+                                                 encoding="utf-8")
+    back = summary.read(tmp_path)[summary.PC_KEY]
+    assert back["nvidia_settings"] == read and back["windows"] == PC["windows"]
+
+
+@pytest.mark.parametrize("a, b, want", [
+    (nv(max_fps=40, vsync=FORCE_ON), nv(max_fps=40, vsync=FORCE_ON),
+     ("Max Frame Rate 40, Vertical sync forced on", "Max Frame Rate 40, Vertical sync forced on", False)),
+    # every setting at the driver's default, or none read: "-" on that side
+    (nv(), nv(max_fps=60), ("-", "Max Frame Rate 60", True)),
+    (None, nv(max_fps=60), ("-", "Max Frame Rate 60", False)),
+    (nv(max_fps=None), nv(max_fps=60), ("-", "Max Frame Rate 60", False)),     # a setting one side did not read
+    # only the global profile read on one side: said so, and no change against the game's own values
+    (nv("global", max_fps=40), nv(max_fps=60), ("Max Frame Rate 40 (the global profile's)", "Max Frame Rate 60",
+                                                False)),
+    (nv("global", max_fps=40), nv("global"), ("Max Frame Rate 40 (the global profile's)", "-", True)),
+    # values NVIDIA's header names, in words; one it does not name, as its number
+    (nv(power=1, prerender=3, gsync=1, optimus=0, shader_cache=0, shader_cache_size=4096,
+        vsync_tear_control=0x99941284),
+     nv(vsync=0x12345678),
+     ("Vertical sync tear control on, Max pre-rendered frames 3, Power management mode prefer maximum performance, "
+      "Shader cache off, Shader cache size 4096, G-SYNC forced off, Optimus integrated GPU",
+      "Vertical sync 305419896", True)),
+])
+def test_the_nvidia_row_names_each_setting_not_at_the_drivers_default(a, b, want):
+    assert row_of(dict(PC, nvidia_settings=a), dict(PC, nvidia_settings=b), "NVIDIA driver settings") == want
+    assert row_of(dict(PC, nvidia_settings=b), dict(PC, nvidia_settings=a), "NVIDIA driver settings") == (
+        want[1], want[0], want[2])
+
+
+def test_since_names_each_nvidia_setting_that_changed(demo):
+    home, _ = demo
+    newer, older = (e for e in entries_of(home) if e.game == "Demo Racer")
+    files = {k: older.summary[k] for k in summary.GAME_FILE_KEYS}
+    before = dataclasses.replace(older, summary=dict(older.summary, pc=dict(PC, nvidia_settings=nv(
+        max_fps=40, vsync=FORCE_ON))))
+    after = dataclasses.replace(newer, summary=dict(newer.summary, **files, pc=dict(PC, nvidia_settings=nv(
+        power=1))))
+    since = views.since_view(before, after)
+    assert since["changes"] == ["NVIDIA Max Frame Rate: 40 → off",
+                                "NVIDIA Vertical sync: forced on → set by the game",
+                                "NVIDIA Power management mode: optimal power → prefer maximum performance"]
+    assert since["text"].endswith("What changed:")
+    same = dataclasses.replace(after, summary=dict(after.summary, pc=before.summary["pc"]))
+    assert views.since_view(before, same)["changes"] == []
+    # a recording from before the driver's settings were read changes nothing here
+    unread = dataclasses.replace(after, summary=dict(after.summary, pc=PC))
+    assert views.since_view(before, unread)["changes"] == []
 
 
 def test_compare_lists_what_the_pc_ran_after_the_games_files(demo):
     home, _ = demo
     a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
     names = [r["name"] for r in views.compare_view(a, b)["conditions"]]
-    assert names[-9:] == [r["name"] for r in views.pc_rows(a.summary["pc"], b.summary["pc"])]
-    assert names[:-9] == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
-                          "Game's exe file", "Drop-in files", "Unreal settings files"]
+    assert names[-10:] == [r["name"] for r in views.pc_rows(a.summary["pc"], b.summary["pc"])]
+    assert names[:-10] == ["Your note", "Power plan and mode", "Refresh rate", "Frames timed", "Measured length",
+                           "Game's exe file", "Drop-in files", "Unreal settings files"]
     older = dataclasses.replace(b, summary=dict(b.summary, pc=None))
     v = views.compare_view(a, older)
     assert views.OLDER_PC_NOTE in v["note"]
-    assert not any(r["differs"] for r in v["conditions"][-9:])
+    assert not any(r["differs"] for r in v["conditions"][-10:])
     assert views.OLDER_PC_NOTE not in views.compare_view(a, b)["note"]
 
 
