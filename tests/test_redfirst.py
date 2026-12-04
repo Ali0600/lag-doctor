@@ -513,7 +513,9 @@ def test_a_run_uses_checked_bytecode_of_the_copys_modules_and_of_pytests_rewritt
     spec = [{"name": "writes", **BUMP_UNUSED, "tests": [CHECKS + "test_writes_into_its_own_tree"]},
             # A renamed test file: left out of the warm-up's collection, which it would otherwise end at once.
             {"name": "renamed", **BUMP_UNUSED, "tests": ["tests/check_renamed.py::test_x"]}]
-    code, out = _run(proj, temp, spec, PYTHONPYCACHEPREFIX=str(prefix))
+    # Writing off for the runner itself, so anything in the prefix came from a run: with it on, the runner's own
+    # imports put their bytecode there (CI's runner, 2026-12-04).
+    code, out = _run(proj, temp, spec, PYTHONPYCACHEPREFIX=str(prefix), PYTHONDONTWRITEBYTECODE="1")
     assert code == 3, out                         # the stray file stops the run and keeps the copy to look at
     kept, tag = _copy_dir(out), sys.implementation.cache_tag
     guard = kept / "lagdoctor" / "__pycache__" / f"guard.{tag}.pyc"
