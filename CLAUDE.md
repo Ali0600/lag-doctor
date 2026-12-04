@@ -262,6 +262,18 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   player chose for a game (DECISIONS 2026-12-01), never through the device. Every recording runs the fans collector, so `tests/conftest.py`'s
   `_no_real_asus_device` fails a test that reaches the real device, except those marked `needs("asus_acpi")`
   (`tests/test_fans_live.py`, which reads this laptop's fans). An agent may run those: they only read.
+- **The NVIDIA profile reader only reads** (`lagdoctor/winapi/nvapi.py`, `docs/research/nvidia-profile.md`). nvapi64.dll
+  hands out every NVAPI function by a 32-bit id through one export, `nvapi_QueryInterface`, and the same table holds
+  the driver settings' writes (save the settings, set or delete a setting, make or delete a profile, restore the
+  defaults) and writes outside them that change the displays, so the library's rights cannot keep it read-only:
+  `_query` refuses any id outside `READ_IDS` before the export is asked, and `tests/test_nvapi.py` fails if any module
+  but `nvapi.py` names the library or its export, or anything in `lagdoctor/` names a settings write by name or id
+  (hex or decimal). Never add a write, a `LoadSettingsFromFile` or another id there: a driver setting stays the
+  player's, in NVIDIA's own app, and no fix changes one. Ids, layouts and values come from NVIDIA's SDK at the pinned
+  commit, never from recall. The inventory reads it for every recording, so `tests/conftest.py`'s
+  `_no_real_nvidia_driver` fails a test that reaches `nvapi.dll_path` (it answers as a PC without the driver),
+  except those marked `needs("nvidia")` (`tests/test_nvapi_live.py`, which reads this PC's settings). An agent may
+  run those: they only read.
 - **Fixes go through `lagdoctor/fixes/base.py`** (journal first, readback, undo). Never offered: disabling
   security features, killing or suspending processes, HKLM or policy tweaks, anything on the game process. A new fix
   says whether its params still mean what they meant however long ago a report wrote them (`Fix.stands_alone`, no by
