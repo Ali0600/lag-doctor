@@ -184,9 +184,10 @@ On an NVIDIA laptop (RTX 3070 Laptop GPU), from an unelevated process (`IsUserAn
   last one.
 - **No profile.** A made-up path and the Python interpreter's own path: FindApplicationByName answered -166
   (`NVAPI_EXECUTABLE_NOT_FOUND`) with backslashes and with forward slashes alike.
-- **A profile.** Nine well-known non-game programs (browsers, a file manager, a 3D tool, a media player, a streaming
-  tool, a launcher), each looked up at its usual install path: every one found a profile, other than the global one,
-  with backslashes and with forward slashes. One browser's profile: predefined, 28 settings, one application, which
+- **A profile.** Nine well-known non-game programs (three browsers, Windows' file manager and desktop window manager,
+  a 3D tool, a media player, a streaming tool and a game launcher), each looked up at its usual install path (whether
+  or not it was installed): every one found a profile, other than the global one, with backslashes and with forward
+  slashes, so a predefined profile here matched by the program's file name. One browser's profile: predefined, 28 settings, one application, which
   is predefined and has no fileInFolder.
 - **Settings a profile sets and does not set.** On that browser's profile, three of the nine recorded settings were
   set: PREFERRED_PSTATE 0 (ADAPTIVE), VRR_APP_OVERRIDE 1 (FORCE_OFF) and SHIM_RENDERING_MODE 0 (INTEGRATED), each
