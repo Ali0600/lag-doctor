@@ -251,6 +251,12 @@ def test_a_spec_cannot_reach_outside_the_copy(scratch, tmp_path):
         {"name": "an args file", **BUMP_UNUSED, "tests": ["@args.txt"]},
         {"name": "a test outside", **BUMP_UNUSED, "tests": ["../elsewhere/check_x.py::test_x"]},
         {"name": "no tests", **BUMP_UNUSED, "tests": []},
+        # Real files of the real tree, by absolute path and by a way up out of the copy: not even collected, which
+        # the warm-up does with bytecode writing on.
+        {"name": "a real test by its path", **BUMP_UNUSED,
+         "tests": [str(proj / "tests" / "check_guard.py") + "::test_pid_zero_is_refused"]},
+        {"name": "a real test up from the copy", **BUMP_UNUSED,
+         "tests": [f"../../../{proj.name}/tests/check_guard.py::test_pid_zero_is_refused"]},
     ]
     code, out = _run(proj, temp, spec)
     assert outside.read_text(encoding="utf-8") == "LIMIT = 5\n" and (basetemp / "keep.txt").is_file()
@@ -499,20 +505,24 @@ def test_the_copy_check_keeps_only_bytecode_checked_against_its_source(tmp_path)
         redfirst._check_copy(copy, expected)
 
 
-def test_a_run_uses_checked_bytecode_of_the_copys_modules_and_of_pytests_rewritten_checks(scratch):
+def test_a_run_uses_checked_bytecode_of_the_copys_modules_and_of_pytests_rewritten_checks(scratch, tmp_path):
     proj, temp = scratch
     (proj / "tests" / "fixtures").mkdir()
     (proj / "tests" / "fixtures" / "sample.py").write_text("DATA = 1\n", encoding="utf-8")   # data, never compiled
-    spec = [{"name": "writes", **BUMP_UNUSED, "tests": [CHECKS + "test_writes_into_its_own_tree"]}]
-    code, out = _run(proj, temp, spec)
+    prefix = tmp_path / "prefix"                  # a bytecode folder of the shell's own, which runs must not use
+    spec = [{"name": "writes", **BUMP_UNUSED, "tests": [CHECKS + "test_writes_into_its_own_tree"]},
+            # A renamed test file: left out of the warm-up's collection, which it would otherwise end at once.
+            {"name": "renamed", **BUMP_UNUSED, "tests": ["tests/check_renamed.py::test_x"]}]
+    code, out = _run(proj, temp, spec, PYTHONPYCACHEPREFIX=str(prefix))
     assert code == 3, out                         # the stray file stops the run and keeps the copy to look at
     kept, tag = _copy_dir(out), sys.implementation.cache_tag
     guard = kept / "lagdoctor" / "__pycache__" / f"guard.{tag}.pyc"
     rewritten = list((kept / "tests" / "__pycache__").glob(f"check_guard.{tag}-pytest-*.pyc"))
     assert redfirst._checked_bytecode(guard), sorted(p.name for p in guard.parent.glob("*"))
     assert len(rewritten) == 1 and redfirst._checked_bytecode(rewritten[0]), out
-    assert all(redfirst._checked_bytecode(p) for p in kept.rglob("*.pyc")), out
+    assert all(p.read_bytes()[4:8] == b"\x03\x00\x00\x00" for p in (guard, *rewritten)), out   # PEP 552's flags
     assert not list((kept / "tests" / "fixtures").rglob("*.pyc")), out
+    assert not prefix.exists() or not any(prefix.rglob("*")), out
 
 
 def test_the_log_holds_each_verdict_as_it_lands_even_when_the_run_is_killed(scratch, tmp_path):
@@ -581,6 +591,22 @@ def test_a_collection_that_touches_the_real_tree_stops_the_run_before_any_mutati
         "def test_nothing():\n    pass\n", encoding="utf-8")
     spec = [{"name": "guard dropped", **DROP_GUARD, "tests": [CHECKS + "test_pid_zero_is_refused"]},
             {"name": "reads at import", **DROP_GUARD, "tests": ["tests/check_reads_at_import.py::test_nothing"]}]
-    code, out = _run(proj, temp, spec, REDFIRST_FIXTURE_REAL=str(proj))
+    log = proj.parent / "gate.log"
+    code, out = _run(proj, temp, spec, "--log", str(log), REDFIRST_FIXTURE_REAL=str(proj))
     assert code == 3 and "collecting the spec's test files touched the real tree" in out, out
     assert not _verdicts(out), out                # stopped before the first mutation
+    last = log.read_text(encoding="utf-8").splitlines()[-1]
+    assert last.startswith("STOP: collecting the spec's test files touched the real tree"), last
+
+
+def test_the_copys_bytecode_keeps_its_asserts_when_the_runner_runs_optimized(tmp_path):
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "strict.py").write_text("assert False, 'the assert ran'\n", encoding="utf-8")
+    code = (f"import sys; sys.path.insert(0, {str(REPO / 'scripts')!r}); import redfirst; from pathlib import Path; "
+            f"redfirst._precompile(Path({str(tree)!r}))")
+    subprocess.run([sys.executable, "-O", "-c", code], check=True, timeout=60)
+    assert len(list((tree / "__pycache__").glob("strict.*.pyc"))) == 1        # the bytecode a plain run finds
+    done = subprocess.run([sys.executable, "-c", "import strict"], cwd=tree, capture_output=True, text=True,
+                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), timeout=60)
+    assert done.returncode == 1 and "the assert ran" in done.stderr, done.stderr

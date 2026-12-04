@@ -188,39 +188,58 @@ def _sources(root: Path) -> dict[str, Path]:
     return out
 
 
-def _checked_bytecode(path: Path) -> bool:
+def _checked_bytecode(path: str | os.PathLike) -> bool:
     """Whether path is bytecode its loader checks against its source's hash every time (PEP 552's checked hash), as
     CPython does for such a .pyc and pytest for every rewritten test module it keeps: it can never run as other text."""
+    path = os.fspath(path)
+    if not path.endswith(".pyc"):
+        return False
     try:
-        with path.open("rb") as f:
-            flags = f.read(8)[4:]                      # after the magic number, which its loader checks itself
+        fd = os.open(path, os.O_RDONLY | os.O_BINARY)       # not open(): this runs for every .pyc after every run
     except OSError:
         return False
-    return path.suffix == ".pyc" and flags == CHECKED_HASH
+    try:
+        return os.read(fd, 8)[4:] == CHECKED_HASH          # after the magic number, which its loader checks itself
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _sweep(folder: str) -> None:
+    """Keep only checked-hash bytecode in a bytecode folder: anything else in it, folders too, is deleted."""
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                shutil.rmtree(entry.path)
+            elif not _checked_bytecode(entry.path):
+                os.unlink(entry.path)
 
 
 def _tree(root: Path) -> dict[str, str]:
-    """Every file under root but those in bytecode folders, by POSIX relative path, with its SHA-256. A bytecode
-    folder keeps only checked-hash bytecode: anything else in it, folders too, is deleted."""
-    out = {}
-    for dirpath, dirnames, filenames in os.walk(root, onerror=_raise):
-        here = Path(dirpath)
-        if here.name == "__pycache__":
-            for name in dirnames:
-                shutil.rmtree(here / name)
-            dirnames[:] = []
-            for name in filenames:
-                if not _checked_bytecode(here / name):
-                    (here / name).unlink()
-            continue
-        for name in filenames:
-            out[(here / name).relative_to(root).as_posix()] = _sha((here / name).read_bytes())
+    """Every file under root but those in bytecode folders (each swept by _sweep first), by POSIX relative path, with
+    its SHA-256. A link to a folder is neither followed nor listed, as os.walk does."""
+    out, todo = {}, [(str(root), "")]
+    while todo:
+        folder, rel = todo.pop()
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if not entry.is_dir():
+                    out[rel + entry.name] = _sha(Path(entry.path).read_bytes())
+                elif entry.is_symlink():
+                    continue
+                elif entry.name == "__pycache__":
+                    _sweep(entry.path)
+                else:
+                    todo.append((entry.path, f"{rel}{entry.name}/"))
     return out
 
 
 def _precompile(copy: Path) -> None:
     """Compile every module of the copy, but those under a fixtures folder, to checked-hash bytecode beside it, as the
-    interpreter that runs the tests (this one) names it. A file that does not compile is left to the tests."""
+    interpreter that runs the tests (this one) names it, and at the level it runs at: no -O, whatever this run's own
+    level, since a .pyc does not record the level it was compiled at. A file that does not compile is left to the
+    tests."""
     tag = sys.implementation.cache_tag
     for dirpath, dirnames, filenames in os.walk(copy, onerror=_raise):
         dirnames[:] = [d for d in dirnames if d not in ("__pycache__", NOT_PRECOMPILED)]
@@ -229,7 +248,8 @@ def _precompile(copy: Path) -> None:
                 src = Path(dirpath) / name
                 try:
                     py_compile.compile(str(src), cfile=str(src.parent / "__pycache__" / f"{src.stem}.{tag}.pyc"),
-                                       doraise=True, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+                                       doraise=True, optimize=0,
+                                       invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
                 except py_compile.PyCompileError:
                     pass
 
@@ -614,16 +634,16 @@ def _main(spec: list, note) -> int:
             results.append(_mutation(m, copy, copied, expected, work))
             note("\n".join(_rows(results[-1:], width)))     # before stderr's line: a broken stderr cannot lose it
             print(f"[{i}/{len(spec)}] {results[-1][1]} {results[-1][0]}", file=sys.stderr, flush=True)
-        _table(results)
         caught = sum(r[1] == "CAUGHT" for r in results)
-        note(f"done: {caught} of {len(results)} caught")
+        note(f"done: {caught} of {len(results)} caught")    # the log first, as for each row
+        _table(results)
         return 0 if caught == len(results) else 1
     except Stop as stop:
-        _table(results)
         keep = copy.exists()
         kept = f"; the working copy is kept for inspection: {copy}" if keep else ""
-        print(f"STOP: {stop}{kept}", file=sys.stderr)
         note(f"STOP: {stop}{kept}")
+        _table(results)
+        print(f"STOP: {stop}{kept}", file=sys.stderr)
         return 3
     finally:
         if not keep and not _remove(tmp):

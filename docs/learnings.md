@@ -1726,3 +1726,19 @@ decimal, or through an alias of the module.
 **Takeaway**: when a native API hands out functions by id, make the allow-list the only way to get one, and scan for the
 forbidden ids as well as their names.
 
+### Checked-hash bytecode cannot go stale, so a mutation tool can keep it
+By default Python decides whether a `.pyc` still fits its source by the source's modification time (whole seconds)
+and size. PEP 552's checked-hash `.pyc` stores a hash of the source instead, and the loader compares it with the file's
+current bytes on every import, so it can never run in place of other text. pytest 9.2 writes its rewritten test modules
+the same way. `PYTHONDONTWRITEBYTECODE=1` stops the writing, not the reading, so every new process compiles everything
+again unless the bytecode already exists.
+**Why it came up**: `scripts/redfirst.py` deleted every `__pycache__` after each run. A mutation that keeps a line's
+length (`==` to `!=`), written and restored within the same second, could otherwise run from the other text's
+bytecode. That made each of a mutation's two pytest runs compile the code and rewrite the test modules again: about
+1.8 s of a one-test run of `tests/test_analysis_rules.py`, of which the test was 0.1 s. PR #96 compiles the copy to
+checked-hash bytecode once, runs one collection with writing on so pytest keeps its rewritten tests, and after each run
+deletes only bytecode that is not checked-hash. The same run took 0.8 s.
+**Takeaway**: when a tool rewrites source files in place and runs Python many times, keep checked-hash bytecode
+(`py_compile` with `PycInvalidationMode.CHECKED_HASH`) and delete only the time-stamped kind, instead of deleting all
+bytecode.
+
