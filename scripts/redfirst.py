@@ -1,6 +1,10 @@
 """Red-first check: prove each test can fail by sabotaging the code it guards.
 
-Usage:  uv run python scripts/redfirst.py path/to/spec.json
+Usage:  uv run python scripts/redfirst.py path/to/spec.json [--log path/to/new.log]
+
+With --log, each mutation's verdict row is written to that file as soon as it is known (and flushed), so a run whose
+own output is lost (a launcher that drops stderr, a killed shell) still leaves every verdict it reached. The file must
+not exist yet and must lie outside the repo.
 
 The spec is a JSON list of mutations:
   {"name": "...", "file": "lagdoctor/x.py", "old": "exact text", "new": "replacement",
@@ -15,9 +19,17 @@ hard kill leaves only the temp copy behind.
 For each mutation, independently: `file` must be a file in the copy and `tests` test ids inside it (not
 options), else BAD-SPEC; the `old` text must occur exactly once (BAD-SPEC); the named tests must pass on
 the pristine copy (BAD-BASE); the copied file is mutated and its hash must change (NOT-APPLIED); the tests
-run with bytecode writing off; the file is put back from its pristine bytes. After every run any bytecode
-is dropped and the whole copy must hash as it was copied (which also proves the restore); if not,
-everything stops (exit 3). A mutation is CAUGHT only when pytest ran tests and reported failures (exit
+run with bytecode writing off; the file is put back from its pristine bytes. After every run the copy keeps only
+checked-hash bytecode (below), drops any other, and every other file must hash as it was copied (which also proves
+the restore); if not, everything stops (exit 3).
+
+Most of a run is Python starting, not the test: about 1.8 s of a one-test run of tests/test_analysis_rules.py
+here, against 0.8 s with bytecode (2026-12-04). So before the first mutation every module of the copy (but those
+under a fixtures folder) is compiled to checked-hash bytecode (PEP 552), and one collection of the spec's test files,
+with writing on, lets pytest keep its rewritten test modules the same way. Whoever loads such bytecode, CPython or
+pytest, first compares it with its source's hash, so a mutated or restored file is never run from bytecode of other
+text, whatever its size or time stamp; bytecode keyed by time stamp, which a child started with -I may write, could
+be, and is dropped after every run. A mutation is CAUGHT only when pytest ran tests and reported failures (exit
 code 1). A collection or import error (exit code 2+) means the sabotage broke loading, which proves
 nothing, so it is BROKE-LOAD, not CAUGHT. A probe loaded into each pytest run records what that process
 touches: if it touched the real tree (outside the venv), or ended without its report, the mutation is
@@ -28,17 +40,20 @@ Each pytest run may take TIMEOUT_S (10 minutes; REDFIRST_TIMEOUT_S, in seconds, 
 suspended and is put in a job object of its own before it runs any code, so every process it starts, at any depth,
 is in that job; past the timeout the whole job is ended, and if any of its processes is still running soon after,
 everything stops (exit 3). Ending only the direct child is not enough: the venv's python.exe is a launcher, and a
-process a test started outlives it. A mutation whose run timed out is TIMEOUT, not CAUGHT: a hang names no failing
+process a test started outlives it. Its one thread is resumed by the id CreateProcess gave it, checked to be that
+process's: a walk of every thread on the PC to find it took about 40 ms a run here (5,051 threads). A mutation whose run timed out is TIMEOUT, not CAUGHT: a hang names no failing
 test, and a test that waits without a bound proves nothing until its wait is bounded and fails. A baseline that
 times out is BAD-BASE. Exit status is 0 only if every mutation was caught.
 """
 from __future__ import annotations
 
+import _winapi
 import ctypes
 import hashlib
 import json
 import math
 import os
+import py_compile
 import re
 import shutil
 import stat
@@ -61,6 +76,11 @@ PROBE_FILE = PROBE + ".py"
 TIMEOUT_S = 600.0                      # one pytest run; read at each run, as is TIMEOUT_ENV, which overrides it
 TIMEOUT_ENV = "REDFIRST_TIMEOUT_S"
 END_WAIT_S = 15.0                      # after a timeout: for the run's processes to be gone, then for its output
+CHECKED_HASH = b"\x03\x00\x00\x00"     # a .pyc's flags (PEP 552): hash-based, checked against the source when loaded
+NOT_PRECOMPILED = "fixtures"           # a folder of this name holds data a test copies, never modules to import
+# pytest plugins no test here needs: about 50 ms of every run (0.81 against 0.76 s, 2026-12-04). A unittest.TestCase
+# would then go uncollected, and its baseline, running no test, would read BAD-BASE.
+SKIPPED_PLUGINS = ("-p", "no:unittest", "-p", "no:junitxml")
 
 PROBE_SOURCE = r'''"""Loaded into each pytest run by scripts/redfirst.py (-p _redfirst_probe).
 
@@ -168,14 +188,50 @@ def _sources(root: Path) -> dict[str, Path]:
     return out
 
 
+def _checked_bytecode(path: Path) -> bool:
+    """Whether path is bytecode its loader checks against its source's hash every time (PEP 552's checked hash), as
+    CPython does for such a .pyc and pytest for every rewritten test module it keeps: it can never run as other text."""
+    try:
+        with path.open("rb") as f:
+            flags = f.read(8)[4:]                      # after the magic number, which its loader checks itself
+    except OSError:
+        return False
+    return path.suffix == ".pyc" and flags == CHECKED_HASH
+
+
 def _tree(root: Path) -> dict[str, str]:
-    """Every file under root, by POSIX relative path, with its SHA-256."""
+    """Every file under root but those in bytecode folders, by POSIX relative path, with its SHA-256. A bytecode
+    folder keeps only checked-hash bytecode: anything else in it, folders too, is deleted."""
     out = {}
-    for dirpath, _dirnames, filenames in os.walk(root, onerror=_raise):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_raise):
+        here = Path(dirpath)
+        if here.name == "__pycache__":
+            for name in dirnames:
+                shutil.rmtree(here / name)
+            dirnames[:] = []
+            for name in filenames:
+                if not _checked_bytecode(here / name):
+                    (here / name).unlink()
+            continue
         for name in filenames:
-            path = Path(dirpath) / name
-            out[path.relative_to(root).as_posix()] = _sha(path.read_bytes())
+            out[(here / name).relative_to(root).as_posix()] = _sha((here / name).read_bytes())
     return out
+
+
+def _precompile(copy: Path) -> None:
+    """Compile every module of the copy, but those under a fixtures folder, to checked-hash bytecode beside it, as the
+    interpreter that runs the tests (this one) names it. A file that does not compile is left to the tests."""
+    tag = sys.implementation.cache_tag
+    for dirpath, dirnames, filenames in os.walk(copy, onerror=_raise):
+        dirnames[:] = [d for d in dirnames if d not in ("__pycache__", NOT_PRECOMPILED)]
+        for name in filenames:
+            if name.endswith(".py"):
+                src = Path(dirpath) / name
+                try:
+                    py_compile.compile(str(src), cfile=str(src.parent / "__pycache__" / f"{src.stem}.{tag}.pyc"),
+                                       doraise=True, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+                except py_compile.PyCompileError:
+                    pass
 
 
 def copy_tree(src: Path, dst: Path) -> dict[str, str]:
@@ -189,9 +245,8 @@ def copy_tree(src: Path, dst: Path) -> dict[str, str]:
 
 
 def _check_copy(copy: Path, expected: dict[str, str]) -> None:
-    """After every run: drop any bytecode (it could outlive a restore), then the copy must be as copied."""
-    for d in list(copy.rglob("__pycache__")):
-        shutil.rmtree(d)
+    """After every run: keep only checked-hash bytecode (any other could outlive a restore), then every other file of
+    the copy must be as copied."""
     now = _tree(copy)
     if now != expected:
         changed = sorted(k for k in now.keys() & expected.keys() if now[k] != expected[k])
@@ -229,16 +284,10 @@ def _timeout_s() -> float:
 
 
 _CREATE_SUSPENDED = 0x4
-_TH32CS_SNAPTHREAD = 0x4
 _THREAD_SUSPEND_RESUME = 0x2
+_THREAD_QUERY_LIMITED_INFORMATION = 0x800
 _JOB_BASIC_ACCOUNTING = 1              # JobObjectBasicAccountingInformation
 _RESUME_FAILED = 0xFFFFFFFF
-
-
-class _ThreadEntry(ctypes.Structure):                  # THREADENTRY32
-    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
-                ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
-                ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
 
 
 class _JobAccounting(ctypes.Structure):                # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
@@ -248,7 +297,7 @@ class _JobAccounting(ctypes.Structure):                # JOBOBJECT_BASIC_ACCOUNT
                 ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
 
 
-assert ctypes.sizeof(_ThreadEntry) == 28 and ctypes.sizeof(_JobAccounting) == 48   # their documented sizes
+assert ctypes.sizeof(_JobAccounting) == 48                     # its documented size
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 for _name, _args, _result in (
@@ -257,40 +306,46 @@ for _name, _args, _result in (
         ("TerminateJobObject", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
         ("QueryInformationJobObject", [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
                                        wintypes.LPDWORD], wintypes.BOOL),
-        ("CreateToolhelp32Snapshot", [wintypes.DWORD, wintypes.DWORD], wintypes.HANDLE),
-        ("Thread32First", [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)], wintypes.BOOL),
-        ("Thread32Next", [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)], wintypes.BOOL),
         ("OpenThread", [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
+        ("GetProcessIdOfThread", [wintypes.HANDLE], wintypes.DWORD),
         ("ResumeThread", [wintypes.HANDLE], wintypes.DWORD),
         ("CloseHandle", [wintypes.HANDLE], wintypes.BOOL)):
     getattr(_k32, _name).argtypes, getattr(_k32, _name).restype = _args, _result
-_INVALID_HANDLE = wintypes.HANDLE(-1).value
 
 
 def _win_error() -> OSError:
     return ctypes.WinError(ctypes.get_last_error())
 
 
-def _resume(pid: int) -> None:
-    """Let a process started suspended run: resume its one thread, whose suspend count must be 1."""
-    snap = _k32.CreateToolhelp32Snapshot(_TH32CS_SNAPTHREAD, 0)
-    if not snap or snap == _INVALID_HANDLE:
-        raise _win_error()
+def _popen_suspended(argv: list[str], **popen) -> tuple[subprocess.Popen, list[int]]:
+    """Start argv suspended, with the id of the thread CreateProcess made for it: Popen closes that thread's handle
+    and drops its id, so this keeps the id as CreateProcess returns it."""
+    real, tids = _winapi.CreateProcess, []
+
+    def create(*args):
+        process, thread, pid, tid = real(*args)
+        tids.append(tid)
+        return process, thread, pid, tid
+
+    _winapi.CreateProcess = create
     try:
-        entry, tids = _ThreadEntry(dwSize=ctypes.sizeof(_ThreadEntry)), []
-        more = _k32.Thread32First(snap, ctypes.byref(entry))
-        while more:
-            if entry.th32OwnerProcessID == pid:
-                tids.append(entry.th32ThreadID)
-            more = _k32.Thread32Next(snap, ctypes.byref(entry))
+        return subprocess.Popen(argv, creationflags=_CREATE_SUSPENDED, **popen), tids
     finally:
-        _k32.CloseHandle(snap)
+        _winapi.CreateProcess = real
+
+
+def _resume(pid: int, tids: list[int]) -> None:
+    """Let a process started suspended run: resume the one thread CreateProcess made for it, which must still be
+    that process's and suspended once."""
     if len(tids) != 1:
-        raise OSError(f"the process started suspended has {len(tids)} threads, not 1")
-    thread = _k32.OpenThread(_THREAD_SUSPEND_RESUME, False, tids[0])
+        raise OSError(f"CreateProcess made {len(tids)} threads for the process, not 1")
+    thread = _k32.OpenThread(_THREAD_SUSPEND_RESUME | _THREAD_QUERY_LIMITED_INFORMATION, False, tids[0])
     if not thread:
         raise _win_error()
     try:
+        owner = _k32.GetProcessIdOfThread(thread)
+        if owner != pid:
+            raise OSError(f"thread {tids[0]} belongs to process {owner}, not to {pid}")
         before = _k32.ResumeThread(thread)
         if before == _RESUME_FAILED:
             raise _win_error()
@@ -310,7 +365,7 @@ class _Job:
         if not self.handle:
             raise Stop(f"could not make a job object for pytest's processes: {_win_error()}")
         try:
-            self.proc = subprocess.Popen(argv, creationflags=_CREATE_SUSPENDED, **popen)
+            self.proc, tids = _popen_suspended(argv, **popen)
         except BaseException:
             self.close()
             raise
@@ -320,7 +375,7 @@ class _Job:
                 raise OSError("Popen holds no handle to the process")
             if not _k32.AssignProcessToJobObject(self.handle, int(process)):
                 raise _win_error()
-            _resume(self.proc.pid)
+            _resume(self.proc.pid, tids)
         except OSError as exc:
             _k32.TerminateJobObject(self.handle, 1)        # if it is in the job and ran after all, all it started
             self.proc.kill()
@@ -359,15 +414,21 @@ class _Job:
             self.handle = None
 
 
-def _run(tests: list[str], copy: Path, watch: Path, work: Path) -> Run:
+def _run(tests: list[str], copy: Path, watch: Path, work: Path, *, collect: bool = False) -> Run:
+    """One pytest run of tests in the copy, with bytecode writing off; collect=True only collects them, with writing
+    on, so that pytest keeps its rewritten test modules (checked-hash bytecode) for the runs after it."""
     report = work / f"{uuid.uuid4().hex}.json"
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", REDFIRST_PROBE_REAL=str(ROOT),
+    env = {k: v for k, v in os.environ.items()          # bytecode goes beside each source: the copy's own is checked
+           if k.upper() not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+    if not collect:
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.update(PYTHONIOENCODING="utf-8", REDFIRST_PROBE_REAL=str(ROOT),
                REDFIRST_PROBE_SKIP=os.pathsep.join(sorted({sys.prefix, sys.exec_prefix, sys.base_prefix})),
                REDFIRST_PROBE_WATCH=str(watch), REDFIRST_PROBE_OUT=str(report))
     timeout = _timeout_s()
     job = _Job([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", PROBE,
-                "-q", "-rf", *tests], cwd=copy, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-               encoding="utf-8", errors="replace")
+                *SKIPPED_PLUGINS, "-q", "-rf", *(["--collect-only"] if collect else []), *tests], cwd=copy, env=env,
+               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     try:
         stdout, stderr = job.proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -387,6 +448,18 @@ def _run(tests: list[str], copy: Path, watch: Path, work: Path) -> Run:
     except (OSError, ValueError, KeyError, TypeError):
         touched, seen = None, False
     return Run(job.proc.returncode, summary.strip("= "), failed, touched, seen)
+
+
+def _warm(spec: list, copy: Path, work: Path) -> None:
+    """Before the first mutation: checked-hash bytecode for the copy's modules, then one collection of every test file
+    the spec names, after which pytest keeps its rewritten test modules too. Only test ids a spec may run are taken."""
+    _precompile(copy)
+    files = sorted({t.split("::", 1)[0] for m in spec if isinstance(m, dict) and not _bad_tests(m.get("tests"))
+                    for t in m["tests"] if (copy / t.split("::", 1)[0]).is_file()})
+    if files:
+        touched = _run(files, copy, copy / PROBE_FILE, work, collect=True).touched
+        if touched:
+            raise Stop(f"collecting the spec's test files touched the real tree ({', '.join(touched[:5])})")
 
 
 def _unisolated(run: Run) -> tuple[str, list[str]] | None:
@@ -444,14 +517,28 @@ def _mutation(m: dict, copy: Path, copied: dict[str, str], expected: dict[str, s
     return name, verdict, info, [f"red: {f}" for f in run.failed]
 
 
-def _table(results: list[tuple[str, str, str, list[str]]]) -> None:
-    if not results:
-        return
-    width = max(len(r[0]) for r in results)
+def _rows(results: list[tuple[str, str, str, list[str]]], width: int) -> list[str]:
+    out = []
     for name, verdict, info, lines in results:
-        print(f"{verdict:11} {name:{width}}  {info}")
-        for line in lines:
-            print(f"{'':11} {'':{width}}    {line}")
+        out.append(f"{verdict:11} {name:{width}}  {info}")
+        out.extend(f"{'':11} {'':{width}}    {line}" for line in lines)
+    return out
+
+
+def _table(results: list[tuple[str, str, str, list[str]]]) -> None:
+    if results:
+        print("\n".join(_rows(results, max(len(r[0]) for r in results))))
+
+
+def _open_log(raw: str):
+    """The --log file, new and outside the repo, written a line at a time; or the reason it cannot be."""
+    path = Path(raw).resolve()
+    if path.is_relative_to(ROOT):
+        return f"the log {path} is inside the repo {ROOT}; name a file somewhere else"
+    try:
+        return path.open("x", encoding="utf-8", buffering=1)      # never another run's log, which would be lost
+    except OSError as exc:
+        return f"cannot start the log {path}: {exc}"
 
 
 def _writable_retry(func, path, _exc) -> None:
@@ -478,7 +565,7 @@ def _remove(path: Path) -> bool:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
+    if len(argv) not in (1, 3) or (len(argv) == 3 and argv[1] != "--log"):
         print(__doc__)
         return 2
     spec = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
@@ -490,6 +577,24 @@ def main(argv: list[str]) -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
+    log = _open_log(argv[2]) if len(argv) == 3 else None
+    if isinstance(log, str):
+        print(log, file=sys.stderr)
+        return 2
+
+    def note(text: str) -> None:
+        if log:
+            log.write(text + "\n")
+
+    try:
+        return _main(spec, note)
+    finally:
+        if log:
+            log.close()
+
+
+def _main(spec: list, note) -> int:
+    width = max((len(m["name"]) for m in spec if isinstance(m, dict) and isinstance(m.get("name"), str)), default=0)
     tmp = Path(tempfile.mkdtemp(prefix="redfirst-")).resolve()
     copy, work = tmp / ROOT.name, tmp / "probe"
     results: list[tuple[str, str, str, list[str]]] = []
@@ -502,16 +607,23 @@ def main(argv: list[str]) -> int:
         (copy / PROBE_FILE).write_text(PROBE_SOURCE, encoding="utf-8")
         expected = {**copied, PROBE_FILE: _sha((copy / PROBE_FILE).read_bytes())}
         print(f"working copy: {copy}", flush=True)
+        note(f"working copy: {copy}")
+        _warm(spec, copy, work)
+        _check_copy(copy, expected)
         for i, m in enumerate(spec, 1):
             results.append(_mutation(m, copy, copied, expected, work))
+            note("\n".join(_rows(results[-1:], width)))     # before stderr's line: a broken stderr cannot lose it
             print(f"[{i}/{len(spec)}] {results[-1][1]} {results[-1][0]}", file=sys.stderr, flush=True)
         _table(results)
-        return 0 if all(r[1] == "CAUGHT" for r in results) else 1
+        caught = sum(r[1] == "CAUGHT" for r in results)
+        note(f"done: {caught} of {len(results)} caught")
+        return 0 if caught == len(results) else 1
     except Stop as stop:
         _table(results)
         keep = copy.exists()
         kept = f"; the working copy is kept for inspection: {copy}" if keep else ""
         print(f"STOP: {stop}{kept}", file=sys.stderr)
+        note(f"STOP: {stop}{kept}")
         return 3
     finally:
         if not keep and not _remove(tmp):
