@@ -1,0 +1,221 @@
+[
+ {
+  "name": "no soak: the first minutes count",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        if when < soaked or power is None:",
+  "new": "        if power is None:",
+  "tests": [
+   "tests/test_watts.py::test_the_watts_at_the_heat_limit_are_the_medians_after_the_first_4_minutes_with_the_fans_full",
+   "tests/test_watts.py::test_the_gpu_heat_finding_says_the_watts_given_off_with_the_fans_full_in_its_fan_line",
+   "tests/test_watts.py::test_the_stats_and_the_summary_keep_the_watts_at_the_heat_limit"
+  ]
+ },
+ {
+  "name": "the soak counted from the first reading, not the first that named heat",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    soaked = min(when for when, _ in hot) + HEAT_SOAK_S",
+  "new": "    soaked = float(t[0]) + HEAT_SOAK_S",
+  "tests": [
+   "tests/test_watts.py::test_the_first_4_minutes_after_heat_first_held_it_leave_the_figure"
+  ]
+ },
+ {
+  "name": "a two-minute soak",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "HEAT_SOAK_S = 240.0",
+  "new": "HEAT_SOAK_S = 120.0",
+  "tests": [
+   "tests/test_watts.py::test_the_watts_at_the_heat_limit_are_the_medians_after_the_first_4_minutes_with_the_fans_full",
+   "tests/test_watts.py::test_the_first_4_minutes_after_heat_first_held_it_leave_the_figure"
+  ]
+ },
+ {
+  "name": "no fan gate",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        if all((x := _fan_near(times, pairs, when)) is not None and x >= floor for times, pairs, floor in fans):",
+  "new": "        if True:",
+  "tests": [
+   "tests/test_watts.py::test_a_reading_counts_only_with_both_the_cpu_and_the_gpu_fan_at_full_speed",
+   "tests/test_watts.py::test_full_speed_is_nine_tenths_of_the_fans_fastest",
+   "tests/test_watts.py::test_full_speed_is_at_least_the_slowest_top_speed_known_for_an_asus_fan",
+   "tests/test_watts.py::test_a_reading_counts_only_with_a_fan_reading_within_a_second"
+  ]
+ },
+ {
+  "name": "only the CPU fan judged",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    for col in FANS_TOPPED:\n        pairs = readings[col]",
+  "new": "    for col in FANS_TOPPED[:1]:\n        pairs = readings[col]",
+  "tests": [
+   "tests/test_watts.py::test_a_reading_counts_only_with_both_the_cpu_and_the_gpu_fan_at_full_speed"
+  ]
+ },
+ {
+  "name": "full speed without nine tenths of the fastest",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        floor = max(FAN_STEADY_SHARE * fan_fastest([x for _, x in pairs]), FAN_TOP_MIN_RPM)",
+  "new": "        floor = FAN_TOP_MIN_RPM",
+  "tests": [
+   "tests/test_watts.py::test_full_speed_is_nine_tenths_of_the_fans_fastest"
+  ]
+ },
+ {
+  "name": "full speed under the slowest top speed known",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        floor = max(FAN_STEADY_SHARE * fan_fastest([x for _, x in pairs]), FAN_TOP_MIN_RPM)",
+  "new": "        floor = FAN_STEADY_SHARE * fan_fastest([x for _, x in pairs])",
+  "tests": [
+   "tests/test_watts.py::test_full_speed_is_at_least_the_slowest_top_speed_known_for_an_asus_fan"
+  ]
+ },
+ {
+  "name": "a fan reading any distance away matches",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "abs(times[best] - w) <= FAN_NEAR_S else None",
+  "new": "True else None",
+  "tests": [
+   "tests/test_watts.py::test_a_reading_counts_only_with_a_fan_reading_within_a_second"
+  ]
+ },
+ {
+  "name": "no minimum of readings",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    if len(kept) < HEAT_MIN_READINGS:",
+  "new": "    if not kept:",
+  "tests": [
+   "tests/test_watts.py::test_the_figure_needs_60_readings"
+  ]
+ },
+ {
+  "name": "60 readings are too few",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "    if len(kept) < HEAT_MIN_READINGS:",
+  "new": "    if len(kept) <= HEAT_MIN_READINGS:",
+  "tests": [
+   "tests/test_watts.py::test_the_figure_needs_60_readings",
+   "tests/test_watts.py::test_the_first_4_minutes_after_heat_first_held_it_leave_the_figure",
+   "tests/test_watts.py::test_a_reading_counts_only_with_both_the_cpu_and_the_gpu_fan_at_full_speed"
+  ]
+ },
+ {
+  "name": "idle readings that name heat count",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "           and not idle_named(fa._at(why, i)) and heat_named(fa._at(why, i))]",
+  "new": "           and heat_named(fa._at(why, i))]",
+  "tests": [
+   "tests/test_watts.py::test_idle_readings_and_readings_that_name_no_heat_leave_the_figure"
+  ]
+ },
+ {
+  "name": "readings that name no heat count",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "           and not idle_named(fa._at(why, i)) and heat_named(fa._at(why, i))]",
+  "new": "           and not idle_named(fa._at(why, i))]",
+  "tests": [
+   "tests/test_watts.py::test_idle_readings_and_readings_that_name_no_heat_leave_the_figure"
+  ]
+ },
+ {
+  "name": "a power past the GPU's bound counts",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "        power = _nv_value(fa._at(watts, i), NV_MAX_W)",
+  "new": "        power = _nv_value(fa._at(watts, i), math.inf)",
+  "tests": [
+   "tests/test_watts.py::test_readings_without_a_power_leave_the_figure"
+  ]
+ },
+ {
+  "name": "the join takes the row a second before",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "lo, hi = bisect.bisect_right(cpu_t, when - CPU_JOIN_S),",
+  "new": "lo, hi = bisect.bisect_left(cpu_t, when - CPU_JOIN_S),",
+  "tests": [
+   "tests/test_watts.py::test_the_processors_watts_are_the_mean_over_the_second_up_to_each_reading",
+   "tests/test_watts.py::test_the_watts_at_the_heat_limit_are_the_medians_after_the_first_4_minutes_with_the_fans_full"
+  ]
+ },
+ {
+  "name": "the join leaves the reading's own row out",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": ", bisect.bisect_right(cpu_t, when)\n",
+  "new": ", bisect.bisect_left(cpu_t, when)\n",
+  "tests": [
+   "tests/test_watts.py::test_the_processors_watts_are_the_mean_over_the_second_up_to_each_reading",
+   "tests/test_watts.py::test_the_watts_at_the_heat_limit_are_the_medians_after_the_first_4_minutes_with_the_fans_full"
+  ]
+ },
+ {
+  "name": "the join spans two seconds",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "CPU_JOIN_S = 1.0 ",
+  "new": "CPU_JOIN_S = 2.0 ",
+  "tests": [
+   "tests/test_watts.py::test_the_processors_watts_are_the_mean_over_the_second_up_to_each_reading",
+   "tests/test_watts.py::test_the_watts_at_the_heat_limit_are_the_medians_after_the_first_4_minutes_with_the_fans_full"
+  ]
+ },
+ {
+  "name": "the stats give the GPU's watts as the processor's",
+  "file": "lagdoctor/analysis/attribute.py",
+  "old": "HEAT_STATS = {\"heat_gpu_w\": \"gpu_w\", \"heat_cpu_w\": \"cpu_w\", \"heat_temp_c\": \"temp_c\"}",
+  "new": "HEAT_STATS = {\"heat_gpu_w\": \"gpu_w\", \"heat_cpu_w\": \"gpu_w\", \"heat_temp_c\": \"temp_c\"}",
+  "tests": [
+   "tests/test_watts.py::test_the_stats_and_the_summary_keep_the_watts_at_the_heat_limit"
+  ]
+ },
+ {
+  "name": "the summary leaves the heat watts out",
+  "file": "lagdoctor/report/summary.py",
+  "old": "WATT_NUMBERS = (\"cpu_power_w\", \"heat_gpu_w\", \"heat_cpu_w\", \"heat_temp_c\")",
+  "new": "WATT_NUMBERS = (\"cpu_power_w\",)",
+  "tests": [
+   "tests/test_watts.py::test_the_stats_and_the_summary_keep_the_watts_at_the_heat_limit"
+  ]
+ },
+ {
+  "name": "the fan line says nothing of the watts",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    return f\"{line.removesuffix('.')}; {watts}.\" if watts else line",
+  "new": "    return line",
+  "tests": [
+   "tests/test_watts.py::test_the_gpu_heat_finding_says_the_watts_given_off_with_the_fans_full_in_its_fan_line"
+  ]
+ },
+ {
+  "name": "the processor's watts said when not read",
+  "file": "lagdoctor/analysis/rules.py",
+  "old": "    cpu = f\" and the processor {hot['cpu_w']:.0f} W\" if hot[\"cpu_w\"] is not None else \"\"",
+  "new": "    cpu = f\" and the processor {hot['cpu_w'] or 0:.0f} W\"",
+  "tests": [
+   "tests/test_watts.py::test_the_gpu_heat_finding_says_the_watts_given_off_with_the_fans_full_in_its_fan_line"
+  ]
+ },
+ {
+  "name": "Compare shows a figure without the GPU's",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if gpu is None:\n            return None\n        return (f\"GPU",
+  "new": "        if gpu is None:\n            gpu = 0.0\n        return (f\"GPU",
+  "tests": [
+   "tests/test_watts.py::test_compare_shows_the_watts_at_the_heat_limit_with_the_fans_full"
+  ]
+ },
+ {
+  "name": "Compare says the processor's watts when not read",
+  "file": "lagdoctor/app/views.py",
+  "old": "+ (f\" + processor {cpu:,.0f} W\" if cpu is not None else \"\"))",
+  "new": "+ f\" + processor {cpu or 0:,.0f} W\")",
+  "tests": [
+   "tests/test_watts.py::test_compare_shows_the_watts_at_the_heat_limit_with_the_fans_full"
+  ]
+ },
+ {
+  "name": "Compare shows no heat watts row",
+  "file": "lagdoctor/app/views.py",
+  "old": "                    said(\"Watts at the heat limit (fans full)\", at_heat_limit(na), at_heat_limit(nb)),\n",
+  "new": "",
+  "tests": [
+   "tests/test_watts.py::test_compare_shows_the_watts_at_the_heat_limit_with_the_fans_full",
+   "tests/test_app_views.py::test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_was"
+  ]
+ }
+]

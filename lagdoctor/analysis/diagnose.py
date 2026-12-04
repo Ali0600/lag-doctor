@@ -38,6 +38,7 @@ def diagnose(cap: Capture) -> Diagnosis:
     stats.update(headroom_stats(b))
     stats.update(attribute.nvidia_stats(cap))
     stats.update(attribute.fan_stats(cap))
+    stats.update(attribute.cpu_power_stats(cap))
     stats.update(events.summary_stats(cap, evs, stats.get("hidden_s")))
     stats["main_chain"] = next((c for c in fr.get(F.SWAP_CHAIN) or [] if isinstance(c, str)), None)
     span = getattr(cap, "span", None)

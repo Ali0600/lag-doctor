@@ -76,7 +76,8 @@ ROOM_STATS = {"bound": "gpu", "steady_fps": 58.5, "bound_gpu_ms": 16.1, "bound_f
               "busiest_thread_pct": 75.0, "gpu_ceiling_fps": 62.1, "cpu_ceiling_low_fps": 66.3,
               "cpu_ceiling_high_fps": 78.0, "next_limit": "cpu", "speedup_low": 1.07, "speedup_high": 1.33,
               "gpu_clock_mhz": 780.0, "gpu_clock_max_mhz": 2100.0, "gpu_power_w": 61.0, "gpu_power_limit_w": 102.8,
-              "gpu_heat_pct": 97.0, "gpu_held_by": "heat", "headroom": HEADROOM}
+              "gpu_heat_pct": 97.0, "gpu_held_by": "heat", "headroom": HEADROOM, "cpu_power_w": 27.4,
+              "heat_gpu_w": 61.6, "heat_cpu_w": 27.2, "heat_temp_c": 87.0}
 
 
 def test_a_summary_keeps_what_limited_the_frame_rate_and_how_close_the_next_limit_was(tmp_path):
@@ -623,6 +624,7 @@ def test_compare_shows_what_limited_each_recording_and_how_close_the_next_limit_
     rows = {r["name"]: r for r in views.compare_view(old, b)["numbers"]}
     assert all(rows[name]["a"] == "-" for name in ("FPS outside lag moments", "Limited by", "GPU busy per frame",
                                                     "Busiest game thread", "NVIDIA GPU clock", "NVIDIA GPU held down",
+                                                    "Power drawn (median)", "Watts at the heat limit (fans full)",
                                                     "Headroom"))
 
 

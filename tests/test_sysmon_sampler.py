@@ -15,6 +15,7 @@ import psutil
 import pytest
 
 from lagdoctor import clock
+from lagdoctor.analysis import attribute
 from lagdoctor.capture import sysmon
 from lagdoctor.capture import target as tgt
 from lagdoctor.capture.sysmon import GpuSample, ProcessRates, SystemSampler
@@ -64,6 +65,48 @@ def test_cpu_state_columns_take_the_total_the_lowest_zone_and_the_busiest_cpu():
                    S.DPC_PCT: 24.5, S.INTERRUPT_PCT: 7.0}
     empty = sysmon.cpu_state_columns({}, {}, {}, {}, {})
     assert all(v is None for v in empty.values())
+
+
+# ---------------------------------------------------------------- the processor's power ---
+
+def power(read):
+    return sysmon.cpu_power_columns(read)[S.CPU_POWER_W]
+
+
+def test_the_processors_power_is_each_packages_meter_in_watts_and_no_other_meter():
+    # This laptop's instances (2026-12-03), in mW: the package holds the cores (PP0) and the graphics (PP1), and _Total
+    # adds every meter up, so any of them besides the package would count twice. _Total is given a value here although
+    # it read 0 on this laptop: a sum that took it in would show.
+    laptop = {"RAPL_Package0_PKG": 27_100.0, "RAPL_Package0_PP0": 17_700.0, "RAPL_Package0_PP1": 95.6,
+              "RAPL_Package0_DRAM": 4_000.0, "_Total": 48_895.6}
+    assert power(laptop) == pytest.approx(27.1)
+    # two sockets add up, whatever their number and case
+    assert power({"RAPL_Package0_PKG": 40_000.0, "rapl_package1_pkg": 35_500.0, "RAPL_Package1_PP0": 20_000.0}) == (
+        pytest.approx(75.5))
+    assert power({"RAPL_Package12_Pkg": 9_000.0}) == pytest.approx(9.0)
+    # a name that only looks like one is no package
+    for other in ("RAPL_Package_PKG", "RAPL_Package0_PKG_old", "x_RAPL_Package0_PKG", "RAPL_PackageA_PKG"):
+        assert power({other: 9_000.0, "RAPL_Package0_PKG": 1_000.0}) == pytest.approx(1.0), other
+
+
+@pytest.mark.parametrize("read", [
+    {}, {"": 1.0}, {"_Total": 30_000.0}, {"RAPL_Package0_PP0": 20_000.0, "RAPL_Package0_DRAM": 1.0},  # no package
+    {"RAPL_Package0_PKG": 0.0},                       # a meter that was not read (as DRAM reads here)
+    {"RAPL_Package0_PKG": -500.0},
+    {"RAPL_Package0_PKG": None},                      # the item failed
+    {"RAPL_Package0_PKG": 30_000.0, "RAPL_Package1_PKG": None},     # one of two failed: never half the chip's
+    {"RAPL_Package0_PKG": 1_000_000.0},              # 1 kW: corrupt
+    {"RAPL_Package0_PKG": float("nan")}, {"RAPL_Package0_PKG": float("inf")},
+], ids=["empty", "no-instance", "total-only", "parts-only", "zero", "negative", "failed", "one-failed", "1kW", "nan",
+        "inf"])
+def test_a_processor_power_that_was_not_read_is_none_never_0(read):
+    assert power(read) is None
+
+
+def test_the_processors_power_bound_is_just_under_1_kw():
+    assert power({"RAPL_Package0_PKG": 999_999.0}) == pytest.approx(999.999)
+    assert power({"RAPL_Package0_PKG": 0.001}) == pytest.approx(0.000001)
+    assert sysmon.CPU_MAX_W == attribute.CPU_MAX_W           # the analysis bounds the column the same
 
 
 # ---------------------------------------------------------------- memory and disk ---
@@ -598,7 +641,8 @@ WT_11_1 = {r"\Processor Information(*)\% Processor Utility", r"\Processor Inform
            r"\PhysicalDisk(*)\Disk Read Bytes/sec", r"\PhysicalDisk(*)\Disk Write Bytes/sec",
            r"\GPU Engine(*)\Utilization Percentage", r"\GPU Adapter Memory(*)\Dedicated Usage",
            r"\GPU Adapter Memory(*)\Shared Usage", r"\GPU Process Memory(*)\Dedicated Usage",
-           r"\Thermal Zone Information(*)\Temperature", r"\Thermal Zone Information(*)\% Passive Limit"}
+           r"\Thermal Zone Information(*)\Temperature", r"\Thermal Zone Information(*)\% Passive Limit",
+           r"\Energy Meter(*)\Power"}
 
 
 def test_the_counter_list_is_wt_11_1_and_never_a_forbidden_counter():
@@ -617,10 +661,18 @@ def test_the_counter_list_is_wt_11_1_and_never_a_forbidden_counter():
 GAME, CHILD = 100, 104
 
 
+def energy_meter(k):
+    """\\Energy Meter(*)\\Power on tick k as this laptop lists it, in mW: the package's 20 W + k, its parts, and DRAM and
+    _Total at 0 as they read here."""
+    return {"RAPL_Package0_PKG": 20_000.0 + 1_000.0 * k, "RAPL_Package0_PP0": 12_000.0, "RAPL_Package0_PP1": 100.0,
+            "RAPL_Package0_DRAM": 0.0, "_Total": 0.0}
+
+
 class FakePdh:
     """Counter values per tick; collect() on the ticks in `fail` raises. As PdhQuery's do, a read sets `last_status`:
     a path in `never` fails its whole read (PDH_CSTATUS_INVALID_DATA), one in `none` lists no instance (PDH_NO_DATA:
-    a counter set Windows has with nothing in it), and `add_errors` (path -> status) failed when it was added."""
+    a counter set Windows has with nothing in it), and `add_errors` (path -> status) failed when it was added. The
+    energy meter answers as this laptop's does (energy_meter): never the default 1.0, which would read as 1 mW."""
 
     def __init__(self, paths, fail=(), never=(), none=(), add_errors=None):
         self.ticks, self.fail, self.never = 0, set(fail), set(never)
@@ -653,6 +705,7 @@ class FakePdh:
             sysmon.P_PERF: {"_Total": 50.0 + k},
             sysmon.M_AVAIL: {"": 1000.0 + k},
             sysmon.G_ENGINE: {eng(GAME, 0x10C49, 0, "3D"): 30.0, eng(CHILD, 0x10C49, 0, "3D"): 10.0},
+            sysmon.E_POWER: energy_meter(k),
         }.get(path, {"": 1.0})   # also answers after a failed collect: the sampler must not ask then
 
     def close(self):
@@ -908,14 +961,15 @@ def test_a_thermal_zone_that_fails_another_way_is_a_failed_reading(how):
 
 
 @pytest.mark.parametrize("how", ["lists-none", "no-such-set"])
-def test_only_the_thermal_set_can_be_missing_without_a_failure(how):
+def test_only_a_set_of_hardware_a_pc_may_lack_can_be_missing_without_a_failure(how):
     # A disk counter that lists no instance, or a GPU set that is not there, is a reading lag-doctor missed: the
-    # absence that is fine belongs to the thermal zone alone
+    # absence that is fine belongs to the thermal zone and the energy meter alone
     fake = ({"none": {sysmon.D_IDLE}} if how == "lists-none"
             else {"add_errors": {sysmon.G_ADAPTER_DED: pdh.PDH_CSTATUS_NO_OBJECT}})
     _r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, **fake))
     assert st.state == "partial", st
-    assert sysmon.NO_ZONE not in st.detail, st.detail
+    assert sysmon.NO_ZONE not in st.detail and sysmon.NO_POWER_METER not in st.detail, st.detail
+    assert set(sysmon.HARDWARE_NOTES) == {sysmon.T_TEMP, sysmon.T_PASSIVE, sysmon.E_POWER}
     if how == "lists-none":
         assert f"{sysmon.D_IDLE} gave no reading in {warm} of {warm} ticks" in st.detail, st.detail
     else:
@@ -955,6 +1009,88 @@ def test_a_zone_that_no_tick_after_the_first_could_read_is_not_said_missing():
     _r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, fail=range(2, 10_000), none=sysmon.THERMAL_PATHS))
     assert f"PDH collect failed in {warm} of {warm + 1} ticks" in st.detail, st.detail
     assert sysmon.NO_ZONE not in st.detail and THERMAL_SET not in st.detail, st.detail
+
+
+# ---------------------------------------------------------------- the energy meter ---
+
+ENERGY_SET = r"\Energy Meter"
+
+
+def test_the_sampler_records_each_ticks_own_processor_power():
+    # Windows' meter already averages over the tick, so the row holds that tick's reading, never a mean over the
+    # second before; a collect that failed is None in its row
+    r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, fail={4}))
+    watts = r["columns"][S.CPU_POWER_W]           # row j holds tick j + 2: the fake's 20 W + 1 W per tick
+    assert len(watts) == warm and watts[4 - 2] is None
+    assert [w for j, w in enumerate(watts) if j != 2] == [pytest.approx(22.0 + j) for j in range(warm) if j != 2]
+    assert st.state == "ok" and sysmon.NO_POWER_METER not in st.detail and ENERGY_SET not in st.detail, st.detail
+
+
+class MetersOnlyPdh(FakePdh):
+    """An energy meter that lists meters, none of them a processor package's (a PC whose RAPL has other domains)."""
+
+    def read(self, path):
+        if path == sysmon.E_POWER:
+            self.last_status[path] = 0
+            return {"RAPL_Package0_DRAM": 0.0, "_Total": 0.0}
+        return super().read(path)
+
+
+@pytest.mark.parametrize("how", ["no-such-set", "lists-none", "no-package"])
+def test_a_pc_whose_energy_meter_has_no_processor_package_says_so_once_and_stays_ok(how):
+    # Hardware the PC lacks, as a missing thermal zone is: the column stays None, every other column is recorded, and
+    # the status says why in its own note instead of a failed reading
+    make = {"no-such-set": lambda paths: FakePdh(paths, add_errors={sysmon.E_POWER: pdh.PDH_CSTATUS_NO_OBJECT}),
+            "lists-none": lambda paths: FakePdh(paths, none={sysmon.E_POWER}),
+            "no-package": lambda paths: MetersOnlyPdh(paths)}[how]
+    r, st, warm, _q = _sampled(make)
+    assert st.state == "ok", st
+    assert st.detail.count(sysmon.NO_POWER_METER) == 1 and sysmon.NO_ZONE not in st.detail, st.detail
+    assert ENERGY_SET not in st.detail and "unavailable" not in st.detail, st.detail
+    assert len(r["columns"][S.T]) == warm and all(v is None for v in r["columns"][S.CPU_POWER_W])
+    assert all(v is not None for v in r["columns"][S.RAM_AVAIL_MB])
+
+
+def test_a_pc_lacking_both_says_each_once():
+    no_set = dict.fromkeys((*sysmon.THERMAL_PATHS, sysmon.E_POWER), pdh.PDH_CSTATUS_NO_OBJECT)
+    _r, st, _warm, _q = _sampled(lambda paths: FakePdh(paths, add_errors=no_set))
+    assert st.state == "ok" and st.detail.count(sysmon.NO_ZONE) == 1, st.detail
+    assert st.detail.count(sysmon.NO_POWER_METER) == 1, st.detail
+
+
+@pytest.mark.parametrize("how", ["read-fails", "no-such-counter"])
+def test_an_energy_meter_that_fails_another_way_is_a_failed_reading(how):
+    fake = ({"never": {sysmon.E_POWER}} if how == "read-fails"
+            else {"add_errors": {sysmon.E_POWER: pdh.PDH_CSTATUS_NO_COUNTER}})
+    _r, st, warm, _q = _sampled(lambda paths: FakePdh(paths, **fake))
+    assert st.state == "partial" and sysmon.NO_POWER_METER not in st.detail, st
+    if how == "read-fails":
+        assert f"{sysmon.E_POWER} gave no reading in {warm} of {warm} ticks" in st.detail, st.detail
+    else:
+        assert f"counter {sysmon.E_POWER} is unavailable (PDH_CSTATUS_NO_COUNTER)" in st.detail, st.detail
+
+
+class PackageGonePdh(FakePdh):
+    """The package's meter is listed on the first `gone_after` ticks, then only the other meters are."""
+
+    def __init__(self, paths, gone_after):
+        super().__init__(paths)
+        self.gone_after = gone_after
+
+    def read(self, path):
+        got = super().read(path)
+        if path == sysmon.E_POWER and self.ticks > self.gone_after:
+            got = {k: v for k, v in got.items() if not k.endswith("_PKG")}
+        return got
+
+
+def test_a_package_meter_that_read_and_then_went_missed_those_readings():
+    r, st, warm, _q = _sampled(lambda paths: PackageGonePdh(paths, 3))
+    missed = warm + 1 - 3
+    assert sysmon.NO_POWER_METER not in st.detail, st.detail
+    assert f"{sysmon.E_POWER} gave no reading in {missed} of {warm} ticks" in st.detail, st.detail
+    assert r["columns"][S.CPU_POWER_W] == [pytest.approx(22.0), pytest.approx(23.0)] + [None] * missed
+    assert st.state == "ok", st                    # some ticks read it: missed readings, not a failed source
 
 
 def test_a_layout_drift_keeps_the_counters_but_drops_the_process_data():
@@ -1107,6 +1243,56 @@ def test_live_sampler_says_no_thermal_zone_exactly_where_none_is_declared():
     else:
         assert sysmon.NO_ZONE not in st.detail, (st.detail, said)
         assert any(v is not None for v in limit), (limit, said)
+
+
+ENERGY = r"\Energy Meter(*)\Energy"          # each meter's energy so far, in picowatt-hours (PDH's explain text)
+
+
+def _package(name):
+    """A processor package's meter, by this test's own reading of the name rather than the sampler's."""
+    n = name.upper()
+    return n.startswith("RAPL_PACKAGE") and n.endswith("_PKG") and n[12:-4].isdigit()
+
+
+def test_live_sampler_reads_the_processors_power_exactly_where_windows_lists_a_package():
+    # No needs mark: whether this PC's energy meter lists a processor package is asked of Windows apart from the
+    # sampler, through a query of this test's own. Where it does (the owner's laptop), each row holds watts, and they
+    # agree with the packages' own energy counter over the run, a reading of another counter in other units; where it
+    # does not, the note says so and every row is None. The game is this test's own process.
+    me = ntquery.Snapshotter().snapshot()[os.getpid()]
+    made = {}
+    s = SystemSampler({"pid": me.pid, "create_time": me.create_time},
+                      pdh_factory=lambda paths: made.setdefault("q", PdhQuery(paths)),
+                      system_folders=sysmon.SystemFolders([SYS32], path_of=lambda pid: None),
+                      service_names=sysmon.ServiceNames(lambda: {}))
+    probe = PdhQuery([ENERGY, r"\Memory\Available MBytes"])   # a second path, so a PC without the set still adds one
+    try:
+        probe.collect()
+        e0, t0 = probe.read(ENERGY), time.perf_counter()
+        r = _run(s, 9, sysmon.PERIOD_S)
+        probe.collect()
+        e1, t1 = probe.read(ENERGY), time.perf_counter()
+    finally:
+        probe.close()
+    st, q = s.status(), made["q"]
+    said = (pdh.status_name(q.add_errors[sysmon.E_POWER]) if sysmon.E_POWER in q.add_errors
+            else pdh.status_name(q.last_status.get(sysmon.E_POWER, 0)))
+    watts = r["columns"][S.CPU_POWER_W]
+    assert len(watts) >= 6, (watts, st)
+    packages = sorted(n for n in {*e0, *e1} if _package(n))
+    if not packages:
+        assert sysmon.NO_POWER_METER in st.detail and ENERGY_SET not in st.detail, (st.detail, said, sorted(e1))
+        assert all(v is None for v in watts), (watts, said)
+        return
+    assert sysmon.NO_POWER_METER not in st.detail and ENERGY_SET not in st.detail, (st.detail, said)
+    assert all(v is not None and 0 < v < 1000 for v in watts), (watts, said)
+    # 1 pWh is 3.6e-9 J; the energy window holds the sampler's run with a little on either side
+    assert all(e0.get(n) is not None and e1.get(n) is not None for n in packages), (e0, e1)
+    from_energy = sum(e1[n] - e0[n] for n in packages) * 3.6e-9 / (t1 - t0)
+    mean = statistics.mean(watts)
+    assert abs(mean - from_energy) <= max(3.0, 0.25 * from_energy), (watts, from_energy, packages)
+    print(f"\nprocessor power: rows {[round(w, 1) for w in watts]} W, mean {mean:.1f} W; "
+          f"from the energy counter {from_energy:.1f} W")
 
 
 class ChurnSnap(FakeSnap):

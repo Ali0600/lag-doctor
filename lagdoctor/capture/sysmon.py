@@ -23,8 +23,14 @@ explorer.exe in the Windows folder itself).
   (BcastDVRUserService, in svchost.exe) held the game GPU's VideoEncode engine at 6-27 % for as long as the game ran,
   and turning the setting off mid-game did not stop it until the game closed.
 - A failed read is None in the row, never 0. Nothing here opens a handle to any process.
+- cpu_power_w is the processor package's power, each tick's own (Windows' energy meter averages it over the tick):
+  the sum of every RAPL_Package<N>_PKG instance of \\Energy Meter(*)\\Power, in milliwatts there, never _Total (its
+  Power read 0 and its Energy is every meter added up, the package's parts counted twice), the cores (PP0), the
+  graphics (PP1) or DRAM. A sum that is not over 0 and under CPU_MAX_W is None: a meter that was not read reads 0.
 - A PC with no ACPI thermal zone (THERMAL_PATHS list none, or their set is not there) has None thermal columns, and
-  its status says so in a note (NO_ZONE) and stays "ok": that is hardware the PC lacks, not a reading that failed.
+  its status says so in a note (NO_ZONE) and stays "ok": that is hardware the PC lacks, not a reading that failed. A
+  PC whose energy meter lists no processor package, or has no such counter set, does the same for cpu_power_w
+  (NO_POWER_METER).
 """
 from __future__ import annotations
 
@@ -88,12 +94,16 @@ T_PASSIVE = r"\Thermal Zone Information(*)\% Passive Limit"
 # already collects, and both are listed in WT 2.1.
 G_PROC_SHARED = r"\GPU Process Memory(*)\Shared Usage"
 D_QUEUE = r"\PhysicalDisk(*)\Current Disk Queue Length"
+# The processor's power (WT 11.1, added 2026-12-03): "average power over each sampling interval in milliwatts", per
+# RAPL meter. Read through "(*)", never an explicit instance: one that does not exist is added without error and
+# reads nothing on every tick (RAPL_Package9_PKG, measured 2026-12-03).
+E_POWER = r"\Energy Meter(*)\Power"
 
 PDH_PATHS = (P_UTILITY, P_PERF, P_LIMIT, P_LIMIT_FLAGS, P_DPC, P_ISR, P_USER, P_PRIV,
              M_AVAIL, M_COMMITTED, M_LIMIT, M_PAGES_IN,
              D_IDLE, D_READ_S, D_WRITE_S, D_READ_BPS, D_WRITE_BPS, D_QUEUE,
              G_ENGINE, G_ADAPTER_DED, G_ADAPTER_SHARED, G_PROC_DED, G_PROC_SHARED,
-             T_TEMP, T_PASSIVE)
+             T_TEMP, T_PASSIVE, E_POWER)
 
 # A PC with no ACPI thermal zone (a desktop without one; GitHub's windows-2025 runner, CI run 42374947710) still has
 # the Thermal Zone Information set, but Windows lists no instance of it, so each read is {} (PdhQuery's last_status
@@ -105,8 +115,17 @@ PDH_PATHS = (P_UTILITY, P_PERF, P_LIMIT, P_LIMIT_FLAGS, P_DPC, P_ISR, P_USER, P_
 # none, or that fails another way, is still a failed reading.
 THERMAL_PATHS = (T_TEMP, T_PASSIVE)
 NO_ZONE = "this PC has no ACPI thermal zone (Windows lists none), so the CPU's heat limit was not read"
+# The energy meter is the same: a PC whose processor has no RAPL meter (other hardware, a virtual machine: unmeasured)
+# lists none, or lists meters none of which is a processor package's, or lacks the set.
+NO_POWER_METER = ("this PC's energy meter lists no processor package (Windows lists none), so the processor's power "
+                  "was not read")
+# Each counter path whose set a PC may lack as hardware, with the note its absence gives (said once each).
+HARDWARE_NOTES = {T_TEMP: NO_ZONE, T_PASSIVE: NO_ZONE, E_POWER: NO_POWER_METER}
 
 CPU_INSTANCE = re.compile(r"^\d+,\d+$")      # Processor Information instances are "group,index" (WT 2.1)
+PACKAGE = re.compile(r"^RAPL_Package\d+_PKG$", re.IGNORECASE)     # one processor package's whole power meter
+CPU_MAX_W = 1000.0           # [inferred] a processor package drawing 1 kW or more is a corrupt reading (a laptop's
+                             # draws tens of watts, the largest desktop parts a few hundred); attribute.CPU_MAX_W too
 
 Values = dict[str, Any]
 
@@ -120,6 +139,25 @@ def single(values: dict[str, float | None]) -> float | None:
     if len(values) == 1:
         return next(iter(values.values()))
     return values.get("", values.get("_Total"))
+
+
+def _lists(path: str, values: dict[str, float | None]) -> bool:
+    """Whether a read lists what its column needs: for the energy meter, a processor package's meter; else any
+    instance."""
+    if path == E_POWER:
+        return any(PACKAGE.match(name) for name in values)
+    return bool(values)
+
+
+def cpu_power_columns(power: dict[str, float | None]) -> Values:
+    """cpu_power_w from one \\Energy Meter(*)\\Power read: every processor package's meter (PACKAGE, so a PC with two
+    sockets adds both) in watts. None when no package was listed, one of them failed, or the sum is not over 0 and
+    under CPU_MAX_W (NaN fails that too)."""
+    packages = [v for name, v in power.items() if PACKAGE.match(name)]
+    if not packages or any(v is None for v in packages):
+        return {S.CPU_POWER_W: None}
+    watts = sum(packages) / 1000.0                  # milliwatts
+    return {S.CPU_POWER_W: watts if 0 < watts < CPU_MAX_W else None}
 
 
 # ---------------------------------------------------------------- CPU ---
@@ -777,9 +815,9 @@ class SystemSampler(Collector):
         self._system = system_folders if system_folders is not None else SystemFolders()
         self._services = service_names if service_names is not None else ServiceNames()
         self._read_failures: dict[str, int] = {}
-        self._none_listed: dict[str, int] = {}     # thermal path -> warm ticks on which Windows listed no instance
-        self._zone_read: set[str] = set()          # thermal paths that listed an instance on some tick
-        self._no_zone_set: set[str] = set()        # thermal paths whose counter set Windows does not have
+        self._none_listed: dict[str, int] = {}     # HARDWARE_NOTES path -> warm ticks on which it listed none (_lists)
+        self._listed: set[str] = set()             # HARDWARE_NOTES paths that listed what they need on some tick
+        self._no_set: set[str] = set()             # HARDWARE_NOTES paths whose counter set Windows does not have
         self._warm_reads = 0                       # warm ticks whose collect worked, so that every path was read
         self._snapshot_failures = 0
         self._last_snapshot_error = ""
@@ -810,8 +848,8 @@ class SystemSampler(Collector):
         try:
             query = self._pdh_factory(list(PDH_PATHS))
             for path, st in query.add_errors.items():
-                if path in THERMAL_PATHS and st == PDH_CSTATUS_NO_OBJECT:
-                    self._no_zone_set.add(path)        # no thermal set at all: nothing there to read, none failed
+                if path in HARDWARE_NOTES and st == PDH_CSTATUS_NO_OBJECT:
+                    self._no_set.add(path)             # no such set at all: nothing there to read, none failed
                     continue
                 self.problems.append(f"counter {path} is unavailable ({status_name(st)})")
         except OSError as exc:
@@ -859,13 +897,16 @@ class SystemSampler(Collector):
                 out[path] = {}
                 continue
             out[path] = query.read(path)
-            if out[path] and path in THERMAL_PATHS:
-                self._zone_read.add(path)              # the first tick's too: a zone that was there and went
+            listed = _lists(path, out[path])
+            if listed and path in HARDWARE_NOTES:
+                self._listed.add(path)                 # the first tick's too: hardware that was there and went
             if self._warm and not out[path]:
-                if path in THERMAL_PATHS and query.last_status.get(path) == PDH_NO_DATA:
-                    self._none_listed[path] = self._none_listed.get(path, 0) + 1      # Windows listed no zone
+                if path in HARDWARE_NOTES and query.last_status.get(path) == PDH_NO_DATA:
+                    self._none_listed[path] = self._none_listed.get(path, 0) + 1      # Windows listed none of it
                 else:
                     self._read_failures[path] = self._read_failures.get(path, 0) + 1
+            elif self._warm and not listed:            # meters read, none of them a processor package's
+                self._none_listed[path] = self._none_listed.get(path, 0) + 1
         return out
 
     def _tick(self, query, snap) -> None:
@@ -924,6 +965,7 @@ class SystemSampler(Collector):
         row: Values = {S.T: t, S.GAME_FOCUSED: focused}
         row.update(cpu_load_columns(list(self._cpu_window)))
         row.update(cpu_state_columns(get(P_PERF), get(P_LIMIT), get(T_PASSIVE), get(P_DPC), get(P_ISR)))
+        row.update(cpu_power_columns(get(E_POWER)))
         row.update(game_cols)
         row.update(gpu_engine_columns(window, adapter))
         row.update(encode_columns(window))
@@ -969,15 +1011,15 @@ class SystemSampler(Collector):
         degraded = bool(self.problems)
         warm_ticks = max(0, self.cost.n - 1)
         failures = dict(self._read_failures)
-        absent = set(self._no_zone_set)
-        for path in THERMAL_PATHS:
+        absent = set(self._no_set)
+        for path in HARDWARE_NOTES:
             none = self._none_listed.get(path, 0)
-            if path not in self._zone_read and self._warm_reads and none == self._warm_reads:
-                absent.add(path)          # Windows listed no zone on any tick that read it: no reading to miss
+            if path not in self._listed and self._warm_reads and none == self._warm_reads:
+                absent.add(path)          # Windows listed none of it on any tick that read it: no reading to miss
             elif none:
-                failures[path] = failures.get(path, 0) + none     # a zone that read, then was gone: missed readings
-        if absent:
-            notes.append(NO_ZONE)
+                failures[path] = failures.get(path, 0) + none     # there, then gone: missed readings
+        for note in dict.fromkeys(HARDWARE_NOTES[path] for path in HARDWARE_NOTES if path in absent):
+            notes.append(note)            # each once, though both thermal paths say the same
         for path, n in sorted(failures.items()):
             if path == "(collect)":
                 notes.append(f"PDH collect failed in {n} of {self.cost.n} ticks ({self._last_collect_error})")

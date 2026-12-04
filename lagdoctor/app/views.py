@@ -960,6 +960,18 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
         said_ = [f"{w} {x:,.0f} RPM" for w, x in (("CPU", cpu), ("GPU", gpu)) if x is not None]
         return ", ".join(said_) or None
 
+    def drawn(n):                    # the processor package's and the NVIDIA GPU's median power, each part read
+        cpu, gpu = number(n.get("cpu_power_w")), number(n.get("gpu_power_w"))
+        parts = [f"{w} {x:,.0f} W" for w, x in (("processor", cpu), ("NVIDIA GPU", gpu)) if x is not None]
+        return ", ".join(parts) or None
+
+    def at_heat_limit(n):            # attribute.heat_watts: what the GPU, and the processor, gave off with fans full
+        gpu, cpu, temp = number(n.get("heat_gpu_w")), number(n.get("heat_cpu_w")), number(n.get("heat_temp_c"))
+        if gpu is None:
+            return None
+        return (f"GPU {gpu:,.0f} W" + (f" at {temp:.0f} °C" if temp is not None else "")
+                + (f" + processor {cpu:,.0f} W" if cpu is not None else ""))
+
     def power(n):
         mode = n.get("power_mode")
         plan = n.get("power_plan")
@@ -1000,6 +1012,8 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
                          of(nb, "gpu_clock_mhz", "gpu_clock_max_mhz", "{:,.0f}", " MHz")),
                     said("NVIDIA GPU held down", heat(na), heat(nb)),
                     said("Fans (median)", fans(na), fans(nb)),
+                    said("Power drawn (median)", drawn(na), drawn(nb)),
+                    said("Watts at the heat limit (fans full)", at_heat_limit(na), at_heat_limit(nb)),
                     said("Headroom", na.get("headroom"), nb.get("headroom"))],
         # The player's own words come first: what they say they changed, beside what lag-doctor saw change.
         "conditions": [text_row("Your note", sa.get("note"), sb.get("note")),

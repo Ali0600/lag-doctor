@@ -212,6 +212,28 @@ def test_a_pc_with_no_thermal_zone_says_its_cpu_heat_limit_was_not_read_once_in_
         assert labels.NO_ZONE_LINE not in labels.not_measured({"system": other}, {}), other
 
 
+def test_a_pc_with_no_processor_power_meter_says_its_power_was_not_read_once_in_both_reports():
+    # As the thermal zone: only the ok sampler's own note knows the meter is missing, and each line shows once, in the
+    # order the sampler's notes give
+    from lagdoctor.capture.sysmon import NO_POWER_METER, NO_ZONE
+    line = ("the processor's power (Windows' energy meter): this PC has none: Windows lists no power meter for its "
+            "processor")
+    cap = make_capture()
+    cap.sources["system"] = SourceStatus("ok", f"120 rows at 4 Hz; {NO_POWER_METER}")
+    d = diagnose(cap)
+    text = " ".join(console.render(d, cap, width=300).split())
+    page = " ".join(_visible(html_report.render(d, cap)).split())
+    for out in (text, page):
+        assert out.count(line) == 1, out
+        assert "heat limit (ACPI thermal zone)" not in out and "the system sampler" not in out
+    assert labels.not_measured(cap.sources, d.measured).count(labels.NO_POWER_LINE) == 1
+    assert labels.NO_ZONE_LINE not in labels.not_measured(cap.sources, d.measured)
+    both = {"system": SourceStatus("ok", f"120 rows at 4 Hz; {NO_ZONE}; {NO_POWER_METER}")}
+    assert labels.not_measured(both, {}) == [labels.NO_ZONE_LINE, labels.NO_POWER_LINE]
+    for other in (SourceStatus("ok", "120 rows at 4 Hz"), SourceStatus("partial", NO_POWER_METER)):
+        assert labels.NO_POWER_LINE not in labels.not_measured({"system": other}, {}), other
+
+
 def _absence_cases():
     from lagdoctor.capture.fanmon import NO_DEVICE, TOOL
     from lagdoctor.capture.session import NO_NVIDIA

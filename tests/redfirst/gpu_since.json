@@ -101,8 +101,8 @@
  {
   "name": "stats: the held-by words always heat",
   "file": "lagdoctor/analysis/attribute.py",
-  "old": "            \"gpu_held_by\": held_by(cap) if heat else None}",
-  "new": "            \"gpu_held_by\": \"heat\" if heat else None}",
+  "old": "\"gpu_held_by\": held_by(cap) if heat else None,",
+  "new": "\"gpu_held_by\": \"heat\" if heat else None,",
   "tests": [
    "tests/test_analysis_rules.py::test_the_stats_keep_gpu_throttles_own_heat_share_and_its_words"
   ]

@@ -186,6 +186,7 @@ COLUMNS = {
     "thermal_limit_pct": ("CPU heat limit (100 = none)", "%"),
     "dpc_pct": ("driver work (DPC), busiest core", "%"),
     "interrupt_pct": ("interrupts, busiest core", "%"),
+    "cpu_power_w": ("processor power, the whole chip", "W"),
     "game_cpu_pct": ("the game's CPU use (100 = one core)", "%"),
     "game_top_thread_pct": ("the game's busiest thread at each sample (100 = one core)", "%"),
     "game_lead_thread_pct": ("the game's lead thread, the busiest of the second before (100 = one core)", "%"),
@@ -481,20 +482,24 @@ def not_measured(sources: Any, measured: Any) -> list[tuple[str, str]]:
             out.append((source_text(str(src)), _why(measured[src])))
     out += [(source_text(str(src)), _why(why)) for src, why in sorted(measured.items(), key=lambda kv: str(kv[0]))
             if why != "ok" and src not in sources]
-    if _no_thermal_zone(sources.get("system")):
-        out.append(NO_ZONE_LINE)
+    from lagdoctor.capture.sysmon import NO_POWER_METER, NO_ZONE
+    for note, line in ((NO_ZONE, NO_ZONE_LINE), (NO_POWER_METER, NO_POWER_LINE)):
+        if _lacks(sources.get("system"), note):
+            out.append(line)
     return out
 
 
-# A system sampler that ran cleanly on a PC with no ACPI thermal zone (capture/sysmon.NO_ZONE in its note): every
-# other system column was read, so only the CPU's heat limit is listed, once.
+# A system sampler that ran cleanly on a PC with no ACPI thermal zone (capture/sysmon.NO_ZONE in its note), or with no
+# processor package on its energy meter (sysmon.NO_POWER_METER): every other system column was read, so only what the
+# PC lacks is listed, once.
 NO_ZONE_LINE = ("the CPU's heat limit (ACPI thermal zone)", "this PC has none: Windows lists no thermal zone")
+NO_POWER_LINE = ("the processor's power (Windows' energy meter)",
+                 "this PC has none: Windows lists no power meter for its processor")
 
 
-def _no_thermal_zone(st: Any) -> bool:
-    from lagdoctor.capture.sysmon import NO_ZONE
+def _lacks(st: Any, note: str) -> bool:
     detail = getattr(st, "detail", None)
-    return getattr(st, "state", None) == "ok" and isinstance(detail, str) and NO_ZONE in detail
+    return getattr(st, "state", None) == "ok" and isinstance(detail, str) and note in detail
 
 
 def sources_without_hardware(sources: Any) -> frozenset[str]:

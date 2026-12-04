@@ -4,7 +4,8 @@ The app's library lists every recorded game from these, so it never loads a capt
 (docs/LAUNCHER-PLAN.md, M1). It holds who and when (game, exe, start, tool version, kind) and the numbers the game page
 and Compare show (the verdict's figures and the conditions a recording ran under, the game's own files among them),
 and the player's note on the recording (watch --note), and what limited its frame rate with how close the other
-parts were to theirs (the headroom figures and sentence, DESIGN Headroom), and what the PC ran: Windows with its
+parts were to theirs (the headroom figures and sentence, DESIGN Headroom), the fans' speeds, the processor's and the
+GPU's watts, and what the PC ran: Windows with its
 update, the BIOS, each GPU's driver and four Windows settings (pc, which Compare and Results line up).
 A session saved before summaries existed has none; the library then reads its folder's name
 (lagdoctor/app/library.py). Keys added to the schema later are optional: an older summary reads back with them None.
@@ -45,6 +46,9 @@ HEADROOM_NUMBERS = ("steady_fps", "bound_gpu_ms", "bound_frame_ms", "busiest_thr
                     "cpu_ceiling_low_fps", "cpu_ceiling_high_fps", "speedup_low", "speedup_high", "gpu_clock_mhz",
                     "gpu_clock_max_mhz", "gpu_power_w", "gpu_power_limit_w", "gpu_heat_pct")
 FAN_NUMBERS = ("fan_cpu_rpm", "fan_gpu_rpm")    # each fan's median speed (attribute.fan_stats), ASUS laptops only
+# The processor package's median power (attribute.cpu_power_stats), and the watts the GPU and the processor gave off
+# at the heat limit with the fans at full speed, at the GPU's temperature (attribute.heat_watts): added after the fans
+WATT_NUMBERS = ("cpu_power_w", "heat_gpu_w", "heat_cpu_w", "heat_temp_c")
 CHOICES = {"bound": tuple(labels.BOUND), "next_limit": ("cpu", "gpu", "display", "cpu_or_display"),
            "gpu_held_by": ("heat", "heat or its power brake")}     # attribute.held_by's two answers
 HEADROOM_KEY = "headroom"             # the sentence (rules.headroom_text), when a finding carried it
@@ -86,8 +90,8 @@ def _choice(key: str, v: Any) -> str | None:
 
 
 def headroom_fields(stats: dict[str, Any]) -> dict[str, Any]:
-    """The summary's bound, headroom and fan keys from Diagnosis.stats (or a summary read back), each checked."""
-    out: dict[str, Any] = {key: number(stats.get(key)) for key in HEADROOM_NUMBERS + FAN_NUMBERS}
+    """The summary's bound, headroom, fan and watt keys from Diagnosis.stats (or a summary read back), each checked."""
+    out: dict[str, Any] = {key: number(stats.get(key)) for key in HEADROOM_NUMBERS + FAN_NUMBERS + WATT_NUMBERS}
     out.update({key: _choice(key, stats.get(key)) for key in CHOICES})
     out[HEADROOM_KEY] = _text(stats.get(HEADROOM_KEY))
     return out

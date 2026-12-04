@@ -1073,7 +1073,8 @@ def test_the_clock_depth_leaves_idle_readings_out():
     cap = nv_cap(heat(idle=16))
     assert attribute.nvidia_depth(cap)["clock_mhz"] == 780.0 and attribute.nvidia_depth(cap)["readings"] == 14
     assert attribute.nvidia_stats(cap) == {"gpu_clock_mhz": 780.0, "gpu_clock_max_mhz": 2100.0, "gpu_power_w": 61.0,
-                                           "gpu_power_limit_w": 102.8, "gpu_heat_pct": 97.0, "gpu_held_by": "heat"}
+                                           "gpu_power_limit_w": 102.8, "gpu_heat_pct": 97.0, "gpu_held_by": "heat",
+                                           "heat_gpu_w": None, "heat_cpu_w": None, "heat_temp_c": None}
 
 
 def test_the_clock_depth_takes_the_inventorys_top_clock_and_drops_absurd_readings():

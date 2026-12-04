@@ -99,6 +99,9 @@ class S:
     THERMAL_LIMIT_PCT = "thermal_limit_pct"    # lowest ACPI passive limit; 100 = not thermally limited
     DPC_PCT = "dpc_pct"                        # time in deferred procedure calls (driver work), busiest CPU
     INTERRUPT_PCT = "interrupt_pct"            # busiest CPU
+    # the processor package's power over this tick, in watts: cores, graphics and the rest of the chip, from Windows'
+    # energy meter (sysmon.cpu_power_columns); None where the PC lists no package meter or it did not read
+    CPU_POWER_W = "cpu_power_w"
     # The game process (read without opening a handle to it)
     GAME_CPU_PCT = "game_cpu_pct"              # 100 = one full logical CPU
     GAME_TOP_THREAD_PCT = "game_top_thread_pct"  # busiest game thread this tick, 100 = one full logical CPU
@@ -138,7 +141,8 @@ class S:
            INTERRUPT_PCT, GAME_CPU_PCT, GAME_TOP_THREAD_PCT, GAME_TOP_THREAD_ID, GAME_LEAD_THREAD_PCT, GAME_THREADS,
            GAME_WS_MB, GAME_PRIVATE_MB, GAME_PAGE_FAULTS_PS, GAME_IO_READ_BPS, GAME_IO_WRITE_BPS, GAME_IO_OPS_PS,
            GAME_FOCUSED, GAME_GPU_PCT, GPU_PCT, GPU_OTHER_PCT, VRAM_USED_MB, GAME_VRAM_MB, GAME_SHARED_MB,
-           OTHER_ENCODE_PCT, RAM_AVAIL_MB, COMMIT_PCT, HARD_FAULTS_PS, DISK_BUSY_PCT, DISK_READ_BPS, DISK_READ_MS, DISK_QUEUE)
+           OTHER_ENCODE_PCT, RAM_AVAIL_MB, COMMIT_PCT, HARD_FAULTS_PS, DISK_BUSY_PCT, DISK_READ_BPS, DISK_READ_MS, DISK_QUEUE,
+           CPU_POWER_W)
 
 
 class G:
