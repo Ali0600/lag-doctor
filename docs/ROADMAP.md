@@ -24,6 +24,9 @@ Items are ranked by how often players ask and what the work costs. How to use th
 - [x] **Explain "the game waited on itself" stalls** from the game's own page faults and memory growth (PR #81).
 - [x] **Findings claim the moments they name**: the throttle, VRAM and RAM findings list their moments (PR #82).
 - [x] **A moment says what the whole-recording check of its cause found**, when no finding claims it (PR #83).
+- [x] **The watts at the heat limit, the processor's watts and NVIDIA's driver settings** in every recording (PR
+  #95), from a second research pass on 2026-12-03 (`docs/DECISIONS.md`); its five other ideas are in that file's
+  Backlog.
 
 ## Next, ranked
 

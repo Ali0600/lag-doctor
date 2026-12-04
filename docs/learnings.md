@@ -1702,3 +1702,27 @@ sends nothing otherwise, and only on the user's own input desktop (not the sign-
 before building found that a key sent without administrator rights reaches G-Helper running with them.
 **Takeaway**: before injecting a key meant for one program, prove that program holds it (a registration that fails as
 taken), send nothing otherwise, and treat "Windows took none of it" as nothing sent.
+
+### Windows' Energy Meter counters give a chip's watts without administrator rights
+Windows publishes Intel's RAPL energy meters as the PDH counter set "Energy Meter", one instance per power domain
+(`RAPL_Package0_PKG` for the whole package, `PP0` for the cores, `PP1` for the built-in graphics, `DRAM`), each with
+Power (milliwatts, averaged since the last read), Energy (picowatt-hours) and Time. An ordinary user can read them.
+**Why it came up**: PR #95 records the processor package's watts beside the GPU's. A probe read them from an unelevated
+shell, and Power / 1000 matched the watts derived from Energy within 0.06 W. `_Total` reads 0 W and its Energy sums the
+domains, counting the cores twice (the package contains PP0 and PP1); DRAM read 0 on this laptop; and an explicit
+instance that does not exist is added without an error and then reads nothing on every tick.
+**Takeaway**: for a CPU's power on Windows, read `\Energy Meter(*)\Power` and sum the `_PKG` instances by name: never
+`_Total`, never an explicit instance path, and a 0 is a meter that was not read.
+
+### Resolve a vendor API's functions through an allow-list of ids
+NVIDIA's NVAPI exports one function, `nvapi_QueryInterface`, which hands out any of several hundred functions by a 32-bit
+id, many of which change settings. A reader that asks only for ids on a fixed list of reads, and refuses any other
+before the lookup, cannot reach a write by accident; a scan of the code for the writes' names and ids catches one added
+later.
+**Why it came up**: PR #95 reads the game's NVIDIA driver profile (Max Frame Rate, Vertical sync and others) read only.
+`winapi/nvapi.py` holds ten read ids taken from NVIDIA's own SDK headers at a pinned commit; its tests refuse a write id
+before `nvapi_QueryInterface` is called, and fail if any module names a settings write by name, by its id in hex or
+decimal, or through an alias of the module.
+**Takeaway**: when a native API hands out functions by id, make the allow-list the only way to get one, and scan for the
+forbidden ids as well as their names.
+
