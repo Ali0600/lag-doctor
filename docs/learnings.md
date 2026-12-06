@@ -1011,6 +1011,21 @@ headroom estimate, GPU throttling's evidence gives the median clock against the 
 **Takeaway**: before tuning power modes, read the GPU's clock against its temperature and its throttle reason; when
 heat binds, the fixes are cooling or less work per frame (a lower render resolution, a frame cap), not more watts.
 
+### A GPU at its temperature target shows a better cooler in watts, not degrees
+A GPU that heat holds back keeps itself at its temperature target (87 °C on this laptop) and gives up clock speed to
+stay there, so its temperature reads the same however good the cooling is. What the cooler decides is how much heat it
+carries away at that temperature: the GPU's watts there, with the fans at the same speed. More watts at the same
+temperature is a better cooler, and the clock follows the watts.
+**Why it came up**: three recordings of one game on one day, the last after dust was cleaned out of the laptop's fans
+and fins. All three sat at 86-87 °C with both fans at about 6,500 RPM, so neither temperature nor fan speed changed.
+At that temperature the GPU drew about 61 W at its 780 MHz floor before the cleaning and about 87 W at about
+1,260 MHz after: about 40 % more heat carried away, which a cooler room could explain only if it had been at least
+14 °C colder. Under the game's 60 FPS cap the average stayed at 60, while frames that missed their slot fell from 3-5 %
+to 0.5 %.
+**Takeaway**: judge a cooling change (cleaning, a stand, a pad, new paste) by the GPU's watts and clock at its
+temperature target with the fans at the same speed, after the first minutes' warm-up; under a frame cap, read the late
+frames, not the average.
+
 ### Windows has one vendor-neutral query for GPU temperature and clocks, and a 0 from D3DKMT means "not reported"
 DXCore's `IDXCoreAdapter::QueryState` gives temperature and engine and memory clocks, each behind
 `IsQueryStateSupported`. `D3DKMTQueryAdapterInfo`'s perf data (types 61 to 63) gives temperature in tenths of a degree,
