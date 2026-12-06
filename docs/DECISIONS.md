@@ -295,6 +295,46 @@
 
 ---
 
+- **Run red-first's mutations in parallel lanes**, each with its own copy and `TEMP`, the window, live and
+  timing-bound tests in one serial lane (2026-12-04, the test-time review). Unmeasured: perhaps 30 minutes off a gate
+  the size of PR #95's, but load can make a test fail by chance and read as a catch. It needs the owner's change to
+  CLAUDE.md's "never two pytest processes at once", a lane chosen per test by a check in code (never by file name),
+  and a trial run whose verdicts all match a serial run's. Revisit hook: the mutation loop in `redfirst._main`.
+- **Cut the window tests' time in red-first** (2026-12-04): its 98 mutations took about 62 of PR #95's 175 minutes, at
+  about 20 s a run, and PR #96 barely changed them. Stop the harness once the selected tests have what they read (about
+  7 to 11 minutes a gate, estimated), and wait on events instead of its three fixed sleeps (about 3 s a run). Revisit
+  hook: `tests/app_harness.py`'s script and `tests/test_app_page.py`'s module fixture.
+- **Split CI's Tests job across 3 runners** (2026-12-04): about 6 minutes a run instead of 9.6, estimated. It matters
+  only when CI is waited on, which opening the pull request before the gate mostly avoids. Shards must come from a rule
+  over the collected tests with a check that their union is the whole suite, never a hand-kept list. Revisit hook: the
+  test job in `.github/workflows/ci.yml` and `tests/test_ci_budgets.py`.
+
+## 2026-12-04: Faster red-first runs that catch exactly what they caught
+
+The owner said the session spent "way too much time on waiting for these tests" and asked for a review. A measured
+review of the session's runs found the red-first gates were most of it (43 runs, about 31 hours), and that a
+mutation's two pytest runs were mostly Python starting: about 1.8 s of a one-test run, of which the test took 0.1 s,
+since the runner deleted every bytecode folder after each run. Asked whether to build the speedups that leave the gate's
+strength as it is, the owner answered "do A".
+
+**Which speedups to build** (asked; the owner chose A).
+- **A. Keep checked-hash bytecode in the copy, log each verdict as it lands, two small trims (chosen, PR #96)**: a
+  one-test run takes 0.8 s instead of 1.8, and 95 of PR #95's mutations took 540 s instead of 647; nothing the gate
+  catches changes. Revisit hook: `redfirst._warm`, `_tree` and `--log`.
+- **B. Not now (rejected)**: the gates would keep their pace.
+
+Weighed in the review and left out of A, each because it weakens the gate or needs the owner's word:
+- **Reusing one baseline for several mutations (rejected)**: about 40 minutes on PR #95's gate, but a sabotaged run's
+  leftovers or a change in the PC's state could make the next mutation read as caught, where a fresh baseline reads
+  BAD-BASE.
+- **Rerunning before merge only the mutations in changed functions (rejected)**: 16 minutes instead of 175, but it
+  misses the dead anchors and shared fixtures CLAUDE.md says only the full pick by path finds.
+- **Stopping each sabotaged run at its first failure, `-x` (rejected)**: a later hang or touch of the real tree would
+  read CAUGHT instead of TIMEOUT or UNISOLATED, and the runner's own test checks two red lines.
+- **Starting pytest through the base interpreter instead of the venv's launcher (rejected)**: under 2 minutes a gate,
+  and tests that start `sys.executable -I` children would lose the venv's packages.
+- **Parallel lanes, the window tests' time, CI shards (deferred, worth trying)**: in the Backlog above.
+
 ## 2026-12-03: The watts at the heat limit, the processor's watts, and NVIDIA's driver settings
 
 The owner asked what else would help game performance, and for research. Four research streams (laptop heat, the game

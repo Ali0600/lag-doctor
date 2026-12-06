@@ -44,7 +44,7 @@ into the wheel's metadata. 3.13 is the Python the installer ships (`scripts/runt
 `.python-version` and the matrix follow it (`tests/test_python_versions.py`), and when the pin moves to a new minor
 version, that version joins the matrix in the same change (`docs/DECISIONS.md`, 2026-11-08). Code and workflow
 changes go through a pull request and merge on green: the repo has auto-merge off and `main` requires no checks, so
-wait for the PR's checks yourself and then squash it (`gh pr merge --squash`). Before the tests it gets
+wait for the PR's checks yourself and then squash it (`gh pr merge --squash`). Push the branch and open the pull request once its review fixes are in, before the red-first gate, so CI runs during the gate. When the squash's tree equals the tree of the PR's head CI passed (`git rev-parse <sha>^{tree}`), main's push run tests the same code: no need to wait on it in the foreground, but read its verdict before an MSI offer or a release. Before the tests it gets
 PresentMon through `lagdoctor setup --download` and the gold captures through `tests.downloads fetch-gold`, checks
 both against the tests' pins and caches them; each job's summary counts the tests that use them. Its wheel job runs
 `uv build --offline` (with the copy of uv_build inside the pinned uv: `pyproject.toml`'s bound stays on that uv's
