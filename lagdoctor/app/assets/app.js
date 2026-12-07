@@ -618,9 +618,15 @@ function startPlay(button, game, how = 'play') {
   });
 }
 
-// A game a desktop icon started (App.shortcut_done): its recording's screen, or the Library saying why not.
+// A game a desktop icon started (App.shortcut_done): its recording's screen, or the Library saying why not. While a
+// recording runs (another icon's, or Play's), its running screen stays, saying why the icon started nothing.
 function shortcutPushed(d) {
   if (!d || typeof d !== 'object') return;
+  if (typeof d.error === 'string' && rec && rec.active) {
+    if (current && current.name === 'recording') recError(d.error);
+    else { stack.length = 0; go('recording', {}, false); }
+    return;
+  }
   stack.length = 0;
   if (typeof d.error === 'string') { go('library', {said: d.error}, false); return; }
   recordingPushed(d.recording);

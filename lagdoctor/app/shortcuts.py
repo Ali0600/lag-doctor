@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from lagdoctor.app import ICON, bridge
+from lagdoctor.app import ICON, added, bridge
 from lagdoctor.winapi import shelllink
 
 SUFFIX = " (lag-doctor).lnk"
@@ -66,11 +66,13 @@ class Made:
 
 def file_name(name: str) -> str:
     """The icon's file name for a game named `name`: what a Windows file name cannot hold becomes a space, the name
-    is cut to MAX_NAME_CHARS, and ends neither in a dot nor a space (Windows drops them); "game" when nothing is
-    left."""
+    is cut to MAX_NAME_CHARS, ends neither in a dot nor a space (Windows drops them), and its part before a first dot
+    is never one of Windows' devices (its first dot becomes a space); "game" when nothing is left."""
     text = "".join(" " if c in NOT_IN_NAMES or unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c
                    for c in str(name))
     text = re.sub(r"\s+", " ", text).strip()[:MAX_NAME_CHARS].rstrip(" .")
+    if text.split(".", 1)[0].rstrip(" ").casefold() in added.DEVICES:      # "Aux. Rally": Windows 10 opens AUX
+        text = re.sub(r"\s+", " ", text.replace(".", " ", 1)).strip()
     return (text or "game") + SUFFIX
 
 
@@ -109,7 +111,8 @@ class Shortcuts:
     def spec(self, game: str, name: str, how: str, store: str, picture: str | None) -> Spec:
         target = self.target or window_program()
         return Spec(file_name=file_name(name), target=target, arguments=arguments(game),
-                    working_dir=str(Path(target).parent), icon=picture or str(self.default_icon),
+                    working_dir=str(Path(target).parent),
+                    icon=picture if picture and len(picture) <= shelllink.MAX_PATH_CHARS else str(self.default_icon),
                     description=DESCRIPTION[how].format(name=name, store=store or "its store")[
                         :shelllink.MAX_DESCRIPTION],
                     app_id=APP_ID_PREFIX + game[2:])

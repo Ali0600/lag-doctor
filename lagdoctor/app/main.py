@@ -308,9 +308,6 @@ class App:
         if isinstance(result, Trash):               # Windows' warning, if any, is owned by the window: on the UI thread
             self.delete(req, result)
             return
-        if isinstance(result, MakeShortcut):        # the shell's link object wants COM: on the UI thread too
-            self.make_shortcut(req, result)
-            return
         if isinstance(result, Open):                # ShellExecute wants COM: on the UI thread, which is STA
             try:
                 self.opener(str(result.path))
@@ -610,10 +607,11 @@ class App:
 
     # ---------------------------------------------------------------- a game's desktop icon (app/shortcuts.py)
 
-    def do_make_shortcut(self, game: str) -> "MakeShortcut":
+    def do_make_shortcut(self, game: str) -> dict:
         """Make a desktop icon: for an installed store game (Play) or an added game (Record when it starts), with its
         program's icon when one passes added.check_program and is there (views.icon_programs' order), else
-        lag-doctor's. answer() writes it on the UI thread (make_shortcut)."""
+        lag-doctor's. Written here, on a worker (shelllink opens COM for its own call): a Desktop OneDrive is slow to
+        write never holds up the window."""
         from lagdoctor import stores
         if self.shortcuts is None:
             raise Gone("Making a desktop icon is not available in this window.")
@@ -633,30 +631,23 @@ class App:
                     break
             except (ValueError, OSError):
                 continue
-        return MakeShortcut(self.shortcuts.spec(game, name, how, store, picture))
-
-    def make_shortcut(self, req: bridge.Request, result: "MakeShortcut") -> None:
-        """On the UI thread: write the icon (Shortcuts.make), and say what was made or why not."""
         try:
-            made = self.shortcuts.make(result.spec)
+            made = self.shortcuts.make(self.shortcuts.spec(game, name, how, store, picture))
         except shortcuts.Taken as exc:
-            self.window.post(bridge.reply(req.id, error=f'Your desktop already has an icon or file named '
-                                                         f'"{exc.name[:-4]}" that lag-doctor did not make for this '
-                                                         "game, so it was left as it is. Rename or delete it, then try "
-                                                         "again."))
-            return
+            raise Gone(f'Your desktop already has an icon or file named "{exc.name[:-4]}" that lag-doctor did not make '
+                       "for this game, so it was left as it is. Rename or delete it, then try again.") from None
         except (OSError, ValueError) as exc:
             self.log(f"making a desktop icon: {exc}")
             words = exc.strerror if isinstance(exc, OSError) and exc.strerror else "lag-doctor hit an error"
-            self.window.post(bridge.reply(req.id, error=f"Windows could not make the icon ({words})."))
-            return
+            raise Gone(f"Windows could not make the icon ({words}).") from None
         self.log(f"made a desktop icon: {made.file_name}" + (" (again)" if made.replaced else ""))
-        self.window.post(bridge.reply(req.id, views.shortcut_made_view(made.file_name, made.replaced)))
+        return views.shortcut_made_view(made.file_name, made.replaced)
 
     def take_game(self, game: str) -> bool:
         """On the UI thread: a game a second start handed over (window.take_hand_over, its id already checked). Kept
-        until the page is ready, the newest only; True: taken (what happens to it, the page says)."""
-        if not self.page_ready:
+        until the page is ready, and while it loads again (after a crash of its own, or its browser's), the newest
+        only; True: taken (what happens to it, the page says)."""
+        if not self.page_ready or not self.window.ready:
             self.pending_game = game
             return True
         self.start_from_shortcut(game)
@@ -681,6 +672,10 @@ class App:
         return self.do_play(game) if found[1] == "play" else self.do_wait(game)
 
     def shortcut_done(self, result: Any, error: BaseException | None) -> None:
+        """Show the page what an icon started, or why not; never while its view is hidden during a recording, which a
+        message might wake (push_recording's rule): it shows the running recording once it is back."""
+        if self.window.view_hidden:             # on_shown pushes the running recording once the view is back
+            return
         if error is None:
             self.window.post(bridge.push("shortcut", {"recording": result}))
             return
@@ -1424,12 +1419,6 @@ class Gone(Exception):
 class Open:
     """A file or folder a request found to open: answer() opens it on the UI thread."""
     path: Path
-
-
-@dataclass(frozen=True)
-class MakeShortcut:
-    """A game's desktop icon a request worked out: answer() writes it on the UI thread."""
-    spec: shortcuts.Spec
 
 
 @dataclass(frozen=True)

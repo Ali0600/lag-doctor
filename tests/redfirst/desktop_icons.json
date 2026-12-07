@@ -92,10 +92,28 @@
  {
   "name": "icon picture: never the game's program",
   "file": "lagdoctor/app/shortcuts.py",
-  "old": "working_dir=str(Path(target).parent), icon=picture or str(self.default_icon),",
-  "new": "working_dir=str(Path(target).parent), icon=str(self.default_icon),",
+  "old": "icon=picture if picture and len(picture) <= shelllink.MAX_PATH_CHARS else str(self.default_icon),",
+  "new": "icon=str(self.default_icon),",
   "tests": [
    "tests/test_shortcuts.py::test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its_own"
+  ]
+ },
+ {
+  "name": "icon picture: a path a link cannot hold",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "icon=picture if picture and len(picture) <= shelllink.MAX_PATH_CHARS else str(self.default_icon),",
+  "new": "icon=picture if picture else str(self.default_icon),",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its_own"
+  ]
+ },
+ {
+  "name": "icon name: a device's name kept",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "if text.split(\".\", 1)[0].rstrip(\" \").casefold() in added.DEVICES:      # \"Aux. Rally\": Windows 10 opens AUX",
+  "new": "if text.split(\".\", 1)[0].rstrip(\" \").casefold() in ():      # \"Aux. Rally\": Windows 10 opens AUX",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
   ]
  },
  {
@@ -282,8 +300,8 @@
  {
   "name": "app: a handed game starts before the page is ready",
   "file": "lagdoctor/app/main.py",
-  "old": "if not self.page_ready:",
-  "new": "if False:",
+  "old": "if not self.page_ready or not self.window.ready:",
+  "new": "if not self.window.ready:",
   "tests": [
    "tests/test_app_shortcuts.py::test_a_game_handed_over_waits_for_the_page_keeping_the_newest_then_starts_at_once"
   ]
@@ -372,10 +390,64 @@
  {
   "name": "app: an icon Windows refused not said",
   "file": "lagdoctor/app/main.py",
-  "old": "self.window.post(bridge.reply(req.id, error=f\"Windows could not make the icon ({words}).\"))",
+  "old": "raise Gone(f\"Windows could not make the icon ({words}).\") from None",
   "new": "raise",
   "tests": [
    "tests/test_app_shortcuts.py::test_an_icon_windows_would_not_write_is_said_as_not_made"
+  ]
+ },
+ {
+  "name": "app: a game handed over while the page loads again starts unseen",
+  "file": "lagdoctor/app/main.py",
+  "old": "if not self.page_ready or not self.window.ready:",
+  "new": "if not self.page_ready:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_game_handed_over_while_the_page_loads_again_waits_for_it"
+  ]
+ },
+ {
+  "name": "app: an icon's outcome pushed to a hidden view",
+  "file": "lagdoctor/app/main.py",
+  "old": "if self.window.view_hidden:             # on_shown pushes the running recording once the view is back",
+  "new": "if False:             # on_shown pushes the running recording once the view is back",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_nothing_is_pushed_to_a_view_hidden_during_a_recording"
+  ]
+ },
+ {
+  "name": "hand_over: a window's no read as its yes",
+  "file": "lagdoctor/app/main.py",
+  "old": "return bool(sent) and answer.value == 1",
+  "new": "return bool(sent)",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_game_is_handed_over_as_its_id_alone_and_taken_only_on_the_windows_yes"
+  ]
+ },
+ {
+  "name": "bridge: a hand-over that is no game id",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "return game if _game(game) else None",
+  "new": "return game",
+  "tests": [
+   "tests/test_app_bridge.py::test_a_hand_over_of_anything_else_is_refused"
+  ]
+ },
+ {
+  "name": "window: a message of any length copied out",
+  "file": "lagdoctor/app/window.py",
+  "old": "ok = cds.lpData and cds.cbData == bridge.GAME_ID_BYTES     # never copies a long message out",
+  "new": "ok = cds.lpData     # never copies a long message out",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_the_window_refuses_anything_else_handed_over_and_reads_nothing_past_the_hand_overs_length"
+  ]
+ },
+ {
+  "name": "page: an icon's refusal during a recording leaves its screen",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "if (typeof d.error === 'string' && rec && rec.active) {",
+  "new": "if (false) {",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_desktop_icon_is_made_on_its_page_and_a_second_start_hands_the_window_its_game"
   ]
  },
  {

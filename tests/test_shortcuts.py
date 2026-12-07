@@ -34,6 +34,10 @@ def _maker(folder: Path, target: str | None = None) -> shortcuts.Shortcuts:
     ("  spaced   out  ", "spaced out (lag-doctor).lnk"),
     ("..", "game (lag-doctor).lnk"), ("", "game (lag-doctor).lnk"), ("?*", "game (lag-doctor).lnk"),
     ("a\u202eb", "a b (lag-doctor).lnk"),                                      # a right-to-left override, unseen
+    ("COM1.Racing", "COM1 Racing (lag-doctor).lnk"),        # Windows 10 opens a device for the part before a dot
+    ("Aux. Rally", "Aux Rally (lag-doctor).lnk"), ("nul.x", "nul x (lag-doctor).lnk"),
+    ("lpt\u00b9.zone", "lpt\u00b9 zone (lag-doctor).lnk"), ("CON", "CON (lag-doctor).lnk"),
+    ("Console.Wars", "Console.Wars (lag-doctor).lnk"),      # no device: left as it is
 ])
 def test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it(name, want):
     assert shortcuts.file_name(name) == want
@@ -63,6 +67,8 @@ def test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its
     assert spec.icon == str(ICON)                                   # no program of the game's: lag-doctor's own
     assert spec.description == "Starts Ember Quest from Epic Games and records it with lag-doctor."
     waiting = _maker(tmp_path).spec(GAME, "Ember Quest", "wait", "", "C:\\Games\\Ember\\ember.exe")
+    deep = "C:\\" + "d" * 260 + "\\ember.exe"                 # a path a link cannot hold: lag-doctor's own icon
+    assert _maker(tmp_path).spec(GAME, "Ember Quest", "wait", "", deep).icon == str(ICON)
     assert waiting.icon == "C:\\Games\\Ember\\ember.exe"
     assert waiting.description == "Has lag-doctor wait for Ember Quest to start, and record it."
 

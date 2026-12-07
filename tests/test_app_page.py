@@ -143,6 +143,8 @@ def test_a_games_desktop_icon_is_made_on_its_page_and_a_second_start_hands_the_w
     assert run["shortcut_handed"] == [0, ""]
     assert run["shortcut_prompts"] == 1 and run["shortcut_links"] == [lantern.link]
     assert run["shortcut_waiting"] == {"title": "Waiting for the game", "game": "Lantern Drift"}
+    # The icon again while it records: the running screen stays, saying why nothing more started.
+    assert run["shortcut_twice"] == [0, "A recording is already running.", "recording"]
     # A game the Library does not have is taken (its id has the right form), and said on the Library.
     assert run["shortcut_gone"] == [0, app_main.SHORTCUT_GONE, "library"]
     # An added game's icon has lag-doctor wait for it.

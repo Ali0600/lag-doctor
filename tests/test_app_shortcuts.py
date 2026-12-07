@@ -29,6 +29,7 @@ class Window:
     def __init__(self, take: bool = True) -> None:
         self.posted, self.jobs, self.take = [], [], take
         self.on_hand_over = None
+        self.ready, self.view_hidden = True, False          # the page loaded and shown, as the real window says
 
     def post(self, obj):
         self.posted.append(obj)
@@ -68,6 +69,10 @@ def make_app(home: Path, tmp_path: Path, *, installed=None, start_game=None, wit
                        shortcuts=shortcuts.Shortcuts(desktop=lambda: str(desk), target=sys.executable)
                        if with_shortcuts else None, start_game=start_game)
     app.real_window, app.window = app.window, Window()
+    app.made = []                                            # every icon spec the window asked to write
+    real = app.shortcuts.make if app.shortcuts is not None else None
+    if real is not None:
+        app.shortcuts.make = lambda spec: app.made.append(spec) or real(spec)
     return app, desk
 
 
@@ -86,18 +91,13 @@ def test_a_store_games_page_offers_an_icon_that_is_made_on_the_desktop(demo_home
     app, desk = make_app(demo_home, tmp_path)
     page = app.do_game(gid(LANTERN))
     assert page["shortcut"] == {"text": views.SHORTCUT_TEXT["play"].format(name="Lantern Drift")}
-    result = app.do_make_shortcut(gid(LANTERN))
-    assert isinstance(result, app_main.MakeShortcut)
-    spec = result.spec
-    assert spec.arguments == f"-m lagdoctor app --play {gid(LANTERN)}" and spec.target == sys.executable
-    assert spec.icon == str(ICON)                       # its launcher's program is made up: not on this PC
+    assert app.do_make_shortcut(gid(LANTERN)) == {"text": 'Made "Lantern Drift (lag-doctor)" on your desktop.'}
+    [spec] = app.made
     assert spec.description == "Starts Lantern Drift from Epic Games and records it with lag-doctor."
-    app.answer(bridge.Request(kind="make_shortcut", id=7, args={"game": gid(LANTERN)}), result, None)
-    assert app.window.posted == [bridge.reply(7, {"text": 'Made "Lantern Drift (lag-doctor)" on your desktop.'})]
-    assert shelllink.read(desk / "Lantern Drift (lag-doctor).lnk")["arguments"] == spec.arguments
-    app.answer(bridge.Request(kind="make_shortcut", id=8, args={"game": gid(LANTERN)}),
-               app.do_make_shortcut(gid(LANTERN)), None)
-    assert app.window.posted[-1] == bridge.reply(8, {"text": 'Made "Lantern Drift (lag-doctor)" on your desktop again.'})
+    link = shelllink.read(desk / "Lantern Drift (lag-doctor).lnk")
+    assert link["arguments"] == f"-m lagdoctor app --play {gid(LANTERN)}" and link["target"] == sys.executable
+    assert link["icon"] == str(ICON)                    # its launcher's program is made up: not on this PC
+    assert app.do_make_shortcut(gid(LANTERN)) == {"text": 'Made "Lantern Drift (lag-doctor)" on your desktop again.'}
 
 
 def test_an_icons_picture_is_the_games_program_when_it_is_on_a_local_disk(demo_home, tmp_path):
@@ -111,11 +111,14 @@ def test_an_icons_picture_is_the_games_program_when_it_is_on_a_local_disk(demo_h
     gone = Game("epic", "demo:gone:GoneGame", "Gone Game", str(folder), LANTERN.link, exe=str(folder / "gone.exe"))
     (folder / "ember.dll").write_bytes(exe.read_bytes())
     odd = Game("epic", "demo:odd:OddGame", "Odd Game", str(folder), LANTERN.link, exe=str(folder / "ember.dll"))
-    app, _desk = make_app(demo_home, tmp_path, installed=[ember, share, gone, odd])
-    assert app.do_make_shortcut(gid(ember)).spec.icon == added.check_program(str(exe))[0]
-    assert app.do_make_shortcut(gid(share)).spec.icon == str(ICON)       # a share: never read for its picture
-    assert app.do_make_shortcut(gid(gone)).spec.icon == str(ICON)        # no file there
-    assert app.do_make_shortcut(gid(odd)).spec.icon == str(ICON)         # no program: added.check_program refuses it
+    app, desk = make_app(demo_home, tmp_path, installed=[ember, share, gone, odd])
+    for game in (ember, share, gone, odd):
+        app.do_make_shortcut(gid(game))
+    icon = {g.title: shelllink.read(desk / f"{g.title} (lag-doctor).lnk")["icon"] for g in (ember, share, gone, odd)}
+    assert icon == {"Ember Quest": added.check_program(str(exe))[0],
+                    "Share Game": str(ICON),             # a share: never read for its picture
+                    "Gone Game": str(ICON),              # no file there
+                    "Odd Game": str(ICON)}               # no program: added.check_program refuses it
 
 
 def test_a_game_known_only_from_its_recordings_gets_no_icon(demo_home, tmp_path):
@@ -147,7 +150,8 @@ def test_an_added_games_icon_has_lag_doctor_wait_for_it(tmp_path):
     app, _desk = make_app(home, tmp_path, installed=[])
     moss = ids(app)["Moss Garden"]
     assert app.do_game(moss)["shortcut"] == {"text": views.SHORTCUT_TEXT["wait"].format(name="Moss Garden")}
-    spec = app.do_make_shortcut(moss).spec
+    assert app.do_make_shortcut(moss) == {"text": 'Made "Moss Garden (lag-doctor)" on your desktop.'}
+    [spec] = app.made
     assert spec.description == "Has lag-doctor wait for Moss Garden to start, and record it."
     assert spec.icon == added.check_program(str(folder / "mg.exe"))[0]
 
@@ -182,21 +186,21 @@ def test_an_added_games_icon_starts_record_when_it_starts(tmp_path):
 def test_a_file_on_the_desktop_of_the_icons_name_is_said_and_left(demo_home, tmp_path):
     app, desk = make_app(demo_home, tmp_path)
     (desk / "Lantern Drift (lag-doctor).lnk").write_bytes(b"the player's own")
-    app.answer(bridge.Request(kind="make_shortcut", id=3, args={}), app.do_make_shortcut(gid(LANTERN)), None)
-    [reply] = app.window.posted
-    assert reply["ok"] is False and '"Lantern Drift (lag-doctor)"' in reply["error"] and "left as it is" in reply["error"]
+    with pytest.raises(app_main.Gone) as said:
+        app.do_make_shortcut(gid(LANTERN))
+    assert '"Lantern Drift (lag-doctor)"' in str(said.value) and "left as it is" in str(said.value)
     assert (desk / "Lantern Drift (lag-doctor).lnk").read_bytes() == b"the player's own"
 
 
 def test_an_icon_windows_would_not_write_is_said_as_not_made(demo_home, tmp_path, monkeypatch):
     app, desk = make_app(demo_home, tmp_path)
-    result = app.do_make_shortcut(gid(LANTERN))
 
     def refused(path, **fields):
         raise PermissionError(5, "Access is denied")
     monkeypatch.setattr(shelllink, "write", refused)
-    app.answer(bridge.Request(kind="make_shortcut", id=4, args={}), result, None)
-    assert app.window.posted == [bridge.reply(4, error="Windows could not make the icon (Access is denied).")]
+    with pytest.raises(app_main.Gone) as said:
+        app.do_make_shortcut(gid(LANTERN))
+    assert str(said.value) == "Windows could not make the icon (Access is denied)."
     assert list(desk.iterdir()) == []
 
 
@@ -334,7 +338,7 @@ def _window(on_hand_over=None, log=None):
 
 
 def _message(number: int, data: bytes, size: int | None = None):
-    buf = ctypes.create_string_buffer(data, max(1, len(data)))
+    buf = ctypes.create_string_buffer(data, max(1, len(data), size or 0))
     cds = wv.COPYDATASTRUCT(dwData=number, cbData=len(data) if size is None else size,
                             lpData=ctypes.cast(buf, ctypes.c_void_p) if data else None)
     return cds, buf
@@ -357,12 +361,17 @@ def test_the_window_takes_a_game_handed_over_by_its_number_and_exact_id():
     (bridge.HAND_OVER, b"", 18),                               # a length and no bytes
     (bridge.HAND_OVER, b"g-0123456789abcdef", 4096),           # a length past the bytes: never read
 ])
-def test_the_window_refuses_anything_else_handed_over_and_reads_nothing_past_the_hand_overs_length(number, data, size):
-    took = []
+def test_the_window_refuses_anything_else_handed_over_and_reads_nothing_past_the_hand_overs_length(number, data, size,
+                                                                                                   monkeypatch):
+    took, read = [], []
     w = _window(lambda game: took.append(game) or True)
+    real = bridge.hand_over_game
+    monkeypatch.setattr(bridge, "hand_over_game", lambda n, d: read.append(d) or real(n, d))
     cds, _buf = _message(number, data, size)
     assert w.on_window_message(1, wv.WM_COPYDATA, 0, ctypes.addressof(cds)) == 0
     assert took == []
+    if cds.cbData != bridge.GAME_ID_BYTES:
+        assert read == [b""]                            # a message of another length is never copied out
 
 
 def test_the_window_refuses_a_hand_over_while_closing_without_a_taker_or_with_no_message():
@@ -410,3 +419,38 @@ def test_app_takes_the_game_an_icon_names_and_refuses_anything_else(monkeypatch)
         assert cli.cmd_app(parse(["app", f"--play={bad}"])) == 2
     assert ran == ["g-0123456789abcdef", None] and len(said) == 4 and "names no game" in said[0]
 
+
+
+def test_a_game_handed_over_while_the_page_loads_again_waits_for_it(demo_home, tmp_path):
+    app, _desk = make_app(demo_home, tmp_path)
+    started = []
+    app.start_from_shortcut = started.append
+    app.on_message(bridge.Request(kind="ready", id=0, args={}))
+    app.window.ready = False                            # its renderer crashed: the page loads again
+    assert app.take_game("g-" + "4" * 16) is True and started == []
+    app.window.ready = True
+    app.on_message(bridge.Request(kind="ready", id=0, args={}))
+    assert started == ["g-" + "4" * 16]
+
+
+def test_nothing_is_pushed_to_a_view_hidden_during_a_recording(demo_home, tmp_path):
+    app, _desk = make_app(demo_home, tmp_path)
+    app.window.view_hidden = True
+    app.shortcut_done({"active": True, "seq": 1}, None)
+    app.shortcut_done(None, app_main.Gone("A recording is already running."))
+    assert app.window.posted == []
+
+
+def test_a_game_is_handed_over_as_its_id_alone_and_taken_only_on_the_windows_yes(monkeypatch):
+    seen, answers = [], iter([(1, 1), (1, 0), (0, 1)])
+
+    def send(hwnd, msg, wp, lp, flags, timeout_ms, result):
+        cds = wv.COPYDATASTRUCT.from_address(lp)
+        seen.append((hwnd, msg, cds.dwData, ctypes.string_at(cds.lpData, cds.cbData), flags, timeout_ms))
+        sent, answer = next(answers)
+        result._obj.value = answer
+        return sent
+    monkeypatch.setattr(wv, "SendMessageTimeoutW", send)
+    assert [app_main.send_game(42, "g-0123456789abcdef") for _ in range(3)] == [True, False, False]
+    assert seen == [(42, wv.WM_COPYDATA, bridge.HAND_OVER, b"g-0123456789abcdef", wv.SMTO_ABORTIFHUNG,
+                     app_main.HAND_OVER_SEND_MS)] * 3

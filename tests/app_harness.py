@@ -538,6 +538,12 @@ def script(facts: dict, app: App):
     yield wait(lambda: bool(wv.IsIconic(app.window.hwnd)))       # out of the way of the store and the game, as Play
     facts["shortcut_links"] = list(rig.links[links_before:])
     yield ("restore",)
+    # The icon again while that recording runs: said on the running screen, which stays.
+    handed = hand_over(app, facts["shortcut_game"])
+    yield until("!!document.getElementById('rec-error')")
+    yield wait(lambda: handed.poll() is not None)
+    facts["shortcut_twice"] = [handed.returncode, (yield js("document.getElementById('rec-error').textContent")),
+                               (yield js("current.name"))]
     yield js("document.getElementById('rec-cancel').click(); true")
     yield until("!!document.querySelector('#running[data-phase=done]')")
     facts["shortcut_prompts"] = len(rig.prompts) - prompts_before
