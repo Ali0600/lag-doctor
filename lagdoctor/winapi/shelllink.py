@@ -177,6 +177,7 @@ def write(path: str | Path, *, target: str, arguments: str, working_dir: str, ic
         value.ptr = ctypes.cast(text, ctypes.c_void_p).value
         _check(_vcall(link.store, STORE_SET_VALUE, (ctypes.POINTER(PROPERTYKEY), ctypes.POINTER(PROPVARIANT)),
                       ctypes.byref(key), ctypes.byref(value)), "IPropertyStore::SetValue")
+        # Save writes the value without it (measured), yet Microsoft's own sample commits before saving: kept.
         _check(_vcall(link.store, STORE_COMMIT, ()), "IPropertyStore::Commit")
         _check(_vcall(link.persist, PERSIST_FILE_SAVE, (w, wintypes.BOOL), str(path), True), "IPersistFile::Save")
 

@@ -27,15 +27,6 @@
   ]
  },
  {
-  "name": "shelllink: the property store not committed",
-  "file": "lagdoctor/winapi/shelllink.py",
-  "old": "_check(_vcall(link.store, STORE_COMMIT, ()), \"IPropertyStore::Commit\")",
-  "new": "pass",
-  "tests": [
-   "tests/test_shortcuts.py::test_an_icon_is_written_in_the_desktop_and_reads_back_as_its_spec"
-  ]
- },
- {
   "name": "icon name: what a file name cannot hold kept",
   "file": "lagdoctor/app/shortcuts.py",
   "old": "text = \"\".join(\" \" if c in NOT_IN_NAMES or unicodedata.category(c) in (\"Cc\", \"Cf\", \"Zl\", \"Zp\") else c",
