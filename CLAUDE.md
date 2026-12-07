@@ -658,7 +658,9 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   reads_each_row_just_after_a_driver_refresh` failed on 2026-11-07, alone too, with the NVIDIA GPU idle in P8 (no
   training job) and the screen locked; it had passed with the GPU busy. `tests/test_nvidia.py::test_rows_stay_exact_
   at_a_faster_rate` failed once in a full local run (2026-11-09: the last of five readings None), then passed 3 of 3
-  alone, on M4b's branch and on main alike. Two more depend on the PC's state: `tests/test_cli.py::test_a_real_console_event_
+  alone, on M4b's branch and on main alike. `test_heat_throttling_reads_as_throttling_and_not_as_the_power_cap` in the
+  same file did the same (2026-12-07: its last throttle reading None in a full run, then 3 of 3 alone, on a branch that
+  touched only the tests' capture lock). Two more depend on the PC's state: `tests/test_cli.py::test_a_real_console_event_
   while_recording_still_saves_the_capture` (its child hit the 60 s timeout once under full-suite load, then 3/3
   alone), and `tests/test_sysmon_target.py::test_auto_picks_a_windowed_renderer_and_never_a_windowless_gpu_job`, which
   needs LagLab to render where Windows counts it (`tests/test_folder_wait.py::test_a_real_laglab_window_is_found_by_its_
