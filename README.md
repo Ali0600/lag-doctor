@@ -138,7 +138,10 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   page's **Record when it starts** waits for you to start the game yourself and records it from its start, the same
   way; a game with no cover shows its program's icon. On an ASUS laptop run by G-Helper, a game's page can also pick
   the **G-Helper mode it is played in** (Turbo, say): Play and Record when it starts switch G-Helper to it through
-  G-Helper's own mode keys as the game starts, and back to the mode it was in once the game has closed. Tick recordings on a game's page to compare two or delete them
+  G-Helper's own mode keys as the game starts, and back to the mode it was in once the game has closed. **Make a
+  desktop icon**, on the same page, puts an icon for the game on your desktop (its own picture where lag-doctor can
+  read one) that starts it the way Play does, or Record when it starts for a game you added, without opening
+  lag-doctor first; your store's own icons stay as they are. Tick recordings on a game's page to compare two or delete them
   (to the Recycle Bin, where Windows can put them back). On a recording's Results, **Apply this fix** shows
   what a fix would change, and where, before it changes anything, and a second click makes that change; its **Undo**,
   like Settings' list of the changes lag-doctor made, puts it back, and **Undo all** there puts back every one. **Record the

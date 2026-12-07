@@ -163,6 +163,7 @@ class AppWindow:
         self.suspended: bool | None = None    # what the last TrySuspend answered
         self.suspend_done: Handler | None = None
         self.on_shown: Callable[[], None] | None = None     # the view came back during a recording
+        self.on_hand_over: Callable[[str], bool] | None = None    # a second start's game (take_hand_over)
         self.attention = False                # a taskbar flash is wanted (want_attention)
         self.flashing = False                 # and the button flashes now
         self.notify_state: Callable[[], int | None] = wv.notification_state
@@ -303,6 +304,8 @@ class AppWindow:
                 except Exception as exc:  # noqa: BLE001
                     self.fault("a queued call", exc)
             return 0
+        if msg == wv.WM_COPYDATA:
+            return self.take_hand_over(lp)
         if msg == wv.WM_TIMER:
             if wp == HEARTBEAT_TIMER:
                 if self.stop_requested and not self.closing:
@@ -359,6 +362,24 @@ class AppWindow:
             wv.PostQuitMessage(0)
             return 0
         return None
+
+    def take_hand_over(self, lp) -> int:
+        """WM_COPYDATA from a second start (main.hand_over): 1 when its game was taken, else 0. The bytes are read only
+        at the hand-over's length (Windows copied the message's into this process) and checked by
+        bridge.hand_over_game, and nothing raises: a message any program of the player's can send must not close the
+        window."""
+        try:
+            if not lp or self.on_hand_over is None or self.closing:
+                return 0
+            cds = wv.COPYDATASTRUCT.from_address(lp)
+            ok = cds.lpData and cds.cbData == bridge.GAME_ID_BYTES     # never copies a long message out
+            game = bridge.hand_over_game(cds.dwData, ctypes.string_at(cds.lpData, cds.cbData) if ok else b"")
+            if game is None:
+                return 0
+            return 1 if self.on_hand_over(game) else 0
+        except Exception as exc:  # noqa: BLE001 - refused, and the window goes on
+            self.log(f"a game handed over by a second start: {exc}")
+            return 0
 
     def loop(self) -> None:
         msg = wintypes.MSG()

@@ -308,6 +308,55 @@
   only when CI is waited on, which opening the pull request before the gate mostly avoids. Shards must come from a rule
   over the collected tests with a check that their union is the whole suite, never a hand-kept list. Revisit hook: the
   test job in `.github/workflows/ci.yml` and `tests/test_ci_budgets.py`.
+- **Record a chosen game whenever it starts**, however it was started (its store's own icon, the store's library, its
+  own program), instead of through lag-doctor's desktop icon (2026-12-07, the desktop icons). It means a part of
+  lag-doctor running all the time, and recordings the player did not ask for, each holding the hotkeys and the trace
+  lock and costing 5 to 10 % of one core (`docs/research/overhead.md`): only opt-in per game, through the capture
+  service alone, standing aside while a recording or the trace lock is held, and saying visibly that it records.
+  Revisit hook: `target.wait_for_game`'s folder wait and `App.play_from_shortcut`.
+
+## 2026-12-07: A desktop icon that starts a game and records it
+
+The owner asked whether lag-doctor could be attached to the games' icons on the desktop. Research read the stores'
+desktop shortcuts and Windows' rules for shortcuts, and three reviews tried to refute each way of doing it; asked which
+to build, the owner answered "Build A".
+
+**How a game's icon starts a recording** (asked; the owner chose A).
+- **A. lag-doctor makes a second icon for a game (chosen)**: "Make a desktop icon" on the page of a game a store lists
+  or the player added writes `<game> (lag-doctor).lnk` on the desktop, with the game's own picture. A double-click runs
+  `lagdoctor app --play <game id>`: the window opens, or the one already open takes the game, and starts Play (Record
+  when it starts, for an added game). The stores' own icons stay as they are, and lag-doctor still starts no game
+  itself. Revisit hook: `App.play_from_shortcut` and `lagdoctor/app/shortcuts.py`.
+- **B. Record by itself when a chosen game starts (deferred, worth trying)**: no icon at all, whatever started the
+  game, but a part of lag-doctor running all the time; in the Backlog above.
+- **C. Both, A first; D. neither for now**: not chosen.
+
+Weighed and rejected in the research:
+- **Rewriting the games' own icons in place (rejected)**: a store's icon is an Internet shortcut (`.url`), a link with
+  no arguments, so "in place" means deleting the store's file for one of lag-doctor's. A reinstall writes the store's
+  back beside it, the icon breaks once lag-doctor is uninstalled (and on every PC a synced Desktop reaches), and
+  security tools flag a program that rewrites another's shortcut (MITRE ATT&CK T1547.009).
+- **Steam's per-game launch options, `<lag-doctor> %command%` (rejected)**: lag-doctor would start the game itself, as
+  its parent, against DESIGN's first principle; and only for Steam.
+- **Image File Execution Options' Debugger value on the game's program (rejected)**: an administrator's write under
+  HKLM for every program of that name, after which lag-doctor would have to start the game as its debugger.
+- **Pointing the icons at a URL scheme of lag-doctor's own (rejected)**: any web page or program can open a scheme, so
+  every start would need the player's confirmation.
+
+Within A:
+- **An icon only for a game a store lists or the player added**: their ids last (the store's id for the game, the
+  added program's path). A game known only from its recordings gets a new id once a store lists it or it is added, and
+  its icon would stop finding it.
+- **A second start hands the game to the open window through WM_COPYDATA**: the game's id alone, at its fixed length,
+  checked as a page request's id is and resolved against the Library only. Any program of the player's could already
+  run the icon's command, so the hand-off gives it nothing more; Windows keeps the message from lower-integrity
+  programs (a browser's sandbox), and the app never lets it through.
+- **Each icon gets its own AppUserModel ID** (`LagDoctor.Play.<id>`): Microsoft's rule for a shortcut that users pin
+  and start on its own, so a pinned game icon stands neither for another game's nor for lag-doctor's window.
+- **The icon's picture is the game's program** (an added game's, an Epic game's, or its newest recording's), only one
+  on a local disk, as the Library's icons are: Explorer reads an icon's file each time it draws the desktop, and one
+  on a share would be fetched from the network. Without one, lag-doctor's own icon: Steam's own icon file is named in
+  its app info, which lag-doctor does not read.
 
 ## 2026-12-04: Faster red-first runs that catch exactly what they caught
 

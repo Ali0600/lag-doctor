@@ -228,6 +228,28 @@ def recycle_guard(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_desktop(monkeypatch):
+    """No test makes an icon on this PC's own Desktop (a game's desktop icon, app/shortcuts.py): it would stay on the
+    owner's screen. A Shortcuts a test builds names a folder of the test's own (`desktop=`); one that reaches the
+    player's Desktop reads as refused, and fails at its end. A test's own patch overrides this."""
+    yield from desktop_guard(monkeypatch)
+
+
+def desktop_guard(monkeypatch):
+    """_no_real_desktop's body: refuses the player's Desktop while it is suspended, yields the list of reaches, and
+    raises AssertionError at its end if anything reached (tests/test_shortcuts.py drives it to prove that)."""
+    from lagdoctor.app import shortcuts
+    caught = []
+
+    def refuse():
+        caught.append("a test reached this PC's own Desktop")
+        raise PermissionError(0, "a test may not reach this PC's own Desktop")
+    monkeypatch.setattr(shortcuts, "_desktop", refuse)
+    yield caught
+    assert caught == [], " and ".join(caught)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_capture_service(monkeypatch):
     """No test starts or asks about this PC's own capture service (winapi/service.start, query and startable on
     protocol.SERVICE_NAME): once the MSI is installed it would answer, and a test would record through it. One that

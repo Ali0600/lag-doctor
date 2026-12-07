@@ -446,6 +446,11 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   `fixes=` stand-ins (the switch journals through `fixes.journal()` but builds its own `GHelperModeFix` over that
   G-Helper), and `App(processes=)`, the running programs a held mode follows its game by, defaults to none, which
   puts a switch back as its recording ends. The window's harness passes the stand-in and makes the real seams raise.
+  `App(shortcuts=)`, Make a desktop icon's maker (`app/shortcuts.Shortcuts`),
+  defaults to none too, and with it the button: a test passes `Shortcuts(desktop=)` naming a folder of its own, and
+  `tests/conftest.py`'s `_no_real_desktop` fails a test that reaches the player's Desktop (`shortcuts._desktop`). A test
+  never runs an icon it made (its `lagdoctor app` would start the real app): a second start's hand-off is driven
+  through `main.hand_over` with `forward=` a stand-in, so nothing is brought to the owner's screen.
   A test whose sabotage could let a refusal slip must not let that reach
   anything real either: `test_app_fixes.py`'s one-change-at-a-time test asks to record while a fix runs, so it gives
   the App a stand-in recorder first. A program icon is read for any game with a program and no cover (an Epic launcher's, a recording's

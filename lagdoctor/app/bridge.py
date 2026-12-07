@@ -45,6 +45,11 @@ def _game(v: Any) -> bool:
     return isinstance(v, str) and GAME_ID.fullmatch(v) is not None
 
 
+def game_ok(v: Any) -> bool:
+    """A game's id, as the page, a desktop icon's command line or a second start may name one."""
+    return _game(v)
+
+
 def _draft(v: Any) -> bool:
     return isinstance(v, str) and DRAFT_ID.fullmatch(v) is not None
 
@@ -103,6 +108,7 @@ REQUESTS = {
     "record": {},                  # start recording the game that is running (M4)
     "play": {"game": _game},       # start an installed store game and record it from its start (M6)
     "wait": {"game": _game},       # Record when it starts: the folder wait, for a game the player starts (screen 6)
+    "make_shortcut": {"game": _game},     # a desktop icon that starts the game's Play or Record when it starts
     "pick_game": {},               # Windows' Open dialog, for the program of a game to add (screen 6)
     "add_game": {"draft": _draft, "name": _name},     # add the program chosen, by the name the player gave it
     "remove_game": {"game": _game},                   # take a game added by hand out of the Library
@@ -199,6 +205,32 @@ def parse(text: Any) -> Request | None:
         return None
     return Request(kind=name, id=msg.get("id", 0) if kind == "request" else 0,
                    args={key: msg[key] for key in spec})
+
+
+# A second start of the app (`lagdoctor app --play <game id>`, a game's desktop icon) hands the open window its game
+# through WM_COPYDATA (main.hand_over, window.take_hand_over): this number, then the game's id in ASCII, exactly
+# GAME_ID_BYTES long. Any program of the player's can send it, so the window takes it as it takes a page request: the
+# id checked here, then resolved against the Library only (App.play_from_shortcut).
+HAND_OVER = 0x4C44504C                     # "LDPL"
+GAME_ID_BYTES = 18                         # "g-" and 16 hex digits
+
+
+def hand_over_bytes(game: str) -> bytes:
+    """What a second start sends for `game`; ValueError for anything but a game id."""
+    if not _game(game):
+        raise ValueError("not a game id")
+    return game.encode("ascii")
+
+
+def hand_over_game(number: int, data: bytes) -> str | None:
+    """The game id a WM_COPYDATA from a second start carries, or None for anything else."""
+    if number != HAND_OVER or not isinstance(data, bytes):
+        return None
+    try:
+        game = data.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    return game if _game(game) else None
 
 
 def reply(request_id: int, data: Any = None, error: str | None = None) -> dict[str, Any]:

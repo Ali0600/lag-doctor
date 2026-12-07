@@ -1,0 +1,445 @@
+[
+ {
+  "name": "shelllink: a NUL in the text passes",
+  "file": "lagdoctor/winapi/shelllink.py",
+  "old": "if not isinstance(value, str) or \"\\0\" in value or len(value) > limit:",
+  "new": "if not isinstance(value, str) or len(value) > limit:",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_link_with_text_it_cannot_hold_is_refused_before_anything_is_written"
+  ]
+ },
+ {
+  "name": "shelllink: text of any length passes",
+  "file": "lagdoctor/winapi/shelllink.py",
+  "old": "if not isinstance(value, str) or \"\\0\" in value or len(value) > limit:",
+  "new": "if not isinstance(value, str) or \"\\0\" in value or len(value) > limit * 1000:",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_link_with_text_it_cannot_hold_is_refused_before_anything_is_written"
+  ]
+ },
+ {
+  "name": "shelllink: the AppUserModel ID set empty",
+  "file": "lagdoctor/winapi/shelllink.py",
+  "old": "value.vt = VT_LPWSTR",
+  "new": "value.vt = VT_EMPTY",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icon_is_written_in_the_desktop_and_reads_back_as_its_spec"
+  ]
+ },
+ {
+  "name": "shelllink: the property store not committed",
+  "file": "lagdoctor/winapi/shelllink.py",
+  "old": "_check(_vcall(link.store, STORE_COMMIT, ()), \"IPropertyStore::Commit\")",
+  "new": "pass",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icon_is_written_in_the_desktop_and_reads_back_as_its_spec"
+  ]
+ },
+ {
+  "name": "icon name: what a file name cannot hold kept",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "text = \"\".join(\" \" if c in NOT_IN_NAMES or unicodedata.category(c) in (\"Cc\", \"Cf\", \"Zl\", \"Zp\") else c",
+  "new": "text = \"\".join(\" \" if unicodedata.category(c) in (\"Cc\", \"Cf\", \"Zl\", \"Zp\") else c",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
+  ]
+ },
+ {
+  "name": "icon name: control characters kept",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "text = \"\".join(\" \" if c in NOT_IN_NAMES or unicodedata.category(c) in (\"Cc\", \"Cf\", \"Zl\", \"Zp\") else c",
+  "new": "text = \"\".join(\" \" if c in NOT_IN_NAMES or False else c",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
+  ]
+ },
+ {
+  "name": "icon name: a last dot kept",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "text = re.sub(r\"\\s+\", \" \", text).strip()[:MAX_NAME_CHARS].rstrip(\" .\")",
+  "new": "text = re.sub(r\"\\s+\", \" \", text).strip()[:MAX_NAME_CHARS].rstrip(\" \")",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
+  ]
+ },
+ {
+  "name": "icon name: never cut",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "text = re.sub(r\"\\s+\", \" \", text).strip()[:MAX_NAME_CHARS].rstrip(\" .\")",
+  "new": "text = re.sub(r\"\\s+\", \" \", text).strip().rstrip(\" .\")",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_cut_to_a_short_line_and_never_ends_in_a_dot_or_space"
+  ]
+ },
+ {
+  "name": "icon name: nothing left is no name",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "return (text or \"game\") + SUFFIX",
+  "new": "return text + SUFFIX",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
+  ]
+ },
+ {
+  "name": "icon arguments: anything as the game",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "if not isinstance(game, str) or bridge.GAME_ID.fullmatch(game) is None:",
+  "new": "if not isinstance(game, str):",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_arguments_carry_only_a_game_id"
+  ]
+ },
+ {
+  "name": "icon target: the running program, not pythonw",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "return str(windowed if windowed.is_file() else exe)",
+  "new": "return str(exe)",
+  "tests": [
+   "tests/test_shortcuts.py::test_the_window_program_is_pythonw_beside_the_running_one_when_there_is_one"
+  ]
+ },
+ {
+  "name": "icon picture: never the game's program",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "working_dir=str(Path(target).parent), icon=picture or str(self.default_icon),",
+  "new": "working_dir=str(Path(target).parent), icon=str(self.default_icon),",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its_own"
+  ]
+ },
+ {
+  "name": "icon id: the whole game id",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "app_id=APP_ID_PREFIX + game[2:])",
+  "new": "app_id=APP_ID_PREFIX + game)",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its_own"
+  ]
+ },
+ {
+  "name": "icon place: outside the desktop folder",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "if path.parent != folder or path.name != spec.file_name:",
+  "new": "if False:",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icon_never_leaves_the_desktop_folder"
+  ]
+ },
+ {
+  "name": "icon place: a link leading nowhere is written through",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "replaced = os.path.lexists(path)                        # a link leading nowhere counts: never written through",
+  "new": "replaced = os.path.exists(path)                        # a link leading nowhere counts: never written through",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_junction_of_the_icons_name_leading_nowhere_is_left_and_never_written_through"
+  ]
+ },
+ {
+  "name": "icon place: a file that is no link is replaced",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "there = shelllink.read(path)                    # a folder, or a file that is no link, cannot be read",
+  "new": "there = {'arguments': spec.arguments}                    # a folder, or a file that is no link, cannot be read",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_file_of_the_icons_name_that_is_not_lag_doctors_icon_for_the_game_is_left_as_it_is"
+  ]
+ },
+ {
+  "name": "icon place: another game's icon is replaced",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "if there.get(\"arguments\") != spec.arguments:",
+  "new": "if False:",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_file_of_the_icons_name_that_is_not_lag_doctors_icon_for_the_game_is_left_as_it_is"
+  ]
+ },
+ {
+  "name": "icon readback: never compared",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "if {k: back.get(k) for k in wanted} != wanted:",
+  "new": "if False:",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icon_that_reads_back_otherwise_is_removed_and_said_as_not_made"
+  ]
+ },
+ {
+  "name": "icon readback: a wrong icon is kept",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "path.unlink(missing_ok=True)",
+  "new": "pass",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icon_that_reads_back_otherwise_is_removed_and_said_as_not_made"
+  ]
+ },
+ {
+  "name": "views: a store game gets no icon",
+  "file": "lagdoctor/app/views.py",
+  "old": "return \"play\"",
+  "new": "return None",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_only_a_store_game_or_an_added_game_the_wait_can_take_gets_an_icon",
+   "tests/test_app_shortcuts.py::test_a_store_games_page_offers_an_icon_that_is_made_on_the_desktop"
+  ]
+ },
+ {
+  "name": "views: a game known only from its recordings gets one",
+  "file": "lagdoctor/app/views.py",
+  "old": "if found.added is not None and found.folder is not None:",
+  "new": "if found.folder is not None:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_only_a_store_game_or_an_added_game_the_wait_can_take_gets_an_icon"
+  ]
+ },
+ {
+  "name": "views: a broad added game gets one",
+  "file": "lagdoctor/app/views.py",
+  "old": "if found.added is not None and found.folder is not None:",
+  "new": "if found.added is not None:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_only_a_store_game_or_an_added_game_the_wait_can_take_gets_an_icon"
+  ]
+ },
+ {
+  "name": "views: made again said as made",
+  "file": "lagdoctor/app/views.py",
+  "old": "return {\"text\": (SHORTCUT_REMADE if replaced else SHORTCUT_MADE).format(file=f'\"{name}\"')}",
+  "new": "return {\"text\": (SHORTCUT_MADE).format(file=f'\"{name}\"')}",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_store_games_page_offers_an_icon_that_is_made_on_the_desktop"
+  ]
+ },
+ {
+  "name": "bridge: a hand-over under any number",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "if number != HAND_OVER or not isinstance(data, bytes):",
+  "new": "if not isinstance(data, bytes):",
+  "tests": [
+   "tests/test_app_bridge.py::test_a_hand_over_of_anything_else_is_refused"
+  ]
+ },
+ {
+  "name": "bridge: a hand-over of any bytes-like",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "if number != HAND_OVER or not isinstance(data, bytes):",
+  "new": "if number != HAND_OVER:",
+  "tests": [
+   "tests/test_app_bridge.py::test_a_hand_over_of_anything_else_is_refused"
+  ]
+ },
+ {
+  "name": "bridge: a hand-over that is no ASCII",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "except UnicodeDecodeError:",
+  "new": "except KeyError:",
+  "tests": [
+   "tests/test_app_bridge.py::test_a_hand_over_of_anything_else_is_refused"
+  ]
+ },
+ {
+  "name": "bridge: a second start sends anything",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "if not _game(game):",
+  "new": "if False:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_second_start_sends_only_a_game_id"
+  ]
+ },
+ {
+  "name": "window: a hand-over taken while closing",
+  "file": "lagdoctor/app/window.py",
+  "old": "if not lp or self.on_hand_over is None or self.closing:",
+  "new": "if not lp or self.on_hand_over is None:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_the_window_refuses_a_hand_over_while_closing_without_a_taker_or_with_no_message"
+  ]
+ },
+ {
+  "name": "window: a refused hand-over still handed on",
+  "file": "lagdoctor/app/window.py",
+  "old": "if game is None:",
+  "new": "if False:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_the_window_refuses_anything_else_handed_over_and_reads_nothing_past_the_hand_overs_length"
+  ]
+ },
+ {
+  "name": "window: a failing taker closes the window",
+  "file": "lagdoctor/app/window.py",
+  "old": "except Exception as exc:  # noqa: BLE001 - refused, and the window goes on",
+  "new": "except ZeroDivisionError as exc:  # noqa: BLE001 - refused, and the window goes on",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_taker_that_fails_refuses_the_hand_over_and_the_window_goes_on"
+  ]
+ },
+ {
+  "name": "hand_over: a deadline far past its wait",
+  "file": "lagdoctor/app/main.py",
+  "old": "deadline = clock() + wait_s",
+  "new": "deadline = clock() + wait_s * 10",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_second_start_gives_up_by_its_deadline_and_says_so"
+  ]
+ },
+ {
+  "name": "hand_over: a game not taken read as taken",
+  "file": "lagdoctor/app/main.py",
+  "old": "if not send(hwnd, game):",
+  "new": "if False:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_window_that_does_not_take_the_game_is_said_and_not_brought_forward"
+  ]
+ },
+ {
+  "name": "app: a handed game starts before the page is ready",
+  "file": "lagdoctor/app/main.py",
+  "old": "if not self.page_ready:",
+  "new": "if False:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_game_handed_over_waits_for_the_page_keeping_the_newest_then_starts_at_once"
+  ]
+ },
+ {
+  "name": "app: an icon's game starts on every ready",
+  "file": "lagdoctor/app/main.py",
+  "old": "game, self.pending_game = self.pending_game, None     # once: a page loaded again starts nothing",
+  "new": "game = self.pending_game     # once: a page loaded again starts nothing",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_an_icons_game_starts_once_when_the_page_is_ready_and_never_again_on_a_reload"
+  ]
+ },
+ {
+  "name": "app: a start game of any form kept",
+  "file": "lagdoctor/app/main.py",
+  "old": "self.pending_game = start_game if bridge.game_ok(start_game) else None    # an icon's, until then",
+  "new": "self.pending_game = start_game    # an icon's, until then",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_start_game_that_is_no_game_id_starts_nothing"
+  ]
+ },
+ {
+  "name": "app: an icon's game gone is not said",
+  "file": "lagdoctor/app/main.py",
+  "old": "raise Gone(SHORTCUT_GONE)",
+  "new": "pass",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_an_icon_starts_play_for_a_store_game_and_record_when_it_starts_for_an_added_one"
+  ]
+ },
+ {
+  "name": "app: an added game's icon starts Play",
+  "file": "lagdoctor/app/main.py",
+  "old": "return self.do_play(game) if found[1] == \"play\" else self.do_wait(game)",
+  "new": "return self.do_play(game)",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_an_added_games_icon_starts_record_when_it_starts"
+  ]
+ },
+ {
+  "name": "app: an icon for any game",
+  "file": "lagdoctor/app/main.py",
+  "old": "found = views.shortcut_of(entries, game, games, listed)",
+  "new": "found = views.shortcut_of(entries, game, games, listed) or (\"x\", \"play\", \"Steam\")",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_game_known_only_from_its_recordings_gets_no_icon"
+  ]
+ },
+ {
+  "name": "app: an icon's picture that is no program",
+  "file": "lagdoctor/app/main.py",
+  "old": "picked, _folder = added.check_program(path)",
+  "new": "picked = path",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_an_icons_picture_is_the_games_program_when_it_is_on_a_local_disk"
+  ]
+ },
+ {
+  "name": "app: an icon's picture that is not there",
+  "file": "lagdoctor/app/main.py",
+  "old": "if stores.exists(picked):",
+  "new": "if True:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_an_icons_picture_is_the_games_program_when_it_is_on_a_local_disk"
+  ]
+ },
+ {
+  "name": "app: a window without shortcuts offers one",
+  "file": "lagdoctor/app/main.py",
+  "old": "view[\"shortcut\"] = None",
+  "new": "pass",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_window_without_shortcuts_offers_no_icon"
+  ]
+ },
+ {
+  "name": "app: a taken file name not said",
+  "file": "lagdoctor/app/main.py",
+  "old": "except shortcuts.Taken as exc:",
+  "new": "except KeyError as exc:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_a_file_on_the_desktop_of_the_icons_name_is_said_and_left"
+  ]
+ },
+ {
+  "name": "app: an icon Windows refused not said",
+  "file": "lagdoctor/app/main.py",
+  "old": "self.window.post(bridge.reply(req.id, error=f\"Windows could not make the icon ({words}).\"))",
+  "new": "raise",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_an_icon_windows_would_not_write_is_said_as_not_made"
+  ]
+ },
+ {
+  "name": "app: a failure's own words pushed to the page",
+  "file": "lagdoctor/app/main.py",
+  "old": "self.window.post(bridge.push(\"shortcut\", {\"error\": str(error) if isinstance(error, Gone) else",
+  "new": "self.window.post(bridge.push(\"shortcut\", {\"error\": str(error) if True else",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_what_an_icon_started_is_pushed_to_the_page_or_why_not"
+  ]
+ },
+ {
+  "name": "app: a full queue not said",
+  "file": "lagdoctor/app/main.py",
+  "old": "self.window.post(bridge.push(\"shortcut\", {\"error\": SHORTCUT_BUSY}))",
+  "new": "pass",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_what_an_icon_started_is_pushed_to_the_page_or_why_not"
+  ]
+ },
+ {
+  "name": "cli: app --play of any form",
+  "file": "lagdoctor/cli.py",
+  "old": "if play is not None and not bridge.game_ok(play):",
+  "new": "if False:",
+  "tests": [
+   "tests/test_app_shortcuts.py::test_app_takes_the_game_an_icon_names_and_refuses_anything_else"
+  ]
+ },
+ {
+  "name": "conftest: the desktop guard patches nothing",
+  "file": "tests/conftest.py",
+  "old": "monkeypatch.setattr(shortcuts, \"_desktop\", refuse)",
+  "new": "pass",
+  "tests": [
+   "tests/test_shortcuts.py::test_the_desktop_guard_fails_a_test_that_reached_the_players_desktop",
+   "tests/test_shortcuts.py::test_conftest_keeps_every_test_off_the_real_desktop"
+  ]
+ },
+ {
+  "name": "page: a handed game's recording never shown",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "if (m && typeof m === 'object' && m.type === 'push' && m.kind === 'shortcut') { shortcutPushed(m.data); return; }",
+  "new": "if (m && typeof m === 'object' && m.type === 'push' && m.kind === 'shortcut') { return; }",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_desktop_icon_is_made_on_its_page_and_a_second_start_hands_the_window_its_game"
+  ]
+ },
+ {
+  "name": "page: why an icon's game did not start never said",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "if (typeof d.error === 'string') { go('library', {said: d.error}, false); return; }",
+  "new": "if (typeof d.error === 'string') { go('library', {}, false); return; }",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_desktop_icon_is_made_on_its_page_and_a_second_start_hands_the_window_its_game"
+  ]
+ }
+]
