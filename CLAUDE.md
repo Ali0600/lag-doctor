@@ -522,7 +522,11 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   `session.CAPTURE_LOCK_NAME`. The real relay and service on GitHub's runner take the real name, which that guard
   cannot reach. A test marked `real_trace_lock` keeps the real name, and only on GitHub's runner
   (`scripts/stage2/guard.py`; anywhere else the mark changes nothing): `tests/test_relay_live.py`'s second-relay
-  test, which needs a second real relay to exit 8 while the first records. The owner installed the
+  test, which needs a second real relay to exit 8 while the first records. The capture lock (`session.CaptureLock`,
+  `Local\lag-doctor-capture`) is real too: the owner's own `watch` and the app's recordings hold it in this Windows
+  session, so a test that ran `watch` in-process read EXIT_BUSY while the owner recorded a game (2026-12-07).
+  `_no_real_capture_lock` moves `session.CAPTURE_LOCK_NAME` to a name of the test's own and fails a test that reaches
+  the real one through `elevation.hold_named_mutex`. The owner installed the
   MSI on this PC on 2026-11-25, so its capture service is real here: an agent may read it (`sc.exe query`, `qc`, `qprivs`,
   `qsidtype`, `sdshow`) and the recordings it made, and never starts, stops or reconfigures it outside the
   session-end install.

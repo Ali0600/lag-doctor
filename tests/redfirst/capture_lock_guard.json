@@ -1,0 +1,84 @@
+[
+ {
+  "name": "tests keep the real capture lock name",
+  "file": "tests/conftest.py",
+  "old": "    monkeypatch.setattr(session, \"CAPTURE_LOCK_NAME\", f\"Local\\\\lagdoctor-test-{uuid.uuid4().hex}\")\n",
+  "new": "",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_every_test_takes_a_capture_lock_of_its_own_and_never_the_shipped_name",
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ },
+ {
+  "name": "the capture lock guard is not autouse",
+  "file": "tests/conftest.py",
+  "old": "@pytest.fixture(autouse=True)\ndef _no_real_capture_lock(monkeypatch):",
+  "new": "@pytest.fixture\ndef _no_real_capture_lock(monkeypatch):",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_every_test_takes_a_capture_lock_of_its_own_and_never_the_shipped_name"
+  ]
+ },
+ {
+  "name": "the capture lock guard's name is not the shipped one",
+  "file": "tests/conftest.py",
+  "old": "REAL_CAPTURE_LOCK = \"Local\\\\lag-doctor-capture\"",
+  "new": "REAL_CAPTURE_LOCK = \"Local\\\\lag-doctor-capture-old\"",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_every_test_takes_a_capture_lock_of_its_own_and_never_the_shipped_name"
+  ]
+ },
+ {
+  "name": "the guard lets a test take the real capture lock",
+  "file": "tests/conftest.py",
+  "old": "        if is_real(name):\n            caught.append(f\"a test tried to take this",
+  "new": "        if False:\n            caught.append(f\"a test tried to take this",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ },
+ {
+  "name": "the capture lock guard is fooled by another case or namespace",
+  "file": "tests/conftest.py",
+  "old": "        return isinstance(name, str) and name.casefold().rsplit(\"\\\\\", 1)[-1] == tail",
+  "new": "        return name == REAL_CAPTURE_LOCK",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ },
+ {
+  "name": "the capture lock guard watches the trace lock's name",
+  "file": "tests/conftest.py",
+  "old": "    tail = REAL_CAPTURE_LOCK.rsplit(",
+  "new": "    tail = REAL_TRACE_LOCK.rsplit(",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ },
+ {
+  "name": "the capture lock guard notes the real name and lets it through",
+  "file": "tests/conftest.py",
+  "old": "            raise OSError(0, \"a test may not take this Windows session's capture lock\")",
+  "new": "            pass",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ },
+ {
+  "name": "the capture lock guard refuses every name",
+  "file": "tests/conftest.py",
+  "old": "        return real(name, *args, **kwargs)",
+  "new": "        raise OSError(0, \"refused\")",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ },
+ {
+  "name": "the capture lock guard never fails its test",
+  "file": "tests/conftest.py",
+  "old": "    monkeypatch.setattr(elevation, \"hold_named_mutex\", hold)\n    yield caught\n    assert caught == [], \" and \".join(caught)",
+  "new": "    monkeypatch.setattr(elevation, \"hold_named_mutex\", hold)\n    yield caught",
+  "tests": [
+   "tests/test_capture_lock_guard.py::test_the_guard_keeps_tests_from_this_sessions_capture_lock"
+  ]
+ }
+]
