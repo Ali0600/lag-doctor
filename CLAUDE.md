@@ -685,7 +685,9 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   `tests/test_sweep_runner.py::test_input_that_ends_is_said_as_such` failed once in a full local run (2026-11-09, on
   M6c's branch, which touches nothing the sweep imports: exit 2, so the settings were not all put back), then passed
   3 of 3 alone and twice in its file. Its fake world's journal waits 0.3 s for its lock, which a loaded PC may
-  outrun (not measured); rerun it alone before blaming a change.
+  outrun (not measured); rerun it alone before blaming a change. `test_a_run_skipped_after_it_failed_settles_its_place`
+  in the same file failed in a full local run too (2026-12-07, a branch that touched nothing the sweep imports), then 1
+  of 9 alone, and 1 of 15 alone on origin/main's own tree: flaky by itself; rerun it alone first.
   `tests/test_control.py::test_the_relay_is_started_through_the_windows_prompt` failed once in a full local run
   (2026-11-20, a branch that touched no control, relay or app code: `IndexError` at `fake_relay["launches"][-1]`,
   so the 0.1 s watch ended before it launched the stand-in relay), then passed 3 of 3 alone; rerun it alone first.
