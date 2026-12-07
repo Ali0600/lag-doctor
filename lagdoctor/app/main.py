@@ -8,6 +8,7 @@ is posted back to the page from the UI thread.
 """
 from __future__ import annotations
 
+import ctypes
 import faulthandler
 import hashlib
 import os
@@ -21,7 +22,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from lagdoctor import __version__, paths
-from lagdoctor.app import APP_ID, ASSETS, ICON, added, bridge, library, mode_switch, play_in, recording, sounds, views
+from lagdoctor.app import (APP_ID, ASSETS, ICON, added, bridge, library, mode_switch, play_in, recording, shortcuts,
+                           sounds, views)
 from lagdoctor.app.window import AppWindow
 from lagdoctor.winapi import webview2 as wv
 
@@ -38,6 +40,15 @@ BUSY = "lag-doctor is still changing a setting: try again once it is done."
 NO_JOURNAL = ("lag-doctor could not open its fix journal (another lag-doctor window may be using it), so it changed "
               "nothing. Try again in a moment.")
 NO_LONGER_PLANNED = "That change is no longer waiting to be applied: click Apply this fix again."
+# A game's desktop icon (app/shortcuts.py): a second start hands its game to the open window (hand_over).
+HAND_OVER_WAIT_S = 10.0                   # a second start waits this long for a first start's window to exist
+HAND_OVER_SEND_MS = 5000                  # and this long for the window to answer
+HAND_OVER_POLL_S = 0.2
+SHORTCUT_GONE = ("The game this icon starts is not in lag-doctor's Library any more (it was uninstalled, or removed "
+                 "from the Library), so lag-doctor cannot start it. Once it is back, make its icon again on its page.")
+SHORTCUT_BUSY = "lag-doctor is still busy with earlier requests: double-click the icon again in a moment."
+NOT_STARTED = "lag-doctor's window is still starting: double-click the icon again in a moment."
+NOT_TAKEN = ("lag-doctor's window did not take the game (it may be closing): double-click the icon again in a moment.")
 
 
 def tell(text: str) -> None:
@@ -80,6 +91,40 @@ def bring_forward(class_name: str) -> bool:
         wv.ShowWindow(hwnd, wv.SW_RESTORE)
     wv.SetForegroundWindow(hwnd)
     return True
+
+
+def send_game(hwnd: int, game: str) -> bool:
+    """Hand `game` to the window `hwnd` (WM_COPYDATA, bridge.HAND_OVER): True when the window took it."""
+    data = bridge.hand_over_bytes(game)
+    buf = ctypes.create_string_buffer(data, len(data))
+    cds = wv.COPYDATASTRUCT(dwData=bridge.HAND_OVER, cbData=len(data), lpData=ctypes.cast(buf, ctypes.c_void_p))
+    answer = ctypes.c_size_t(0)
+    sent = wv.SendMessageTimeoutW(hwnd, wv.WM_COPYDATA, 0, ctypes.addressof(cds), wv.SMTO_ABORTIFHUNG,
+                                  HAND_OVER_SEND_MS, ctypes.byref(answer))
+    return bool(sent) and answer.value == 1
+
+
+def hand_over(class_name: str, game: str, *, wait_s: float = HAND_OVER_WAIT_S, find: Callable[[str], int] | None
+              = None, send: Callable[[int, str], bool] = send_game, forward: Callable[[str], bool] = bring_forward,
+              say: Callable[[str], None] = tell, clock: Callable[[], float] = time.monotonic,
+              pause: Callable[[float], None] = time.sleep) -> int:
+    """A second start with a game (a desktop icon's `lagdoctor app --play <game id>`): hand it to the window the first
+    start opened, waiting up to `wait_s` for that window to exist (a first start still loading), then bring the window
+    forward. 0 when the window took it; 1, said in words, when there was none by then or it did not take it."""
+    find = find or (lambda name: wv.FindWindowW(name, None))
+    deadline = clock() + wait_s
+    while True:
+        hwnd = find(class_name)
+        if hwnd:
+            if not send(hwnd, game):
+                say(NOT_TAKEN)
+                return 1
+            forward(class_name)
+            return 0
+        if clock() >= deadline:
+            say(NOT_STARTED)
+            return 1
+        pause(HAND_OVER_POLL_S)
 
 
 def open_local(path: str) -> None:
@@ -143,7 +188,10 @@ class App:
     power source), which only run() passes as well: without it, or without `fixes`, a game's page shows no Play in and
     nothing is switched, so no test presses this PC's G-Helper keys. `processes()` lists the running programs Play in
     follows a game by ({pid: (image name, creation time)}, mode_switch.processes, a handle-free snapshot that only run()
-    passes); without it, a switch is put back as soon as its recording ends."""
+    passes); without it, a switch is put back as soon as its recording ends. `shortcuts` makes a game's desktop icon
+    (app/shortcuts.Shortcuts on the player's Desktop, which only run() passes): without it, a game's page offers none.
+    `start_game` is the game a desktop icon started the app for (`lagdoctor app --play`): its Play starts once the page
+    is ready, as does a game a second start hands the window (take_game)."""
 
     def __init__(self, *, home: Path, runtime: dict, create_fn, log: Callable[[str], None],
                  tell: Callable[[str], None] = tell, activate: bool = True, on_ready: Callable[["App"], None] | None
@@ -159,7 +207,8 @@ class App:
                  trash: Callable[[str, int | None], Any] | None = None, capture_lock: str | None = None,
                  fixes: Any | None = None, service: Callable[[], bool | None] | None = None,
                  ghelper: Any | None = None,
-                 processes: Callable[[], dict[int, tuple[str, int]]] | None = None) -> None:
+                 processes: Callable[[], dict[int, tuple[str, int]]] | None = None,
+                 shortcuts: Any | None = None, start_game: str | None = None) -> None:
         self.home = Path(home)
         self.sessions = self.home / "sessions"
         self.sessions.mkdir(parents=True, exist_ok=True)
@@ -216,6 +265,10 @@ class App:
         self.window.on_shown = self.push_recording
         self.ghelper = ghelper
         self.play_in_lock = threading.Lock()                    # one change to play-in.json at a time
+        self.shortcuts = shortcuts
+        self.page_ready = False                                 # the page said ready once: a game may start
+        self.pending_game = start_game if bridge.game_ok(start_game) else None    # an icon's, until then
+        self.window.on_hand_over = self.take_game
         self.mode = None if ghelper is None or fixes is None else mode_switch.ModeSwitch(
             ghelper=ghelper, fixes=fixes, fix_lock=self.fix_lock, choice=self.play_in_of, active=self.mode_waits,
             told=self.mode_said, log=log, processes=processes)
@@ -227,8 +280,12 @@ class App:
 
     def on_message(self, req: bridge.Request) -> None:
         if req.kind == "ready":
+            self.page_ready = True
+            game, self.pending_game = self.pending_game, None     # once: a page loaded again starts nothing
             if self.on_ready is not None:
                 self.on_ready(self)
+            if game is not None:
+                self.start_from_shortcut(game)
             return
         work = getattr(self, "do_" + req.kind, None)
         if work is None:                            # bridge.REQUESTS and these methods are held equal by a test
@@ -435,6 +492,8 @@ class App:
         if view is None:
             raise Gone("That game is not in the Library as it was: open it again from the Library.")
         view["play_in"] = self.play_in_view(game) if view["play"] is not None or view["wait"] is not None else None
+        if self.shortcuts is None:
+            view["shortcut"] = None
         return view
 
     def load(self, session: str) -> tuple:
@@ -545,6 +604,85 @@ class App:
             raise Gone(f"That game's folder, {folder}, is not there any more, so lag-doctor cannot wait for it.")
         play = {"game": game, "title": name, "store": "", "self": True}
         return self._start(lambda: self.play_recorder(folder), play=play, folder=folder)
+
+    # ---------------------------------------------------------------- a game's desktop icon (app/shortcuts.py)
+
+    def do_make_shortcut(self, game: str) -> dict:
+        """Make a desktop icon: for an installed store game (Play) or an added game (Record when it starts), with its
+        program's icon when one passes added.check_program and is there (views.icon_programs' order), else
+        lag-doctor's. Written here, on a worker (shelllink opens COM for its own call): a Desktop OneDrive is slow to
+        write never holds up the window."""
+        from lagdoctor import stores
+        if self.shortcuts is None:
+            raise Gone("Making a desktop icon is not available in this window.")
+        entries, games = self.scan(), self.scan_games()
+        listed = self.scan_added(games)
+        found = views.shortcut_of(entries, game, games, listed)
+        if found is None:
+            raise Gone("lag-doctor makes a desktop icon only for a game Steam or the Epic Games launcher lists, or one "
+                       "you added: open it again from the Library.")
+        name, how, store = found
+        picture = None
+        for path in views.icon_programs(entries, games, listed).get(game, []):
+            try:
+                picked, _folder = added.check_program(path)
+                if stores.exists(picked):
+                    picture = picked
+                    break
+            except (ValueError, OSError):
+                continue
+        try:
+            made = self.shortcuts.make(self.shortcuts.spec(game, name, how, store, picture))
+        except shortcuts.Taken as exc:
+            raise Gone(f'Your desktop already has an icon or file named "{exc.name[:-4]}" that lag-doctor did not make '
+                       "for this game, so it was left as it is. Rename or delete it, then try again.") from None
+        except (OSError, ValueError) as exc:
+            self.log(f"making a desktop icon: {exc}")
+            words = exc.strerror if isinstance(exc, OSError) and exc.strerror else "lag-doctor hit an error"
+            raise Gone(f"Windows could not make the icon ({words}).") from None
+        self.log(f"made a desktop icon: {made.file_name}" + (" (again)" if made.replaced else ""))
+        return views.shortcut_made_view(made.file_name, made.replaced)
+
+    def take_game(self, game: str) -> bool:
+        """On the UI thread: a game a second start handed over (window.take_hand_over, its id already checked). Kept
+        until the page is ready, and while it loads again (after a crash of its own, or its browser's), the newest
+        only; True: taken (what happens to it, the page says)."""
+        if not self.page_ready or not self.window.ready:
+            self.pending_game = game
+            return True
+        self.start_from_shortcut(game)
+        return True
+
+    def start_from_shortcut(self, game: str) -> None:
+        """On the UI thread: start the game an icon names (play_from_shortcut, on a worker), and show the page the
+        recording, or why not (shortcut_done)."""
+        if not self.window.submit(lambda: self.play_from_shortcut(game),
+                                  lambda result, error: self.shortcut_done(result, error)):
+            self.window.post(bridge.push("shortcut", {"error": SHORTCUT_BUSY}))
+
+    def play_from_shortcut(self, game: str) -> dict:
+        """What a game's desktop icon starts: Play for an installed store game, Record when it starts for an added game,
+        as the game's page would, resolved against the Library only (views.shortcut_of). Gone when the Library has no
+        such game any more."""
+        entries, games = self.scan(), self.scan_games()
+        found = views.shortcut_of(entries, game, games, self.scan_added(games))
+        if found is None:
+            raise Gone(SHORTCUT_GONE)
+        self.log(f"a desktop icon started {'Play' if found[1] == 'play' else 'Record when it starts'}")
+        return self.do_play(game) if found[1] == "play" else self.do_wait(game)
+
+    def shortcut_done(self, result: Any, error: BaseException | None) -> None:
+        """Show the page what an icon started, or why not; never while its view is hidden during a recording, which a
+        message might wake (push_recording's rule): it shows the running recording once it is back."""
+        if self.window.view_hidden:             # on_shown pushes the running recording once the view is back
+            return
+        if error is None:
+            self.window.post(bridge.push("shortcut", {"recording": result}))
+            return
+        if not isinstance(error, Gone):
+            self.log(f"a desktop icon's game failed:\n{''.join(traceback.format_exception(error))}")
+        self.window.post(bridge.push("shortcut", {"error": str(error) if isinstance(error, Gone) else
+                                                  self.generic_error}))
 
     # ---------------------------------------------------------------- add a game (screen 6)
 
@@ -1318,9 +1456,10 @@ class Draft:
     forms: tuple[str, ...]
 
 
-def run() -> int:
+def run(play: str | None = None) -> int:
     """`lagdoctor app`: the window, from start to close. 0 when it ran (or a first start's window was brought
-    forward), 1 when it refused or could not open."""
+    forward, or took the game), 1 when it refused or could not open. `play`: the game a desktop icon names
+    (`--play`, an id cli checked), started once the page is ready, or handed to the window already open."""
     from lagdoctor.winapi import elevation
     wv.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     wv.SetProcessDpiAwarenessContext(wv.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
@@ -1331,6 +1470,8 @@ def run() -> int:
     except OSError:
         mutex = 0                                   # cannot tell: open anyway rather than never
     if mutex is None:
+        if play is not None:
+            return hand_over(CLASS + tag, play)
         if not bring_forward(CLASS + tag):
             tell("lag-doctor's window is already starting.")
         return 0
@@ -1366,7 +1507,8 @@ def run() -> int:
         app = App(home=home, runtime=runtime, create_fn=create_fn, log=log,
                   installed=lambda: library.installed_games(log), covers=art.covers, picker=dialogs.pick_program,
                   trash=recycle.to_recycle_bin, capture_lock=sess.CAPTURE_LOCK_NAME, fixes=flow.Fixes(home),
-                  service=client.service_ready, ghelper=ghelper.GHelper(), processes=mode_switch.processes)
+                  service=client.service_ready, ghelper=ghelper.GHelper(), processes=mode_switch.processes,
+                  shortcuts=shortcuts.Shortcuts(), start_game=play)
         try:
             app.run()
         finally:

@@ -66,6 +66,7 @@ if (wv) {
   wv.addEventListener('message', (e) => {
     const m = e.data;
     if (m && typeof m === 'object' && m.type === 'push' && m.kind === 'recording') { recordingPushed(m.data); return; }
+    if (m && typeof m === 'object' && m.type === 'push' && m.kind === 'shortcut') { shortcutPushed(m.data); return; }
     if (!m || typeof m !== 'object' || m.type !== 'reply' || !waiting.has(m.id)) return;
     const w = waiting.get(m.id);
     waiting.delete(m.id);
@@ -350,12 +351,13 @@ const SCREENS = {
       el('button', {class: 'btn primary big', type: 'button', id: 'play', on: {click: (e) => startPlay(e.target, g.id)}},
         'Play with lag-doctor'),
       el('p', {class: 'muted'}, ...prose(`${g.play.text} lag-doctor has ${g.play.store} start the game, and waits for ` +
-        'it without touching it.')), playIn(g))
+        'it without touching it.')), playIn(g), shortcutPart(g))
       : g.wait ? el('div', {class: 'card play', id: 'wait-card'},
         el('button', {class: 'btn primary big', type: 'button', id: 'wait', on: {click: (e) => startPlay(e.target, g.id,
           'wait')}}, 'Record when it starts'),
         el('p', {class: 'muted'}, ...prose(g.wait.text)),
-        el('p', {class: 'muted'}, 'Its folder: ', el('code', {id: 'wait-folder'}, g.wait.folder)), playIn(g))
+        el('p', {class: 'muted'}, 'Its folder: ', el('code', {id: 'wait-folder'}, g.wait.folder)), playIn(g),
+        shortcutPart(g))
       : el('div', {class: 'card'}, el('p', {class: 'muted'}, ...prose(g.play_note)));
     const edits = g.added ? el('div', {class: 'row'}, renameButton(g), removeButton(g.id)) : null;
     const hero = el('div', {class: 'hero'}, tileCover(g.tile, true),
@@ -552,6 +554,7 @@ const SCREENS = {
     if (!live()) return;
     recordingPushed(r);
     drawRecording();
+    if (args.said) { recError(args.said); delete args.said; }     // why a desktop icon started nothing (shortcutPushed)
   },
 };
 
@@ -614,6 +617,41 @@ function startPlay(button, game, how = 'play') {
     if (button) button.disabled = false;
     recError(err);
   });
+}
+
+// A game a desktop icon started (App.shortcut_done): its recording's screen, or the Library saying why not. While a
+// recording runs (another icon's, or Play's), its running screen stays, saying why the icon started nothing.
+function shortcutPushed(d) {
+  if (!d || typeof d !== 'object') return;
+  if (typeof d.error === 'string' && rec && rec.active) {
+    if (current && current.name === 'recording') recError(d.error);
+    else { stack.length = 0; go('recording', {said: d.error}, false); }
+    return;
+  }
+  stack.length = 0;
+  if (typeof d.error === 'string') { go('library', {said: d.error}, false); return; }
+  recordingPushed(d.recording);
+  go('recording', {}, false);
+}
+
+// A game's desktop icon (g.shortcut, views.game_view: none for a game known only from its recordings, or when the
+// window cannot make one), under Play or Record when it starts; what was made is said under the button.
+function shortcutPart(g) {
+  if (!g.shortcut) return null;
+  const said = el('p', {class: 'muted', id: 'shortcut-said'}, g.shortcut.text);
+  const button = el('button', {class: 'btn', type: 'button', id: 'make-shortcut', on: {click: () => {
+    button.disabled = true;
+    ask('make_shortcut', {game: g.id}).then((r) => {
+      button.disabled = false;
+      fill(said, r.text);
+      const old = $('rec-error');
+      if (old) old.remove();
+    }).catch((err) => {
+      button.disabled = false;
+      recError(err);
+    });
+  }}}, 'Make a desktop icon');
+  return el('div', {class: 'shortcut'}, button, said);
 }
 
 // Play in, under Play or Record when it starts: the G-Helper mode the game is played in (g.play_in, views.play_in_view;

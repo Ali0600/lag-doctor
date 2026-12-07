@@ -176,6 +176,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_setup)
 
     ap = sub.add_parser("app", help="open lag-doctor's window: your recorded games and their results")
+    ap.add_argument("--play", metavar="GAME",
+                    help="start that game in the window, as its Play does (the game's id, which a desktop icon the "
+                         "window made carries)")
     ap.set_defaults(func=cmd_app)
 
     from lagdoctor.sweep import plan as sweep_plan
@@ -1301,8 +1304,13 @@ def _presentmon_exe() -> tuple[Path | None, str]:
 def cmd_app(args: argparse.Namespace) -> int:
     """lag-doctor's window (lagdoctor/app). Only the owner starts it: an agent's shell may hold another app's private
     copy of AppData, which main() refuses before this runs."""
-    from lagdoctor.app import main as app_main
-    return app_main.run()
+    from lagdoctor.app import bridge, main as app_main
+    play = getattr(args, "play", None)
+    if play is not None and not bridge.game_ok(play):
+        app_main.tell("That icon names no game lag-doctor knows. Open the game's page in lag-doctor and make its icon "
+                      "again.")
+        return 2
+    return app_main.run(play=play)
 
 
 def cmd_sweep(args: argparse.Namespace) -> int:

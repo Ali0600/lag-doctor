@@ -23,9 +23,10 @@ import traceback
 import types
 from pathlib import Path
 
-from lagdoctor.app import library, play_in, recording, views
+from lagdoctor.app import library, play_in, recording, shortcuts, views
 from lagdoctor.app.main import App
 from lagdoctor.stores import exe as exe_mod
+from lagdoctor.winapi import shelllink
 from lagdoctor.winapi import webview2 as wv
 from tests import app_demo, fake_fixes, fake_ghelper, fake_recorder, pe_build
 
@@ -504,6 +505,65 @@ def script(facts: dict, app: App):
     yield wait(lambda: rig.play_report.is_file())
     facts["play_report"] = json.loads(rig.play_report.read_text(encoding="utf-8"))
 
+    # A desktop icon (app/shortcuts.py): Make a desktop icon writes the game's icon in the desktop (this home's
+    # "desktop" folder), and a second click writes it again. A second start then hands the window the game, as a
+    # double-click on the icon does when the window is open (main.hand_over, in a child process of its own, which
+    # brings nothing forward here): its Play starts and the running screen shows it; the player cancels. A game the
+    # Library does not have is said on the Library.
+    yield wait(lambda: rig.ghelper.mode() == 2)
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("document.querySelectorAll('#games .game').length > 0")
+    yield js(CLICK_GAME.format(name=json.dumps("Lantern Drift")))
+    yield until("!!document.getElementById('make-shortcut')")
+    facts["shortcut_game"] = yield js("current.args.game")
+    facts["shortcut_offered"] = yield js("document.getElementById('shortcut-said').textContent")
+    yield js("document.getElementById('make-shortcut').click(); true")
+    yield until("document.getElementById('shortcut-said').textContent.startsWith('Made')")
+    facts["shortcut_made"] = yield js("document.getElementById('shortcut-said').textContent")
+    facts["shortcut_files"] = sorted(f.name for f in rig.desktop.iterdir())
+    facts["shortcut_link"] = [shelllink.read(f) for f in sorted(rig.desktop.iterdir())]
+    yield js("document.getElementById('make-shortcut').click(); true")
+    yield until("document.getElementById('shortcut-said').textContent.includes('again')")
+    facts["shortcut_again"] = yield js("document.getElementById('shortcut-said').textContent")
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("document.querySelectorAll('#games .game').length > 0")
+    rig.play_report.unlink()
+    prompts_before, links_before = len(rig.prompts), len(rig.links)
+    handed = hand_over(app, facts["shortcut_game"])
+    yield until("!!document.querySelector('#running[data-phase=waiting]') && !!document.getElementById('rec-cancel')")
+    yield wait(lambda: handed.poll() is not None)
+    facts["shortcut_handed"] = [handed.returncode, handed.stdout.read().strip()]
+    facts["shortcut_waiting"] = yield js("""(() => ({title: document.getElementById('rec-title').textContent,
+        game: document.getElementById('rec-game') ? document.getElementById('rec-game').textContent : null}))()""")
+    yield wait(lambda: bool(wv.IsIconic(app.window.hwnd)))       # out of the way of the store and the game, as Play
+    facts["shortcut_links"] = list(rig.links[links_before:])
+    yield ("restore",)
+    # The icon again while that recording runs: said on the running screen, which stays.
+    handed = hand_over(app, facts["shortcut_game"])
+    yield until("!!document.getElementById('rec-error')")
+    yield wait(lambda: handed.poll() is not None)
+    facts["shortcut_twice"] = [handed.returncode, (yield js("document.getElementById('rec-error').textContent")),
+                               (yield js("current.name"))]
+    # And from the Library while it records: the page goes to the running screen and says why.
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("document.querySelectorAll('#games .game').length > 0")
+    handed = hand_over(app, facts["shortcut_game"])
+    yield until("current.name === 'recording' && !!document.getElementById('rec-error')")
+    yield wait(lambda: handed.poll() is not None)
+    facts["shortcut_from_library"] = [handed.returncode,
+                                      (yield js("document.getElementById('rec-error').textContent")),
+                                      (yield js("!!document.getElementById('rec-cancel')"))]
+    yield js("document.getElementById('rec-cancel').click(); true")
+    yield until("!!document.querySelector('#running[data-phase=done]')")
+    facts["shortcut_prompts"] = len(rig.prompts) - prompts_before
+    yield wait(lambda: rig.play_report.is_file())
+    yield wait(lambda: rig.ghelper.mode() == 2)
+    handed = hand_over(app, "g-" + "0" * 16)
+    yield until("!!document.getElementById('said')")
+    yield wait(lambda: handed.poll() is not None)
+    facts["shortcut_gone"] = [handed.returncode, (yield js("document.getElementById('said').textContent")),
+                              (yield js("current.name"))]
+
     # Add a game (screen 6): Add a game opens Windows' Open dialog, here App's picker, which hands back a made-up
     # program under this home (tests/pe_build.py): its name and its icon (a 256 x 256 PNG among its images) are read
     # from its file and shown before it is added. The player names it like markup (shown as text) and adds it; its page
@@ -544,6 +604,7 @@ def script(facts: dict, app: App):
         folder: document.getElementById('wait-folder').textContent,
         text: document.getElementById('wait-card').textContent, none: !!document.getElementById('no-recordings'),
         remove: !!document.getElementById('remove-game'), play: !!document.getElementById('play'),
+        shortcut: document.getElementById('shortcut-said') ? document.getElementById('shortcut-said').textContent : null,
         made: {MADE}, pwned: window.__pwned === 1}}))()""")
     yield shot("game-added")
     prompts_before = len(rig.prompts)
@@ -808,6 +869,16 @@ class Driver:
         self.app.window.begin_close()
 
 
+def hand_over(app: App, game: str) -> subprocess.Popen:
+    """A second start handing the window `game`, in a child process as a desktop icon's would (main.hand_over), but
+    bringing nothing forward: this window stays out of the owner's way. Its exit code and what it said are read once it
+    ends."""
+    code = ("import sys; from lagdoctor.app import main; "
+            "sys.exit(main.hand_over(sys.argv[1], sys.argv[2], forward=lambda name: True, say=print))")
+    return subprocess.Popen([str(fake_recorder.BASE_PY), "-B", "-E", "-s", "-c", code, app.window.class_name, game],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str]) -> int:
     home, out = Path(argv[0]), Path(argv[1])
     shots = Path(argv[2]) if len(argv) > 2 else None
@@ -829,7 +900,8 @@ def main(argv: list[str]) -> int:
     rig = types.SimpleNamespace(played=[], flashes=[], prompts=[], relays=[], report=home / "fake-recorder-report.json",
                                 library_asks=[], links=[], play_report=home / "fake-recorder-play-report.json",
                                 wait_report=home / "fake-recorder-wait-report.json", picks=[], trashed=[],
-                                fix_store={})
+                                fix_store={}, desktop=home / "desktop")
+    rig.desktop.mkdir()
     # Play in's G-Helper: a settings file under this home, in Silent, and keys that only change that file.
     rig.ghelper = fake_ghelper.FakeGHelper(home / "roaming")
     # Add a game's program, made up: what App's picker hands back in place of Windows' Open dialog.
@@ -868,7 +940,8 @@ def main(argv: list[str]) -> int:
               forms_of=lambda folder: (folder,), open_link=lambda link, should_go: rig.links.append(link),
               play_recorder=play_recorder, covers=app_demo.covers,
               picker=lambda hwnd: (rig.picks.append(hwnd == app.window.hwnd), str(moss))[1], trash=trash,
-              fixes=fake_fixes.StandInFixes(home, store=rig.fix_store), ghelper=rig.ghelper, processes=lambda: {})
+              fixes=fake_fixes.StandInFixes(home, store=rig.fix_store), ghelper=rig.ghelper, processes=lambda: {},
+              shortcuts=shortcuts.Shortcuts(desktop=lambda: str(rig.desktop)))
     app.harness = rig
     real_library = app.do_library
     app.do_library = lambda: (rig.library_asks.append(1), real_library())[1]     # counts the page's asks

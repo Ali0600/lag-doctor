@@ -2463,7 +2463,7 @@ spike, which passed the owner's run.
 - **Start order** (`main.run`): the AppUserModel ID (`app.APP_ID`, also on the MSI's shortcut); per-monitor DPI
   awareness; one instance per lag-doctor home (the named mutex `Local\lag-doctor-app-<tag>`, the window class
   `LagDoctorApp-<tag>`, the tag 12 hex digits of the SHA-256 of the home's resolved path, so a second start brings the
-  first window forward and a test's home never meets the owner's app); the refusals, said through `main.tell` (in the
+  first window forward, or with `--play` hands it its game, and a test's home never meets the owner's app); the refusals, said through `main.tell` (in the
   console that started it, else in a message box, as pythonw has no console): started elevated, no WebView2 Runtime, a
   runtime before build 1661 (CreateSharedBuffer) or one without the export. Another app's private copy of AppData is
   refused earlier, by `cli.main` (exit 5). Then faulthandler into `app.log` under the home (the previous run's kept as
@@ -2486,13 +2486,14 @@ spike, which passed the owner's run.
   `{type: "request", id, kind, ...}` with exactly its fields: `library`; `game` (a game id); `results` and
   `open_report` (a session id); `moment` (a session id and an event id); `compare` (`a`, `b`); `settings`,
   `open_folder`, `test_sound`; `record`, `stop_recording`, `cancel_recording` and `recording` (M4, below); `play` and
-  `wait` (a game id, M6, below); `pick_game`, `add_game` (a draft's token and a name), `remove_game` and `rename_game`
+  `wait` (a game id, M6, below); `make_shortcut` (a game id, a game's desktop icon, below); `pick_game`, `add_game` (a draft's token and a name), `remove_game` and `rename_game`
   (screen 6, below); `play_in` (a game id and a mode, one of `bridge.PLAY_MODES`, below); `delete_recordings` (a game id and its sessions, below); `plan_fix` (a session id and a fix's
   place on its Results), `apply_fix` (a plan's token), `changes` and `undo_change` (a journal entry's id and `force`,
   a strict bool), `undo_all` (1 to `MAX_UNDO_ALL` journal entry ids, none twice) (M7, below). Notices:
   `ready`, `frames_done` (`token`). The answer is `{type: "reply", id, ok, data | error}`; a failure the app did not
-  expect is logged with its traceback and answered with one sentence naming the log. The one message the app sends
-  unasked is `{type: "push", kind: "recording", data}`: the running screen's newest view.
+  expect is logged with its traceback and answered with one sentence naming the log. The app sends two messages
+  unasked: `{type: "push", kind: "recording", data}`, the running screen's newest view, and `{type: "push", kind:
+  "shortcut", data}`, what a desktop icon started (`{recording}`) or why not (`{error}`), below.
 - **Recording** (`recording.py`, M4, its start key since M5c): `record` starts the recorder, the window's own child:
   `recording.python()` (pythonw.exe beside the base interpreter, as `relay/client.relay_python`) with
   `recording.RECORDER_HEAD`, the start key's `--start-key` `START_KEY` (Ctrl+Alt+S), `--window` `WINDOW_S` (600) and
@@ -2650,6 +2651,35 @@ spike, which passed the owner's run.
   (`summary.json`'s `exe`). Each goes through `added.check_program` first (a recording's summary is as writable as any
   of the player's files) and is read once a run (`stores/exe.read`, so never off the local disks or online only,
   and only a regular file), within the art's 96 MB; a cover from the store's cache wins, and is never read past.
+- **A game's desktop icon** (`make_shortcut {game}`, `App.do_make_shortcut`; `app/shortcuts.py` over
+  `winapi/shelllink.py`; DECISIONS 2026-12-07): under Play, or an added game's Record when it starts, **Make a desktop
+  icon** writes `<game> (lag-doctor).lnk` on the player's Desktop (`folders.desktop`, wherever OneDrive moved it): a
+  shell link to pythonw.exe beside the program running the window (`shortcuts.window_program`), its working folder that
+  program's, its arguments `-m lagdoctor app --play <game id>`, an AppUserModel ID of its own
+  (`LagDoctor.Play.<16 hex>`, so a pinned icon stands for its game alone), and the picture of the game's first program
+  that `added.check_program` takes and is there (`views.icon_programs`' order; a local disk only, as Explorer reads an
+  icon's file each time it draws the desktop), else lag-doctor's own. Offered only for a game a store lists or the
+  player added (`views.shortcut_of`): a game known only from its recordings gets a new id once a store lists it or it
+  is added. The file name is the game's name with what a file name cannot hold made a space, cut to 80 characters
+  (`shortcuts.file_name`). A file of that name is replaced only when it is a link whose arguments are this game's;
+  anything else there is left and said (`shortcuts.Taken`). A Windows device name before the first dot (`Aux. Rally`)
+  gets a space for that dot, and for the next while one is still there, and a picture whose path a link cannot hold (over 259 characters) gives way to
+  lag-doctor's icon. The link is written on a worker (`shelllink` opens COM for each call, so a slow Desktop never
+  holds up the window) and read back through the shell: one that reads otherwise is removed.
+  A double-click starts the app with `--play` (`cli.cmd_app` checks the id's form, else says so and exits 2). A first
+  start keeps the game until the page says ready, then starts it once (`App.pending_game`: a page loaded again after
+  its own crash starts nothing). A second start finds the first window by its class and hands it the game through
+  WM_COPYDATA (`main.hand_over`, waiting up to `HAND_OVER_WAIT_S` for a window still being made, then bringing it
+  forward): `bridge.HAND_OVER`'s number and the id's 18 ASCII bytes, nothing else (`window.take_hand_over` reads the
+  bytes only at that length, checks them with `bridge.hand_over_game`, and never raises). Any program of the player's
+  could run the icon's command, so the hand-off gives it nothing more; Windows keeps the message from lower-integrity
+  programs, and the window never lets it through. The game is then resolved against the Library only
+  (`App.play_from_shortcut`): Play for a store game, Record when it starts for an added one, exactly as their buttons,
+  and the page shows the running screen (push `shortcut {recording}`), or the Library with why not (`shortcut
+  {error}`, as when the game was uninstalled). While a recording runs, the refusal is said on its running screen,
+  where the page goes if it is elsewhere; one icon is made at a time (`Shortcuts.lock`, as the window's two workers
+  could otherwise check, write and read back two of the same name at once); a game handed over while the page loads again is kept until it is ready; nothing is pushed while the view
+  is hidden.
 - **Delete** (`delete_recordings {game, sessions}`, `App.do_delete_recordings` and `App.delete`): on a game's page the
   recordings ticked for Compare (at most `bridge.MAX_DELETE`, 100, at once, none twice) go with a second click to
   Windows' Recycle Bin, where Windows can put them back. Each id must be a recording listed under the game the page

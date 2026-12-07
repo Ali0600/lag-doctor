@@ -300,6 +300,43 @@ def wait_of(entries: list[Entry], game_id: str, games: list[Installed] | tuple =
     return found.name, found.folder
 
 
+def _shortcut(found: _Game) -> str | None:
+    """What a game's desktop icon starts (app/shortcuts.py): "play" for an installed store game, "wait" for an added
+    game Record when it starts can wait for; None for a game known only from its recordings, whose id changes once a
+    store lists it or it is added."""
+    if found.installed is not None:
+        return "play"
+    if found.added is not None and found.folder is not None:
+        return "wait"
+    return None
+
+
+def shortcut_of(entries: list[Entry], game_id: str, games: list[Installed] | tuple = (),
+                added: list[AddedGame] | tuple = ()) -> tuple[str, str, str] | None:
+    """(the name, "play" or "wait", the store's name) of the game the page names by `game_id` when it can have a
+    desktop icon (_shortcut), else None."""
+    found = _found(entries, game_id, games, added)
+    how = _shortcut(found) if found is not None else None
+    if how is None:
+        return None
+    return found.name, how, found.installed.store_name if found.installed is not None else ""
+
+
+SHORTCUT_TEXT = {
+    "play": "Double-click it to start {name} with lag-doctor recording, without opening lag-doctor first.",
+    "wait": ("Double-click it to have lag-doctor wait for {name}, without opening lag-doctor first; then start the "
+             "game the way you usually do."),
+}
+SHORTCUT_MADE = "Made {file} on your desktop."
+SHORTCUT_REMADE = "Made {file} on your desktop again."
+
+
+def shortcut_made_view(file_name: str, replaced: bool) -> dict[str, Any]:
+    """What the game's page says once its desktop icon is made."""
+    name = file_name[:-4] if file_name.casefold().endswith(".lnk") else file_name
+    return {"text": (SHORTCUT_REMADE if replaced else SHORTCUT_MADE).format(file=f'"{name}"')}
+
+
 PLAY_NOTE = ("lag-doctor could not match this game to one Steam or the Epic Games launcher lists as installed, or to a "
              "folder of its own, so it cannot record it from its start. To record it again, start the game, then "
              "press Record the game that's running in the Library; or add its program there with Add a game, and "
@@ -345,7 +382,9 @@ def game_view(entries: list[Entry], game_id: str, last_id: str | None, games: li
     if found.folder is not None:                             # a store game's tile has none: it has Play
         wait = {"folder": found.folder, "text": WAIT_TEXT.format(wait=_length_words(PLAY_WAIT_S)) + " " + play}
     exe_name = latest.exe_name if latest is not None else (exe_file_name(found.added.exe) if found.added else None)
+    how = _shortcut(found)
     return {"id": game_id, "name": found.name, "exe_name": exe_name,
+            "shortcut": {"text": SHORTCUT_TEXT[how].format(name=found.name)} if how is not None else None,
             "store": store, "tile": tile(found.name, game_id, art, icons), "last": last,
             "sessions": [_session_row(e, last_id) for e in found.recs],
             "play": {"store": found.installed.store_name, "text": play} if found.installed is not None else None,

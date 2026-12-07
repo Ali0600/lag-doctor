@@ -81,6 +81,7 @@ def test_each_request_kind_parses_with_exactly_its_fields():
              "moment": {"session": sid, "event": 7}, "compare": {"a": sid, "b": "20261101-201500-demoracer"},
              "settings": {}, "open_report": {"session": sid}, "open_folder": {}, "test_sound": {}, "record": {},
              "play": {"game": "g-0123456789abcdef"}, "wait": {"game": "g-0123456789abcdef"}, "pick_game": {},
+             "make_shortcut": {"game": "g-0123456789abcdef"},
              "add_game": {"draft": "d-0123456789abcdef", "name": "Moss Garden"},
              "remove_game": {"game": "g-0123456789abcdef"},
              "rename_game": {"game": "g-0123456789abcdef", "name": "Moss Garden"},
@@ -118,6 +119,9 @@ def test_each_request_kind_parses_with_exactly_its_fields():
     msg(type="request", id=1, kind="results", session="20261104-194500-a."),        # Windows drops the last dot
     msg(type="request", id=1, kind="game", game="demoracer"),              # a name, not an id
     msg(type="request", id=1, kind="game", game="g-0123456789ABCDEF"),
+    msg(type="request", id=1, kind="make_shortcut"),                                         # no game
+    msg(type="request", id=1, kind="make_shortcut", game="C:\\Games\\x.exe"),               # a path, not an id
+    msg(type="request", id=1, kind="make_shortcut", game="g-0123456789abcdef", name="x"),    # an extra field
     msg(type="request", id=1, kind="moment", session="20261104-194500-a", event=-1),
     msg(type="request", id=1, kind="moment", session="20261104-194500-a", event="1"),
     msg(type="request", id=1, kind="rename_game", game="g-0123456789abcdef"),                # no name
@@ -208,3 +212,21 @@ def test_a_journal_entrys_id_is_what_the_journal_gives_and_nothing_else(tmp_path
     for bad in (None, 12, "", "0123456789a", "0123456789abc", "0123456789aG", ".." + back + "0123456789",
                 "0123456789ab" + newline, ["0123456789ab"]):
         assert not bridge.entry_ok(bad), bad
+
+
+def test_a_hand_over_carries_exactly_a_game_id_under_its_own_number():
+    assert bridge.hand_over_game(bridge.HAND_OVER, b"g-0123456789abcdef") == "g-0123456789abcdef"
+    assert bridge.hand_over_bytes("g-0123456789abcdef") == b"g-0123456789abcdef"
+    assert len(bridge.hand_over_bytes("g-0123456789abcdef")) == bridge.GAME_ID_BYTES
+    assert bridge.game_ok("g-0123456789abcdef") and not bridge.game_ok("g-0123456789abcdef\n")
+
+
+@pytest.mark.parametrize("number, data", [
+    (bridge.HAND_OVER - 1, b"g-0123456789abcdef"), (0, b"g-0123456789abcdef"),
+    (bridge.HAND_OVER, b"g-0123456789ABCDEF"), (bridge.HAND_OVER, b"x-0123456789abcdef"),
+    (bridge.HAND_OVER, b"g-0123456789abcde\n"), (bridge.HAND_OVER, b"g-0123456789abcdef\0"),
+    (bridge.HAND_OVER, b"g-0123456789abcd\xc3\xa9"), (bridge.HAND_OVER, b""),
+    (bridge.HAND_OVER, "g-0123456789abcdef"), (bridge.HAND_OVER, bytearray(b"g-0123456789abcdef")),
+])
+def test_a_hand_over_of_anything_else_is_refused(number, data):
+    assert bridge.hand_over_game(number, data) is None

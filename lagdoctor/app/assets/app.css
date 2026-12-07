@@ -148,6 +148,8 @@ pre.said { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--pan
 
 /* Play in: a game's G-Helper mode, under Play or Record when it starts */
 .play-in { margin-top: 12px; }
+.shortcut { margin-top: 12px; }
+.shortcut p { margin: 6px 0 0; }
 .play-in label { font-weight: 600; margin-right: 8px; }
 .play-in select { font: inherit; color: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel); }

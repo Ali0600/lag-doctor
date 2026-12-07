@@ -122,6 +122,37 @@ def test_play_in_is_picked_under_play_and_g_helper_is_switched_before_the_game_a
 
 
 @pytest.mark.needs("webview2")
+def test_a_games_desktop_icon_is_made_on_its_page_and_a_second_start_hands_the_window_its_game(run):
+    from lagdoctor.app import library, shortcuts
+    _ok(run)
+    lantern = next(g for g in app_demo.INSTALLED if g.title == "Lantern Drift")
+    gid = library.game_id(f"store:{lantern.store}:{lantern.id}")
+    assert run["shortcut_game"] == gid
+    assert run["shortcut_offered"] == views.SHORTCUT_TEXT["play"].format(name="Lantern Drift")
+    # Made in the desktop (this home's), read back through the shell: it starts the window for this game's Play,
+    # under an AppUserModel ID of its own, with lag-doctor's icon (the made-up game's program is not on this PC).
+    assert run["shortcut_made"] == 'Made "Lantern Drift (lag-doctor)" on your desktop.'
+    assert run["shortcut_files"] == ["Lantern Drift (lag-doctor).lnk"]
+    [link] = run["shortcut_link"]
+    assert link["arguments"] == f"-m lagdoctor app --play {gid}" and link["app_id"] == f"LagDoctor.Play.{gid[2:]}"
+    assert link["target"].casefold() == shortcuts.window_program().casefold()
+    assert link["icon"] == str(ICON) and link["icon_index"] == 0
+    assert run["shortcut_again"] == 'Made "Lantern Drift (lag-doctor)" on your desktop again.'
+    # The second start's hand-off: taken (exit 0, nothing said), the prompt raised once, the store link opened once,
+    # and the running screen waits for the game, as Play's own button does.
+    assert run["shortcut_handed"] == [0, ""]
+    assert run["shortcut_prompts"] == 1 and run["shortcut_links"] == [lantern.link]
+    assert run["shortcut_waiting"] == {"title": "Waiting for the game", "game": "Lantern Drift"}
+    # The icon again while it records: the running screen stays, saying why nothing more started.
+    assert run["shortcut_twice"] == [0, "A recording is already running.", "recording"]
+    assert run["shortcut_from_library"] == [0, "A recording is already running.", True]     # gone back to, and said
+    # A game the Library does not have is taken (its id has the right form), and said on the Library.
+    assert run["shortcut_gone"] == [0, app_main.SHORTCUT_GONE, "library"]
+    # An added game's icon has lag-doctor wait for it.
+    assert run["added_game"]["shortcut"] == views.SHORTCUT_TEXT["wait"].format(name=app_demo.MARKUP_ADDED)
+
+
+@pytest.mark.needs("webview2")
 def test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_it_starts(run):
     _ok(run)
     exe = Path(run["_home"]) / "games" / "Moss Garden" / "mg.exe"

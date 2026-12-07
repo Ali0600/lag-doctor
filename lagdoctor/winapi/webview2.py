@@ -244,6 +244,8 @@ GetDpiForSystem = _bind(_user32, "GetDpiForSystem", U)
 GetSystemMetricsForDpi = _bind(_user32, "GetSystemMetricsForDpi", I, I, U)
 SetProcessDpiAwarenessContext = _bind(_user32, "SetProcessDpiAwarenessContext", B, ctypes.c_ssize_t)
 FindWindowW = _bind(_user32, "FindWindowW", H, wintypes.LPCWSTR, wintypes.LPCWSTR)
+SendMessageTimeoutW = _bind(_user32, "SendMessageTimeoutW", LRESULT, H, U, wintypes.WPARAM, wintypes.LPARAM, U, U,
+                              ctypes.POINTER(ctypes.c_size_t))
 IsIconic = _bind(_user32, "IsIconic", B, H)
 GetForegroundWindow = _bind(_user32, "GetForegroundWindow", H)
 FlashWindowEx = _bind(_user32, "FlashWindowEx", B, ctypes.POINTER(FLASHWINFO))   # returns the window's state before
@@ -277,10 +279,17 @@ SetCurrentProcessExplicitAppUserModelID = _bind(_shell32, "SetCurrentProcessExpl
 GetCurrentProcessExplicitAppUserModelID = _bind(_shell32, "GetCurrentProcessExplicitAppUserModelID", ctypes.c_long,
                                                 ctypes.POINTER(P))
 
+class COPYDATASTRUCT(ctypes.Structure):
+    """WM_COPYDATA's lParam (WinUser.h): a number the two sides agree on, then the bytes Windows copied over."""
+    _fields_ = [("dwData", ctypes.c_size_t), ("cbData", wintypes.DWORD), ("lpData", ctypes.c_void_p)]
+
+
 # Window messages and flags (WinUser.h) the host uses.
 WM_DESTROY, WM_MOVE, WM_SIZE, WM_SETFOCUS, WM_CLOSE = 0x0002, 0x0003, 0x0005, 0x0007, 0x0010
 WM_GETMINMAXINFO, WM_SETICON, WM_TIMER, WM_MOVING, WM_DPICHANGED = 0x0024, 0x0080, 0x0113, 0x0216, 0x02E0
 WM_APP = 0x8000
+WM_COPYDATA = 0x004A                 # a second start hands the window a game (app/window.py, take_hand_over)
+SMTO_ABORTIFHUNG = 0x0002            # SendMessageTimeoutW: give up at once on a window that stopped answering
 WM_ACTIVATE = 0x0006
 WA_INACTIVE = 0                      # WM_ACTIVATE's low word of wParam; 1 and 2 are active, 2 by a click
 SIZE_RESTORED, SIZE_MINIMIZED = 0, 1  # WM_SIZE's wParam
