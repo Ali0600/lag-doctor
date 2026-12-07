@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import threading
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,11 +68,12 @@ class Made:
 def file_name(name: str) -> str:
     """The icon's file name for a game named `name`: what a Windows file name cannot hold becomes a space, the name
     is cut to MAX_NAME_CHARS, ends neither in a dot nor a space (Windows drops them), and its part before a first dot
-    is never one of Windows' devices (its first dot becomes a space); "game" when nothing is left."""
+    is never one of Windows' devices (each dot that would leave one before it becomes a space); "game" when nothing
+    is left."""
     text = "".join(" " if c in NOT_IN_NAMES or unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c
                    for c in str(name))
     text = re.sub(r"\s+", " ", text).strip()[:MAX_NAME_CHARS].rstrip(" .")
-    if text.split(".", 1)[0].rstrip(" ").casefold() in added.DEVICES:      # "Aux. Rally": Windows 10 opens AUX
+    while "." in text and text.split(".", 1)[0].rstrip(" ").casefold() in added.DEVICES:   # "Aux. Rally": AUX
         text = re.sub(r"\s+", " ", text.replace(".", " ", 1)).strip()
     return (text or "game") + SUFFIX
 
@@ -107,6 +109,7 @@ class Shortcuts:
         self.desktop = desktop
         self.target = target
         self.default_icon = default_icon
+        self.lock = threading.Lock()            # the window's workers make one icon at a time
 
     def spec(self, game: str, name: str, how: str, store: str, picture: str | None) -> Spec:
         target = self.target or window_program()
@@ -121,6 +124,10 @@ class Shortcuts:
         """Write the icon on the desktop and read it back; Taken when a file of its name is there that is not
         lag-doctor's icon for the same game, OSError when Windows refused (a written icon that reads back otherwise
         is removed)."""
+        with self.lock:                         # the check, the write and the read-back, as one
+            return self._make(spec)
+
+    def _make(self, spec: Spec) -> Made:
         folder = Path((self.desktop or _desktop)())
         path = folder / spec.file_name
         if path.parent != folder or path.name != spec.file_name:

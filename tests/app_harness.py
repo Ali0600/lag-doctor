@@ -544,6 +544,15 @@ def script(facts: dict, app: App):
     yield wait(lambda: handed.poll() is not None)
     facts["shortcut_twice"] = [handed.returncode, (yield js("document.getElementById('rec-error').textContent")),
                                (yield js("current.name"))]
+    # And from the Library while it records: the page goes to the running screen and says why.
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("document.querySelectorAll('#games .game').length > 0")
+    handed = hand_over(app, facts["shortcut_game"])
+    yield until("current.name === 'recording' && !!document.getElementById('rec-error')")
+    yield wait(lambda: handed.poll() is not None)
+    facts["shortcut_from_library"] = [handed.returncode,
+                                      (yield js("document.getElementById('rec-error').textContent")),
+                                      (yield js("!!document.getElementById('rec-cancel')"))]
     yield js("document.getElementById('rec-cancel').click(); true")
     yield until("!!document.querySelector('#running[data-phase=done]')")
     facts["shortcut_prompts"] = len(rig.prompts) - prompts_before

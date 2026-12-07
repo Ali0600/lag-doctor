@@ -2663,7 +2663,7 @@ spike, which passed the owner's run.
   is added. The file name is the game's name with what a file name cannot hold made a space, cut to 80 characters
   (`shortcuts.file_name`). A file of that name is replaced only when it is a link whose arguments are this game's;
   anything else there is left and said (`shortcuts.Taken`). A Windows device name before the first dot (`Aux. Rally`)
-  gets a space for that dot, and a picture whose path a link cannot hold (over 259 characters) gives way to
+  gets a space for that dot, and for the next while one is still there, and a picture whose path a link cannot hold (over 259 characters) gives way to
   lag-doctor's icon. The link is written on a worker (`shelllink` opens COM for each call, so a slow Desktop never
   holds up the window) and read back through the shell: one that reads otherwise is removed.
   A double-click starts the app with `--play` (`cli.cmd_app` checks the id's form, else says so and exits 2). A first
@@ -2676,8 +2676,9 @@ spike, which passed the owner's run.
   programs, and the window never lets it through. The game is then resolved against the Library only
   (`App.play_from_shortcut`): Play for a store game, Record when it starts for an added one, exactly as their buttons,
   and the page shows the running screen (push `shortcut {recording}`), or the Library with why not (`shortcut
-  {error}`, as when the game was uninstalled). While a recording runs, the refusal keeps the page on its running
-  screen; a game handed over while the page loads again is kept until it is ready; nothing is pushed while the view
+  {error}`, as when the game was uninstalled). While a recording runs, the refusal is said on its running screen,
+  where the page goes if it is elsewhere; one icon is made at a time (`Shortcuts.lock`, as the window's two workers
+  could otherwise check, write and read back two of the same name at once); a game handed over while the page loads again is kept until it is ready; nothing is pushed while the view
   is hidden.
 - **Delete** (`delete_recordings {game, sessions}`, `App.do_delete_recordings` and `App.delete`): on a game's page the
   recordings ticked for Compare (at most `bridge.MAX_DELETE`, 100, at once, none twice) go with a second click to

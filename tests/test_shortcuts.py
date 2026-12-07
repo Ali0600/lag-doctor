@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,8 @@ def _maker(folder: Path, target: str | None = None) -> shortcuts.Shortcuts:
     ("Aux. Rally", "Aux Rally (lag-doctor).lnk"), ("nul.x", "nul x (lag-doctor).lnk"),
     ("lpt\u00b9.zone", "lpt\u00b9 zone (lag-doctor).lnk"), ("CON", "CON (lag-doctor).lnk"),
     ("Console.Wars", "Console.Wars (lag-doctor).lnk"),      # no device: left as it is
+    ("COM1..Racing", "COM1 Racing (lag-doctor).lnk"), ("Aux. .Rally", "Aux Rally (lag-doctor).lnk"),   # every such dot
+    ("nul. . x", "nul x (lag-doctor).lnk"), ("con.", "con (lag-doctor).lnk"),
 ])
 def test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it(name, want):
     assert shortcuts.file_name(name) == want
@@ -216,3 +219,30 @@ def test_the_desktop_guard_fails_a_test_that_reached_the_players_desktop(tmp_pat
             next(guard)
     finally:
         mp.undo()
+
+
+def test_two_icons_of_one_name_made_at_once_give_one_icon_and_one_refusal(tmp_path, monkeypatch):
+    import threading
+    maker = _maker(tmp_path)
+    real = shelllink.write
+
+    def slow(path, **fields):                        # a Desktop that is slow to write: both would pass the check
+        time.sleep(0.3)
+        real(path, **fields)
+    monkeypatch.setattr(shelllink, "write", slow)
+    results = []
+
+    def make(game):
+        try:
+            results.append(maker.make(maker.spec(game, "Ember Quest", "play", "Steam", None)).file_name)
+        except shortcuts.Taken as exc:
+            results.append(("taken", exc.name))
+    threads = [threading.Thread(target=make, args=(g,)) for g in (GAME, OTHER)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert sorted(results, key=str) == sorted(["Ember Quest (lag-doctor).lnk", ("taken", "Ember Quest (lag-doctor).lnk")],
+                                              key=str)
+    assert shelllink.read(tmp_path / "Ember Quest (lag-doctor).lnk")["arguments"] in (shortcuts.arguments(GAME),
+                                                                                    shortcuts.arguments(OTHER))

@@ -108,10 +108,37 @@
   ]
  },
  {
+  "name": "icon name: only a first dot made a space",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "while \".\" in text and text.split(\".\", 1)[0].rstrip(\" \").casefold() in added.DEVICES:   # \"Aux. Rally\": AUX",
+  "new": "if \".\" in text and text.split(\".\", 1)[0].rstrip(\" \").casefold() in added.DEVICES:   # \"Aux. Rally\": AUX",
+  "tests": [
+   "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
+  ]
+ },
+ {
+  "name": "icon place: two icons made at once",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "with self.lock:                         # the check, the write and the read-back, as one",
+  "new": "if True:                         # the check, the write and the read-back, as one",
+  "tests": [
+   "tests/test_shortcuts.py::test_two_icons_of_one_name_made_at_once_give_one_icon_and_one_refusal"
+  ]
+ },
+ {
+  "name": "page: why an icon's game did not start lost on the way to the running screen",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "else { stack.length = 0; go('recording', {said: d.error}, false); }",
+  "new": "else { stack.length = 0; go('recording', {}, false); }",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_desktop_icon_is_made_on_its_page_and_a_second_start_hands_the_window_its_game"
+  ]
+ },
+ {
   "name": "icon name: a device's name kept",
   "file": "lagdoctor/app/shortcuts.py",
-  "old": "if text.split(\".\", 1)[0].rstrip(\" \").casefold() in added.DEVICES:      # \"Aux. Rally\": Windows 10 opens AUX",
-  "new": "if text.split(\".\", 1)[0].rstrip(\" \").casefold() in ():      # \"Aux. Rally\": Windows 10 opens AUX",
+  "old": "while \".\" in text and text.split(\".\", 1)[0].rstrip(\" \").casefold() in added.DEVICES:   # \"Aux. Rally\": AUX",
+  "new": "while \".\" in text and text.split(\".\", 1)[0].rstrip(\" \").casefold() in ():   # \"Aux. Rally\": AUX",
   "tests": [
    "tests/test_shortcuts.py::test_an_icons_file_name_is_the_games_name_as_a_windows_file_name_can_hold_it"
   ]

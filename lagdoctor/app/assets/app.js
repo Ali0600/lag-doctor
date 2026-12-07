@@ -554,6 +554,7 @@ const SCREENS = {
     if (!live()) return;
     recordingPushed(r);
     drawRecording();
+    if (args.said) { recError(args.said); delete args.said; }     // why a desktop icon started nothing (shortcutPushed)
   },
 };
 
@@ -624,7 +625,7 @@ function shortcutPushed(d) {
   if (!d || typeof d !== 'object') return;
   if (typeof d.error === 'string' && rec && rec.active) {
     if (current && current.name === 'recording') recError(d.error);
-    else { stack.length = 0; go('recording', {}, false); }
+    else { stack.length = 0; go('recording', {said: d.error}, false); }
     return;
   }
   stack.length = 0;
