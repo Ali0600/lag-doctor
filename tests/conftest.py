@@ -353,6 +353,46 @@ def trace_lock_guard(monkeypatch):
     assert caught == [], " and ".join(caught)
 
 
+# capture/session.py's CAPTURE_LOCK_NAME as the product ships it: tests/test_capture_lock_guard.py holds the two equal.
+REAL_CAPTURE_LOCK = "Local\\lag-doctor-capture"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_capture_lock(monkeypatch):
+    """No test takes this Windows session's capture lock (capture/session.CaptureLock, one recording at a time, in
+    Windows' Local\\ namespace): the owner's own watch and the app's recordings hold it while they record, so a test that
+    ran watch in-process meanwhile read busy and failed (EXIT_BUSY, 2026-12-07), and one that held it would keep a real
+    recording from starting. Every test gets a name of its own (session.CAPTURE_LOCK_NAME, Local\\lagdoctor-test-<uuid>);
+    one that reaches the real name anyway reads as Windows unable to say, and fails at its end. A test that starts watch
+    in a child process moves the name there too. A test's own patch overrides this."""
+    yield from capture_lock_guard(monkeypatch)
+
+
+def capture_lock_guard(monkeypatch):
+    """_no_real_capture_lock's body: moves session.CAPTURE_LOCK_NAME to a name of the test's own, refuses the real name
+    to elevation.hold_named_mutex (which every capture lock goes through, CaptureLock.acquire) while it is suspended,
+    yields the list of reaches, and raises AssertionError at its end if anything reached (tests/test_capture_lock_guard.py
+    drives it to prove that)."""
+    from lagdoctor.capture import session
+    from lagdoctor.winapi import elevation
+    monkeypatch.setattr(session, "CAPTURE_LOCK_NAME", f"Local\\lagdoctor-test-{uuid.uuid4().hex}")
+    caught = []
+    real = elevation.hold_named_mutex
+    tail = REAL_CAPTURE_LOCK.rsplit("\\", 1)[-1].casefold()
+
+    def is_real(name) -> bool:                      # in any namespace (a bare name is Local\'s), in any case
+        return isinstance(name, str) and name.casefold().rsplit("\\", 1)[-1] == tail
+
+    def hold(name, *args, **kwargs):
+        if is_real(name):
+            caught.append(f"a test tried to take this Windows session's capture lock ({name})")
+            raise OSError(0, "a test may not take this Windows session's capture lock")
+        return real(name, *args, **kwargs)
+    monkeypatch.setattr(elevation, "hold_named_mutex", hold)
+    yield caught
+    assert caught == [], " and ".join(caught)
+
+
 @pytest.fixture(autouse=True)
 def _no_real_fixes(monkeypatch):
     """No test applies or undoes a real fix through lag-doctor's window (App(fixes=), fixes/flow.Fixes, which only the
