@@ -50,6 +50,9 @@ _user32.DestroyWindow.argtypes = [wintypes.HWND]
 _user32.DestroyWindow.restype = wintypes.BOOL
 _user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _user32.DefWindowProcW.restype = ctypes.c_ssize_t
+_user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000              # winuser.h
 _user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
 _user32.UnregisterClassW.restype = wintypes.BOOL
 _k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
@@ -82,6 +85,11 @@ def rect_of(hwnd: int) -> tuple[int, int, int, int]:
     rc = wintypes.RECT()
     assert _user32.GetWindowRect(hwnd, ctypes.byref(rc)), ctypes.get_last_error()
     return rc.left, rc.top, rc.right, rc.bottom
+
+
+def never_activated_by_windows(hwnd: int) -> bool:
+    """WS_EX_NOACTIVATE, as Windows has it: no taskbar button, and no click or closing window brings it to the front."""
+    return bool(_user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE)
 
 
 def on_a_monitor(rect: tuple[int, int, int, int], screens: list[tuple[int, int, int, int]]) -> list:
@@ -133,9 +141,9 @@ def test_the_widest_test_window_at_the_origin_is_off_every_monitor():
 
 
 def test_show_puts_a_hidden_window_off_every_monitor_shown_and_not_activated(hidden_window):
-    assert not _user32.IsWindowVisible(hidden_window)
+    assert not _user32.IsWindowVisible(hidden_window) and not never_activated_by_windows(hidden_window)
     out_of_sight.show(hidden_window)
-    assert _user32.IsWindowVisible(hidden_window)
+    assert _user32.IsWindowVisible(hidden_window) and never_activated_by_windows(hidden_window)
     rect = rect_of(hidden_window)
     assert (rect[2] - rect[0], rect[3] - rect[1]) == (320, 200)                     # moved, never resized
     assert on_a_monitor(rect, monitors()) == [], rect
@@ -226,7 +234,7 @@ def test_a_real_laglab_draws_off_every_monitor_and_is_never_in_front(tmp_path):
         lab_pid = json.loads(pid_file.read_text())["pid"]
         mine = [w for w in windows.top_windows() if w["pid"] == lab_pid]
         assert len(mine) == 1 and mine[0]["title"] == "LagLab - smooth", mine
-        assert on_a_monitor(rect_of(mine[0]["hwnd"]), monitors()) == []
+        assert on_a_monitor(rect_of(mine[0]["hwnd"]), monitors()) == [] and never_activated_by_windows(mine[0]["hwnd"])
         fronts = []
         while lab.poll() is None and time.monotonic() < deadline:
             fronts.append(windows.foreground_pid())

@@ -2,9 +2,6 @@
 
 ## Backlog: alternatives worth trying later
 
-- **Hide the tests' windows' taskbar buttons too** (2026-12-08, the tests' windows off every monitor), with
-  `ITaskbarList::DeleteTab` once each window opens, which changes no window style. Worth it if the buttons still
-  bother the owner. Revisit hook: `out_of_sight.show` and the window setup in `tests/app_harness.py`.
 - **Name the frame-rate cap in the GPU heat advice**: the highest divisor of the refresh rate the heat-held GPU
   sustained (40 FPS on 120 Hz, three refreshes a frame), and say when the game's own menu lacks it, instead of "cap the
   frame rate a little lower" (2026-12-03, the research's eight additions). It promises even pacing, not less heat: a cap
@@ -336,8 +333,9 @@ on the main screen; LagLab also took the keyboard focus.
   window-listing tests and the target picker read the windows of the owner's desktop, and WebView2 and OpenGL on a
   desktop nobody sees were never measured.
 
-Not done: hiding each window's taskbar button, which Windows gives a shown top-level window wherever it sits. In the
-Backlog above.
+Off-screen alone was not enough: each window kept its taskbar button, and the owner's click on LagLab's gave the
+invisible window the keyboard. So the windows also carry `WS_EX_NOACTIVATE`, which takes the button away and keeps a
+click from activating them; `ITaskbarList::DeleteTab` would have taken only the button.
 
 ## 2026-12-07: A desktop icon that starts a game and records it
 

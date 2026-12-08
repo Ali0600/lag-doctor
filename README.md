@@ -294,8 +294,8 @@ uv run python scripts/overhead/bench.py cycles --suite intel-cpu --out <dir>   #
   blamed the right cause; and first, that LagLab's window kept the focus for the whole capture, so leave the PC
   alone while `scripts/e2e.py` runs.
 - **The tests' windows stay out of the way**: LagLab, lag-doctor's own window and the window-listing tests open
-  their windows off every monitor and never take the focus (`laglab/out_of_sight.py`), so you can keep working or
-  playing while `pytest` runs. The tests still load the CPU and, for LagLab, the GPU.
+  their windows off every monitor, with no taskbar button, and never take the focus (`laglab/out_of_sight.py`), so you
+  can keep working or playing while `pytest` runs. The tests still load the CPU and, for LagLab, the GPU.
 - **Red first**: every guard ships with a mutation that must turn its test red. `scripts/redfirst.py`
   applies each one to a throwaway copy of the repo, runs the named tests there, and counts it only when a
   test failed (an import error does not count); the real working tree is never written.

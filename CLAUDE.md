@@ -414,10 +414,13 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   running game: the app starts it with `--elevate` and raises the UAC prompt for it (`lagdoctor/app/recording.py`).
 - **The tests' windows open out of sight** (`laglab/out_of_sight.py`, the owner's ask on 2026-12-08: test runs got in
   the way). `tests/conftest.py` sets `LAGDOCTOR_TEST_WINDOWS=offscreen` for the whole run, so every child inherits it,
-  and LagLab, `tests/app_harness.py`'s window (`AppWindow.position`) and `tests/test_sysmon_windows.py`'s own then open
-  8,000 px left of every monitor, shown but never activated. A test that opens a window of its own puts it at
-  `out_of_sight.origin()` and shows it with `SWP_NOACTIVATE` or `SW_SHOWNOACTIVATE`. Off every monitor a window still
-  counts as shown: Windows lists it, and WebView2's page stays `visible` and runs no slower (measured 2026-12-08).
+  and LagLab, `tests/app_harness.py`'s window (`AppWindow.position` and `ex_style`) and `tests/test_sysmon_windows.py`'s
+  own then open 8,000 px left of every monitor, shown but never activated, with `WS_EX_NOACTIVATE`: off-screen, a
+  window's taskbar button was still there to click, and a click gave the invisible window the keyboard (2026-12-08).
+  A test that opens a window of its own makes it with `WS_EX_NOACTIVATE` at `out_of_sight.origin()` and shows it with
+  `SWP_NOACTIVATE` or `SW_SHOWNOACTIVATE`, or calls `out_of_sight.show` on it while it is hidden. Off every monitor a
+  window still counts as shown: Windows lists it, and WebView2's page stays `visible` and runs no slower (measured
+  2026-12-08).
   Hidden is not inactive: pyglet makes every window, its hidden shadow window too, with a `SetWindowPos` that
   activates it, and before the fix each LagLab start took the foreground twice from the window in front, so
   LagLab imports `pyglet.gl` and makes its window inside `out_of_sight.quiet`. Prove a window change with an outside

@@ -28,10 +28,18 @@ OFFSCREEN = "offscreen"
 GAP = 8000
 SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN = 76, 77
 SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x0001, 0x0004, 0x0010, 0x0040
+# A window with this extended style gets no taskbar button and is not activated by a click or brought to the front
+# when the window in front closes (winuser.h; Microsoft's Extended Window Styles page). Without it, the owner clicked an
+# off-screen LagLab's taskbar button and the invisible window took the keyboard (2026-12-08).
+GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
 _user32.GetSystemMetrics.restype = ctypes.c_int
+_user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+_user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+_user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                  wintypes.UINT]
 _user32.SetWindowPos.restype = wintypes.BOOL
@@ -72,8 +80,21 @@ def quiet(user32: Any) -> contextlib.AbstractContextManager:
     return never_activating(user32) if wanted() else contextlib.nullcontext()
 
 
+def keep_inactive(hwnd: int) -> None:
+    """Give a window of this process WS_EX_NOACTIVATE. Do it while the window is hidden: the taskbar gives a window its
+    button when it is shown."""
+    ctypes.set_last_error(0)
+    style = _user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+    if not style and ctypes.get_last_error():
+        raise ctypes.WinError(ctypes.get_last_error())
+    ctypes.set_last_error(0)
+    if not _user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE) and ctypes.get_last_error():
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def show(hwnd: int) -> None:
-    """Move a hidden window of this process to origin() and show it there, without activating it."""
+    """Move a hidden window of this process to origin() and show it there, never activated (keep_inactive)."""
+    keep_inactive(hwnd)
     x, y = origin()
     if not _user32.SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW):
         raise ctypes.WinError(ctypes.get_last_error())

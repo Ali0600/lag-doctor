@@ -66,8 +66,10 @@ def test_the_window_opens_on_the_library_and_lists_each_recorded_game_once(run):
 @pytest.mark.needs("webview2")
 def test_under_the_tests_the_window_opens_and_stays_off_every_monitor(run):
     """laglab/out_of_sight.py: the window never covers the owner's screen while the tests run, where it opens nor
-    where it shows again after Play minimized it (twice). Every rectangle is Windows' own, in the harness's pixels."""
+    where it shows again after Play minimized it (twice), and has no taskbar button a click could bring to the front
+    (WS_EX_NOACTIVATE). Every rectangle is Windows' own, in the harness's pixels."""
     _ok(run)
+    assert run["window_ex_style"] & 0x08000000                            # WS_EX_NOACTIVATE, from winuser.h
     screens = run["monitors"]
     assert screens and len(run["window_rects"]) == 3
     for left, top, right, bottom in run["window_rects"]:

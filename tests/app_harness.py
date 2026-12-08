@@ -993,8 +993,11 @@ def main(argv: list[str]) -> int:
             app.window.begin_close()
     if out_of_sight.wanted():                         # under the tests: off every monitor, out of the owner's way
         app.window.position = out_of_sight.origin()
+        app.window.ex_style = out_of_sight.WS_EX_NOACTIVATE
     app.window.create_window()
     facts["window_rects"] = [window_rect(app.window.hwnd)]                   # where it opened
+    facts["window_ex_style"] = ctypes.windll.user32.GetWindowLongW(ctypes.c_void_p(app.window.hwnd),
+                                                                   out_of_sight.GWL_EXSTYLE)     # as Windows has it
     app.window.after(int(RUN_TIMEOUT_S * 1000), give_up)
     try:
         app.window.create_environment()
