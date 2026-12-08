@@ -163,7 +163,11 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   synth's hog mode and reran the 7 whose tests build it). A change that leaves every call the old tests make giving
   the same output needs no rerun once that is shown: wrap the fixture's function for one run of those tests, compare
   each call's output with the old version's (`git show <base>:tests/synth.py`), and first see a planted change read
-  as different (PR #44's `covered` knob: 319 calls, all identical, 2026-11-11). To rerun a picked set, copy its
+  as different (PR #44's `covered` knob: 319 calls, all identical, 2026-11-11). An autouse fixture in
+  `tests/conftest.py` touches every test: find the ones whose behaviour it changes with a `-p` probe plugin (on
+  `PYTHONPATH`) over one full-suite run, prove the probe tells the two kinds apart on a known pair first, and pick the
+  mutations those tests guard (PR #98's probe recorded each test's capture-lock names: of 121 tests that take one, only
+  one had taken the real name, and its 2 mutations joined the 45 picked by path). To rerun a picked set, copy its
   entries byte for byte into a spec under the short `TEMP` folder and pass that file to `redfirst.py`. Most specs (`report.json`, `user_text.json` and `session.json` among them) are laid out by hand: change their
   values in place, never by rewriting the file through `json.dumps`. A script may rewrite a spec only after checking
   it is byte for byte `json.dumps(indent=1)` plus a newline (`first_capture.json` and `power_plan.json` are), and with
@@ -660,7 +664,10 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   at_a_faster_rate` failed once in a full local run (2026-11-09: the last of five readings None), then passed 3 of 3
   alone, on M4b's branch and on main alike. `test_heat_throttling_reads_as_throttling_and_not_as_the_power_cap` in the
   same file did the same (2026-12-07: its last throttle reading None in a full run, then 3 of 3 alone, on a branch that
-  touched only the tests' capture lock). Two more depend on the PC's state: `tests/test_cli.py::test_a_real_console_event_
+  touched only the tests' capture lock), and `test_rows_are_read_just_after_a_refresh_so_the_share_is_exact[1.0]` failed
+  once on CI (PR #98's first run: two rows None), then passed in the next push's run and 188 of 188 alone here, twice:
+  all three time a sampler thread against a fake NVML by the wall clock, so rerun before blaming a change. Two more
+  depend on the PC's state: `tests/test_cli.py::test_a_real_console_event_
   while_recording_still_saves_the_capture` (its child hit the 60 s timeout once under full-suite load, then 3/3
   alone), and `tests/test_sysmon_target.py::test_auto_picks_a_windowed_renderer_and_never_a_windowless_gpu_job`, which
   needs LagLab to render where Windows counts it (`tests/test_folder_wait.py::test_a_real_laglab_window_is_found_by_its_

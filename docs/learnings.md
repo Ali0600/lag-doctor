@@ -1139,9 +1139,13 @@ with one that records the attempt, and fails the test at its end, since raising 
 **Why it came up**: M5b turned watch's start key on by default. Tests that build a real session without a stand-in
 key would have registered Ctrl+Alt+S on the owner's PC, where their own watch or sweep may hold it, and a console
 watch would have played its chimes. `tests/conftest.py`'s `_no_real_keys_or_sounds` caught the sweep's real-watch test
-doing exactly that on its first run.
+doing exactly that on its first run. The same shape came back from the other side in PR #98 (2026-12-07): six test
+files moved the capture lock's name in fixtures of their own, a seventh ran watch in-process without one, and it read
+"busy" while the owner recorded a game, failing a red-first gate. Isolation kept per file misses the file that forgets;
+the lock became an autouse guard too (`_no_real_capture_lock`).
 **Takeaway**: before the first test run of a change that turns a side effect on by default, guard the whole suite
-with a tripwire that records and fails at teardown, then fix each test it catches.
+with a tripwire that records and fails at teardown, then fix each test it catches; keep a test away from real shared
+state (a lock, a key, a folder) in one autouse fixture, never in each file's own.
 
 ### A timeout that kills the child leaves the processes the child started
 `subprocess.run(..., timeout=)` ends a run that hangs with `Popen.kill()`, which on Windows is `TerminateProcess` on
