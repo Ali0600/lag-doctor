@@ -15,7 +15,9 @@ import tempfile
 import time
 from ctypes import wintypes
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
+
+from laglab import out_of_sight
 
 MODES = {
     "smooth": "Light load, capped at --fps-cap. The control case: nothing should be wrong.",
@@ -278,6 +280,19 @@ def _write_json_atomic(path: Path, data: object) -> None:
     os.replace(tmp, path)
 
 
+def open_window(make: Callable[..., Any], args: argparse.Namespace,
+                show: Callable[[int], None] = out_of_sight.show) -> Any:
+    """LagLab's window (`make` is pyglet.window.Window). Shown by pyglet, which also brings it to the front, unless
+    the tests want their windows out of sight: then it is made hidden and shown off every monitor, never activated
+    (laglab/out_of_sight.py; main makes it inside out_of_sight.quiet). FrontWatch then logs it as never in front,
+    which only the end-to-end judge reads."""
+    hide = out_of_sight.wanted()
+    window = make(args.width, args.height, caption=f"LagLab - {args.mode}", vsync=args.vsync, visible=not hide)
+    if hide:
+        show(window._hwnd)
+    return window
+
+
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="laglab", description="A fake game that lags on purpose.")
     ap.add_argument("--mode", choices=sorted(MODES), default="smooth")
@@ -320,8 +335,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     import pyglet  # imported late so --help and --list-modes work without a GPU
-    from pyglet.gl import GL_TRIANGLES, gl_info
-    from pyglet.graphics.shader import Shader, ShaderProgram
+    from pyglet.libs.win32 import _user32 as pyglet_user32      # the user32 pyglet makes its windows through
+    with out_of_sight.quiet(pyglet_user32):                       # under the tests, no window of pyglet's activates
+        from pyglet.gl import GL_TRIANGLES, gl_info               # pyglet makes its hidden shadow window here
+        from pyglet.graphics.shader import Shader, ShaderProgram
+        window = open_window(pyglet.window.Window, args)
 
     log: dict = {
         "schema": "laglab.log/1",
@@ -342,7 +360,6 @@ def main(argv: list[str] | None = None) -> int:
 
     reader = io_path = job = game_work = None
     hogs: list[subprocess.Popen] = []
-    window = pyglet.window.Window(args.width, args.height, caption=f"LagLab - {args.mode}", vsync=args.vsync)
     try:
         front = FrontWatch(log["front"])
         program = ShaderProgram(Shader(VERT, "vertex"), Shader(FRAG, "fragment"))

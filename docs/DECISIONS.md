@@ -2,6 +2,9 @@
 
 ## Backlog: alternatives worth trying later
 
+- **Hide the tests' windows' taskbar buttons too** (2026-12-08, the tests' windows off every monitor), with
+  `ITaskbarList::DeleteTab` once each window opens, which changes no window style. Worth it if the buttons still
+  bother the owner. Revisit hook: `out_of_sight.show` and the window setup in `tests/app_harness.py`.
 - **Name the frame-rate cap in the GPU heat advice**: the highest divisor of the refresh rate the heat-held GPU
   sustained (40 FPS on 120 Hz, three refreshes a frame), and say when the game's own menu lacks it, instead of "cap the
   frame rate a little lower" (2026-12-03, the research's eight additions). It promises even pacing, not less heat: a cap
@@ -314,6 +317,27 @@
   lock and costing 5 to 10 % of one core (`docs/research/overhead.md`): only opt-in per game, through the capture
   service alone, standing aside while a recording or the trace lock is held, and saying visibly that it records.
   Revisit hook: `target.wait_for_game`'s folder wait and `App.play_from_shortcut`.
+
+## 2026-12-08: The tests' windows open off every monitor
+
+The owner asked for the test runs to stop getting in the way, "in the background or at least on the laptop monitor".
+On this PC the external monitor is the main screen and the laptop's panel the second, and every test window opened
+on the main screen; LagLab also took the keyboard focus.
+
+**Where the tests' windows go** (the owner named both places; the first was taken once measured).
+- **A. Off every monitor, never activated (chosen)**: 8,000 px left of the leftmost monitor, under pytest only
+  (`laglab/out_of_sight.py`). Measured 2026-12-08: the app harness's page stayed `visible` and ran in 25.5 s (28.7 s
+  on a monitor), and LagLab's 3D use read the same as on the laptop panel (0.07 % against 0.06 %, with another
+  program busy on the GPU).
+  Revisit hook: `out_of_sight.origin`.
+- **B. On the laptop's panel (rejected)**: still in sight on a two-screen desk, and a PC with one monitor has no such
+  place.
+- **C. A desktop of the tests' own (`CreateDesktop`) (rejected)**: nothing could reach the owner's screen, but the
+  window-listing tests and the target picker read the windows of the owner's desktop, and WebView2 and OpenGL on a
+  desktop nobody sees were never measured.
+
+Not done: hiding each window's taskbar button, which Windows gives a shown top-level window wherever it sits. In the
+Backlog above.
 
 ## 2026-12-07: A desktop icon that starts a game and records it
 

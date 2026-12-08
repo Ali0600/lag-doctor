@@ -412,10 +412,25 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   else runs, and a new message or field goes through `control.from_app` or `from_recorder` with its checks. An agent
   starts one only as `tests/test_control.py` does (a pid that does not exist, a home under `%TEMP%`), never against a
   running game: the app starts it with `--elevate` and raises the UAC prompt for it (`lagdoctor/app/recording.py`).
+- **The tests' windows open out of sight** (`laglab/out_of_sight.py`, the owner's ask on 2026-12-08: test runs got in
+  the way). `tests/conftest.py` sets `LAGDOCTOR_TEST_WINDOWS=offscreen` for the whole run, so every child inherits it,
+  and LagLab, `tests/app_harness.py`'s window (`AppWindow.position`) and `tests/test_sysmon_windows.py`'s own then open
+  8,000 px left of every monitor, shown but never activated. A test that opens a window of its own puts it at
+  `out_of_sight.origin()` and shows it with `SWP_NOACTIVATE` or `SW_SHOWNOACTIVATE`. Off every monitor a window still
+  counts as shown: Windows lists it, and WebView2's page stays `visible` and runs no slower (measured 2026-12-08).
+  Hidden is not inactive: pyglet makes every window, its hidden shadow window too, with a `SetWindowPos` that
+  activates it, and before the fix each LagLab start took the foreground twice from the window in front, so
+  LagLab imports `pyglet.gl` and makes its window inside `out_of_sight.quiet`. Prove a window change with an outside
+  watcher of the foreground and of every window that touches a monitor, never with the window's own flags.
+  `scripts/e2e.py`, the overhead benchmark and the README's pictures run outside pytest and open on screen as
+  before. Out of sight is not out of the way of a game: before a run that opens windows or burns the CPU (LagLab's
+  hog mode, the app's tests, red-first on either), check the foreground window and the seconds since the last input
+  (`GetLastInputInfo`), and wait while a game is in front with recent input.
 - **An agent never starts the app.** `lagdoctor app` (and the MSI's Start-menu shortcut) is the owner's: the
   agent's shell has another app's private copy of AppData, where `app` refuses (exit 5, `cli.PRIVATE_COPY_POLICY`),
   and from M4 on the app raises a UAC prompt. What an agent may run is the app's tests: `tests/test_app_page.py`
-  (through `tests/app_harness.py`) opens the real window for about 10 s without taking the focus, on a demo library
+  (through `tests/app_harness.py`) opens the real window for about 25 s, off every monitor and without taking the
+  focus (the out-of-sight rule below), on a demo library
   (`tests/app_demo.py`) under the test's own `LAGDOCTOR_HOME` in `%TEMP%`, crashes its page and ends its WebView2
   browser process on purpose (both recover), and closes it; run it when the owner is not mid-game. The library the
   repo shows is only ever the demo one: never put the owner's games or sessions in a test, a fixture or a picture.

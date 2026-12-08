@@ -64,6 +64,19 @@ def test_the_window_opens_on_the_library_and_lists_each_recorded_game_once(run):
 
 
 @pytest.mark.needs("webview2")
+def test_under_the_tests_the_window_opens_and_stays_off_every_monitor(run):
+    """laglab/out_of_sight.py: the window never covers the owner's screen while the tests run, where it opens nor
+    where it shows again after Play minimized it (twice). Every rectangle is Windows' own, in the harness's pixels."""
+    _ok(run)
+    screens = run["monitors"]
+    assert screens and len(run["window_rects"]) == 3
+    for left, top, right, bottom in run["window_rects"]:
+        assert right - left > 300 and bottom - top > 200                 # a shown window, not a minimized one's stub
+        assert not [m for m in screens if left < m[2] and right > m[0] and top < m[3] and bottom > m[1]], (
+            [left, top, right, bottom], screens)
+
+
+@pytest.mark.needs("webview2")
 def test_the_library_lists_installed_games_with_their_recordings_and_filters_them(run):
     # Demo Racer's recordings ran from its install folder: they show under the installed game, as one tile.
     _ok(run)
