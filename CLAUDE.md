@@ -735,7 +735,9 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   counters then. It failed again on 2026-11-19, with `test_sysmon_target.py`'s windowed-renderer test beside it, both
   on main's own `target.py` too (byte-copied in, restored by hash): this PC's state; and on 2026-11-20 alone, on
   origin/main's own tree (a `git worktree add --detach` under `%TEMP%`, its `lagdoctor.__file__` checked). Run that
-  control before blaming a change. `tests/test_app_page.py::test_record_runs_a_recording_the_window_follows_with_the_game_named_as_text` read
+  control before blaming a change. On 2026-12-08 both failed for hours with LagLab's own 3D share under 0.4 % on one
+  adapter LUID wherever its window sat (off every monitor, on either screen, in front or not), then passed twice at 5
+  to 7 % on another LUID: read LagLab's share first (`target.sample_3d`, its PID). `tests/test_app_page.py::test_record_runs_a_recording_the_window_follows_with_the_game_named_as_text` read
   BAD-BASE once in a long red-first run (PR #62, 2026-11-19: its baseline failed under the run's load) and passed its
   baseline and was CAUGHT when that one mutation was rerun alone: rerun such a mutation alone before blaming a change.
   `tests/test_redfirst.py::test_the_job_counts_every_process_under_pytest_and_ending_it_ends_them_all` failed once on
