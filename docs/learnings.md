@@ -1793,3 +1793,19 @@ first version missed: a page loading again after its own crash, a view hidden du
 recording runs.
 **Takeaway**: hand a second start's work over by WM_COPYDATA with a fixed number and length, check it as any request,
 and hold it until the receiver can act on it and say what happened.
+
+### A hidden window can still take the foreground
+Whether a window is shown and whether it is active are separate. `SetWindowPos` activates the window it moves unless
+it carries `SWP_NOACTIVATE`, and that holds for a hidden window too: activated, it becomes the foreground window and
+gets the keyboard, though nothing of it is on screen. So making a window hidden, or moving it off every monitor,
+does not keep it out of the user's way. Every call that can activate it must say not to: `SWP_NOACTIVATE`,
+`SW_SHOWNOACTIVATE`, no `SetForegroundWindow`. That includes the calls a library makes for you. The user can activate
+it too: an off-screen window still has its taskbar button, and a click on it gives the invisible window the keyboard.
+`WS_EX_NOACTIVATE` takes the button away and keeps clicks from activating it.
+**Why it came up**: the owner asked for test windows out of the way (2026-12-08). With LagLab's window made hidden and
+shown off-screen without activating, a watcher of the foreground still saw each LagLab start take it twice from the
+window in front: pyglet 2.1.19 makes every window, its hidden shadow window too, with a `SetWindowPos` that
+leaves out `SWP_NOACTIVATE`. LagLab now makes them inside `out_of_sight.quiet`, which adds the flag to pyglet's calls.
+**Takeaway**: to keep a window from taking the focus, find every call that can activate it, a library's included, give
+it `WS_EX_NOACTIVATE` against the user's clicks, and prove the outcome with an outside watcher of the foreground, never
+with the window's own flags.

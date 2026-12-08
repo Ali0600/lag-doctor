@@ -120,6 +120,11 @@ class AppWindow:
         self.on_failed = on_failed
         self.log = log
         self.activate = activate
+        # Where the window's top-left corner opens, in this process's pixels (None: where Windows puts it), and extended
+        # styles it opens with. Only the tests set them, to open the window off every monitor with no taskbar button
+        # (laglab/out_of_sight.py).
+        self.position: tuple[int, int] | None = None
+        self.ex_style = 0
         self.keep: list = []                  # every handler and options object WebView2 may call, for the whole life
         self.calls: collections.deque = collections.deque()
         self.calls_lock = threading.Lock()
@@ -260,8 +265,9 @@ class AppWindow:
             raise ctypes.WinError(ctypes.get_last_error())
         dpi = wv.GetDpiForSystem() or 96
         w, h = (v * dpi // 96 for v in WINDOW_DIP)
-        self.hwnd = wv.CreateWindowExW(0, self.class_name, WINDOW_TITLE, wv.WS_OVERLAPPEDWINDOW, wv.CW_USEDEFAULT,
-                                       wv.CW_USEDEFAULT, w, h, None, None, hinst, None)
+        x, y = self.position or (wv.CW_USEDEFAULT, wv.CW_USEDEFAULT)
+        self.hwnd = wv.CreateWindowExW(self.ex_style, self.class_name, WINDOW_TITLE, wv.WS_OVERLAPPEDWINDOW, x, y, w, h,
+                                       None, None, hinst, None)
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
         wdpi = wv.GetDpiForWindow(self.hwnd) or dpi

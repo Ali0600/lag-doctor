@@ -21,6 +21,7 @@ import sys
 import time
 import traceback
 import types
+from ctypes import wintypes
 from pathlib import Path
 
 from lagdoctor.app import library, play_in, recording, shortcuts, views
@@ -28,6 +29,7 @@ from lagdoctor.app.main import App
 from lagdoctor.stores import exe as exe_mod
 from lagdoctor.winapi import shelllink
 from lagdoctor.winapi import webview2 as wv
+from laglab import out_of_sight
 from tests import app_demo, fake_fixes, fake_ghelper, fake_recorder, pe_build
 
 STEP_TIMEOUT_S = 30.0
@@ -770,6 +772,7 @@ class Driver:
             self.wait_ready(op[1])
         elif op[0] == "restore":                     # shown again, as it was, without taking the focus
             wv.ShowWindow(w.hwnd, wv.SW_SHOWNOACTIVATE)
+            self.facts["window_rects"].append(window_rect(w.hwnd))       # where it shows again
             w.after(50, lambda: self.resume(None))
         elif op[0] == "activate":
             w.on_window_message(w.hwnd, wv.WM_ACTIVATE, 1 if op[1] else wv.WA_INACTIVE, 0)
@@ -866,7 +869,30 @@ class Driver:
 
     def finish(self) -> None:
         self.facts["finished"] = True
+        self.facts["monitors"] = monitor_rects()
         self.app.window.begin_close()
+
+
+def window_rect(hwnd: int) -> list[int]:
+    """Where the window is, as Windows has it: [left, top, right, bottom] in this process's pixels."""
+    rc = wintypes.RECT()
+    if not ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(rc)):
+        raise ctypes.WinError()
+    return [rc.left, rc.top, rc.right, rc.bottom]
+
+
+def monitor_rects() -> list[list[int]]:
+    """Every monitor's [left, top, right, bottom], in the same pixels as window_rect."""
+    found: list[list[int]] = []
+
+    def each(_hmon, _hdc, rc, _lp):
+        found.append([rc.contents.left, rc.contents.top, rc.contents.right, rc.contents.bottom])
+        return True
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                              wintypes.LPARAM)(each)
+    if not ctypes.windll.user32.EnumDisplayMonitors(None, None, proc, 0):
+        raise ctypes.WinError()
+    return found
 
 
 def hand_over(app: App, game: str) -> subprocess.Popen:
@@ -965,7 +991,13 @@ def main(argv: list[str]) -> int:
         if not app.window.closing:
             facts["error"] = f"the run took over {RUN_TIMEOUT_S:.0f} s"
             app.window.begin_close()
+    if out_of_sight.wanted():                         # under the tests: off every monitor, out of the owner's way
+        app.window.position = out_of_sight.origin()
+        app.window.ex_style = out_of_sight.WS_EX_NOACTIVATE
     app.window.create_window()
+    facts["window_rects"] = [window_rect(app.window.hwnd)]                   # where it opened
+    facts["window_ex_style"] = ctypes.windll.user32.GetWindowLongW(ctypes.c_void_p(app.window.hwnd),
+                                                                   out_of_sight.GWL_EXSTYLE)     # as Windows has it
     app.window.after(int(RUN_TIMEOUT_S * 1000), give_up)
     try:
         app.window.create_environment()

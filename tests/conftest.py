@@ -13,11 +13,15 @@ from pathlib import Path
 import pytest
 
 from lagdoctor.fixes.registry import RegistryBackend
+from laglab import out_of_sight
 from tests import capabilities, downloads
 
 # No test, and no process a test starts (a `watch` in a child inherits this), ever records through the capture service:
 # once lag-doctor's MSI is installed on this PC, its real service would answer (relay/client.via_service).
 os.environ["LAGDOCTOR_NO_SERVICE"] = "1"
+# Every window a test opens (LagLab, the app's, test_sysmon_windows' own) goes off every monitor and never takes the
+# focus, so a run never covers the owner's screen (laglab/out_of_sight.py). To watch one, run it outside pytest.
+os.environ[out_of_sight.ENV] = out_of_sight.OFFSCREEN
 
 SANDBOX_PARENT = r"Software\LagDoctorTest"
 

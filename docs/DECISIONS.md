@@ -315,6 +315,28 @@
   service alone, standing aside while a recording or the trace lock is held, and saying visibly that it records.
   Revisit hook: `target.wait_for_game`'s folder wait and `App.play_from_shortcut`.
 
+## 2026-12-08: The tests' windows open off every monitor
+
+The owner asked for the test runs to stop getting in the way, "in the background or at least on the laptop monitor".
+On this PC the external monitor is the main screen and the laptop's panel the second, and every test window opened
+on the main screen; LagLab also took the keyboard focus.
+
+**Where the tests' windows go** (the owner named both places; the first was taken once measured).
+- **A. Off every monitor, never activated (chosen)**: 8,000 px left of the leftmost monitor, under pytest only
+  (`laglab/out_of_sight.py`). Measured 2026-12-08: the app harness's page stayed `visible` and ran in 25.5 s (28.7 s
+  on a monitor), and LagLab's 3D use read the same as on the laptop panel (0.07 % against 0.06 %, with another
+  program busy on the GPU).
+  Revisit hook: `out_of_sight.origin`.
+- **B. On the laptop's panel (rejected)**: still in sight on a two-screen desk, and a PC with one monitor has no such
+  place.
+- **C. A desktop of the tests' own (`CreateDesktop`) (rejected)**: nothing could reach the owner's screen, but the
+  window-listing tests and the target picker read the windows of the owner's desktop, and WebView2 and OpenGL on a
+  desktop nobody sees were never measured.
+
+Off-screen alone was not enough: each window kept its taskbar button, and the owner's click on LagLab's gave the
+invisible window the keyboard. So the windows also carry `WS_EX_NOACTIVATE`, which takes the button away and keeps a
+click from activating them; `ITaskbarList::DeleteTab` would have taken only the button.
+
 ## 2026-12-07: A desktop icon that starts a game and records it
 
 The owner asked whether lag-doctor could be attached to the games' icons on the desktop. Research read the stores'

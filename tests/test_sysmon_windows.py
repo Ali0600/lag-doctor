@@ -14,6 +14,7 @@ import psutil
 import pytest
 
 from lagdoctor.winapi import windows
+from laglab import out_of_sight
 
 WS_OVERLAPPEDWINDOW = 0x00CF0000
 SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE = 0, 4, 7
@@ -66,7 +67,9 @@ def own_window():
     wc = WNDCLASSW(lpfnWndProc=ctypes.cast(_user32.DefWindowProcW, ctypes.c_void_p).value, hInstance=hinst,
                    lpszClassName=cls_name)
     assert _user32.RegisterClassW(ctypes.byref(wc)), ctypes.get_last_error()
-    hwnd = _user32.CreateWindowExW(0, cls_name, title, WS_OVERLAPPEDWINDOW, 0, 0, W, H, None, None, hinst, None)
+    x, y = out_of_sight.origin()                       # off every monitor: shown, it covers nothing of the owner's,
+    hwnd = _user32.CreateWindowExW(out_of_sight.WS_EX_NOACTIVATE, cls_name, title, WS_OVERLAPPEDWINDOW, x, y, W, H,
+                                   None, None, hinst, None)          # and no taskbar button can bring it to the front
     assert hwnd, ctypes.get_last_error()
     try:
         yield hwnd, title, cls_name
