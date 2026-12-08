@@ -1757,3 +1757,35 @@ deletes only bytecode that is not checked-hash. The same run took 0.8 s.
 (`py_compile` with `PycInvalidationMode.CHECKED_HASH`) and delete only the time-stamped kind, instead of deleting all
 bytecode.
 
+### A store's desktop icon is a link with no room for a second program
+Steam's and Epic's desktop icons are Internet shortcuts (`.url`): a store link (`steam://rungameid/<appid>`) and an
+icon, with no arguments, which Explorer hands straight to the store. Nothing can be attached to one. The way to start a
+game through another program is a second icon of that program's own, a shell link (`.lnk`), which carries a target,
+arguments, a working folder, an icon and an AppUserModel ID.
+**Why it came up**: the owner asked whether lag-doctor could be attached to the games' desktop icons. Rewriting the
+stores' icons would replace their files (a reinstall writes them back, uninstalling lag-doctor breaks them, and
+security tools flag a program that rewrites another's shortcut). Steam's `%command%` launch option would make
+lag-doctor start the game itself, and Image File Execution Options would make it the game's debugger. So Make a
+desktop icon writes `<game> (lag-doctor).lnk` beside the store's (PR #97).
+**Takeaway**: to start something through your program, give it an icon of its own and leave the original alone. Point
+the icon's picture only at a local file: Explorer reads it each time it draws the desktop, and one on a share would be
+fetched over the network.
+
+### A second start hands its work to the running window through WM_COPYDATA
+A single-instance app (a named mutex) cannot simply exit on a second start that carries work. It finds the first
+instance's window by its class and sends WM_COPYDATA, whose bytes Windows copies into the receiving process for the
+length of the message. The receiver takes them as untrusted input:
+- it checks an agreed number and the exact length before reading;
+- it parses strictly and acts through the same checks as any other request;
+- nothing raises out of the window procedure;
+- it keeps the work until its UI can show the outcome.
+
+Windows' UIPI keeps most messages from lower-integrity programs (a browser's sandbox) unless the receiver lets them
+through with ChangeWindowMessageFilterEx, which it should not.
+**Why it came up**: a game's desktop icon runs `lagdoctor app --play <game id>`. With lag-doctor's window already
+open, a second start used to bring it forward and drop the game. Now `main.hand_over` sends the id,
+`window.take_hand_over` checks it, and the App keeps it until the page says ready. PR #97's reviews found the cases a
+first version missed: a page loading again after its own crash, a view hidden during a recording, and a click while a
+recording runs.
+**Takeaway**: hand a second start's work over by WM_COPYDATA with a fixed number and length, check it as any request,
+and hold it until the receiver can act on it and say what happened.
