@@ -417,6 +417,9 @@ def setup_only_view(on: bool | None, store: str | None) -> dict[str, Any]:
             "label": SETUP_ONLY_WAIT_LABEL if wait else None}
 
 
+# The same on the running screen, where a desktop icon's start goes without the game's page.
+SETUP_ONLY_UNREAD_RUNNING = ("lag-doctor could not read the When it starts choices, so it is recording this game. If it "
+                             "was set to save the setup only, choose that again on the game's page.")
 NO_RECORDINGS = "No recordings of this game yet."
 NO_RECORDINGS_SAVES = "No recordings of this game yet; its setup saves are below."
 # Its way to start one, by the button offered and the game's "When it starts" choice: the first two as they always read.
@@ -1244,7 +1247,9 @@ SINCE_HEAD = {False: "Since the game's previous recording", True: "Since the gam
 SINCE_NOTHING_SAVED = "Nothing changed in what both read."
 SINCE_OLDER_SAVE = "That setup save holds no record of the PC's drivers, Windows build and BIOS."
 SINCE_UNREAD_SAVE = "This setup save's own record of the PC could not be read."
-SINCE_FIRST = "This is the game's first recording or setup save, so there is nothing before it to set it beside."
+# What a save's page says with nothing before it: by its program (previous_kept's key, as Compare pairs by), since
+# a game's page can list another program's older recordings too.
+SINCE_FIRST = "No recording or setup save of {program} came before this one, so there is nothing to set it beside."
 
 
 def previous_recording(entries: list[Entry], entry: Entry) -> Entry | None:
@@ -1321,7 +1326,8 @@ def setup_view(entry: Entry, previous: Entry | None) -> dict[str, Any]:
             if c["name"] not in NOT_SETUP_ROWS]
     return {"id": entry.id, "when": when_text(entry.started), "game": entry.game, "exe_name": entry.exe_name,
             "rows": rows,
-            "since": since_view(previous, entry) if previous is not None else {"text": SINCE_FIRST, "changes": []}}
+            "since": since_view(previous, entry) if previous is not None else
+            {"text": SINCE_FIRST.format(program=entry.exe_name or entry.game), "changes": []}}
 
 
 # ----------------------------------------------------------------------------------------------- settings --
@@ -1442,7 +1448,8 @@ LAUNCH_FAILED = ("Windows could not open {store} ({why}). Start the game yoursel
 # A game whose "When it starts" is "Save the setup only" (DECISIONS 2026-12-08): Play, or Record when it starts, starts
 # watch --setup-only, which waits for the game as Play does, then saves the setup and records nothing. Its own words,
 # by phase ("saving" and then "analysing", which a save reaches once its folder is written, until its end), and its
-# end once saved; it fails in Play's words.
+# end once saved; any other end without its folder is titled Not saved (its detail a recording's), a cancel says
+# Nothing was saved.
 SETUP_TITLES = {"starting": "Getting ready", "saving": "Saving the setup", "analysing": "Saving the setup"}
 SETUP_SAVING = ("The game is running: lag-doctor is saving this PC's setup (its drivers, Windows, the power plan and "
                 "mode, the screen's refresh rate and the game's own files). It records nothing.")
@@ -1651,6 +1658,8 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
     play_words_of = {"store": store, "wait": _length_words(PLAY_WAIT_S), "title": (play or {}).get("title") or
                      "the game"}
     notes = []
+    if (play or {}).get("unread"):                      # its "When it starts" could not be read, so it is recorded
+        notes.append(SETUP_ONLY_UNREAD_RUNNING)
     if state.fault:
         notes.append(f"lag-doctor stopped this {'save' if setup else 'recording'}: {state.fault}.")
     if play is not None and getattr(state, "launch_failed", None) and state.phase in ("launching", "waiting"):

@@ -1695,7 +1695,8 @@ def test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_
     newer, _older = (e for e in entries_of(home) if e.game == "Demo Racer" and e.is_recording)
     first = views.setup_view(save, None)
     assert first["id"] == save.id and first["when"] == "31 Oct 2026, 20:00" and first["game"] == "Demo Racer"
-    assert first["since"] == {"text": views.SINCE_FIRST, "changes": []}
+    assert first["since"] == {"text": "No recording or setup save of demoracer.exe came before this one, so there "
+                                      "is nothing to set it beside.", "changes": []}
     shown = {c["name"]: c["a"] for c in views.compare_view(save, save)["conditions"]}
     assert [r["name"] for r in first["rows"]] == [n for n in shown if n not in views.NOT_SETUP_ROWS]
     names = {r["name"] for r in first["rows"]}

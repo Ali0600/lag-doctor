@@ -2619,15 +2619,15 @@ spike, which passed the owner's run.
   **See what changed** (`#rec-setup`), to the save's own page, and Play again (Save the setup again under Record when
   it starts, `views.again_label`). A game that did not start, or already ran, ends as a save in the words of what
   started it (`SETUP_PLAY_ENDS`, `SETUP_SELF_ENDS`: "The game did not start" and "Not saved", nothing saved, and the
-  button to press again); its other failures are said in Play's words. The page's bar says "Saving the setup", then
+  button to press again); every other end without its folder is titled "Not saved", its detail in a recording's words, and a cancel says "Nothing was saved." A start whose choices could not be read is recorded, and its running screen says why (`SETUP_ONLY_UNREAD_RUNNING`), since a desktop icon's start skips the game's page. The page's bar says "Saving the setup", then
   "Setup saved" or "Setup not saved" (`recording_view`'s `bar`), and what waits for this window's recorder while a save
   runs says that a game's setup is being saved (`App._running_refusal`: Play and Record when it starts, Delete, Apply
   and Undo), a recording's words staying as they were. Play in's mode is then held until the game closes, as after a
   recording (`ModeSwitch.ended` with `exited` False). A save's page (`SCREENS.setup`, `views.setup_view`) shows when
   it was saved, its setup as the rows Compare shows of it (one side: the power plan and mode, the refresh rate, the
   game's files, the PC's rows with NVIDIA's settings; not the note, frames timed or length), and what changed since
-  the game's recording or setup save before it (`views.previous_kept`, in Results' `#since` markup), or that it is the
-  game's first (`views.SINCE_FIRST`).
+  the game's recording or setup save before it (`views.previous_kept`, in Results' `#since` markup), or that no recording or
+  save of its program came before it (`views.SINCE_FIRST`).
 - **Cover art** (M6, `lagdoctor/stores/art.py`): a Steam game's portrait cover from Steam's own cache
   (`appcache\librarycache\<appid>\library_600x900.jpg`, then each content-hash subfolder's, then the old flat
   `<appid>_library_600x900.jpg`), read through `stores`' file access (`stores.read_bytes`, local_problem first), its

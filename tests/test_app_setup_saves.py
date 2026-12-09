@@ -183,6 +183,21 @@ def test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recordin
     app.do_setup_only(LANTERN_ID, False)
     app.play_from_shortcut(LANTERN_ID)
     assert asked[-1] == ("play", LANTERN.folder)
+    assert views.SETUP_ONLY_UNREAD_RUNNING not in app.recording_view()["notes"]
+    finished(app)
+
+
+def test_an_icons_start_with_unread_choices_records_and_its_running_screen_says_why(tmp_path):
+    home = tmp_path / "home"
+    app_demo.build(home)
+    app, asked = app_for(home)
+    app.do_setup_only(LANTERN_ID, True)
+    (home / "setup-only.json").write_bytes(b"{not json")      # the choices cannot be read: as for a game never set
+    app.play_from_shortcut(LANTERN_ID)
+    assert asked[-1] == ("play", LANTERN.folder) and app.rec_state.play.get("unread") is True
+    assert app.recording_view()["notes"][0] == ("lag-doctor could not read the When it starts choices, so it is "
+                                                "recording this game. If it was set to save the setup only, choose "
+                                                "that again on the game's page.")
     finished(app)
 
 
@@ -323,7 +338,8 @@ def test_the_app_follows_a_setup_save_to_its_end_through_the_real_channel(tmp_pa
     session = app.rec_state.session
     (save,) = (e for e in library.scan(home / "sessions") if e.is_setup)
     assert save.id == session and save.summary["game"] == "Demo Racer"
-    assert app.do_setup(session)["since"] == {"text": views.SINCE_FIRST, "changes": []}
+    assert app.do_setup(session)["since"] == {"text": views.SINCE_FIRST.format(program="demoracer.exe"),
+                                              "changes": []}
 
 
 # --------------------------------------------------------------------------------------------- its own page --

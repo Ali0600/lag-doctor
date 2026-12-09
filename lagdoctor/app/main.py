@@ -615,7 +615,10 @@ class App:
         if found is None:
             raise Gone("That game is not installed any more, so lag-doctor cannot start it.")
         play = {"game": game, "title": found.game.title, "store": found.store_name}
-        if self._saves_setup(game):
+        choice = self.setup_only_of(game)
+        if choice is None:                       # the choices could not be read: recorded, and its screen says why
+            play["unread"] = True
+        if choice is True:
             return self._start(lambda: self.setup_recorder(found.game.folder), play=dict(play, setup=True),
                                link=found.game.link, folder=found.game.folder)
         return self._start(lambda: self.play_recorder(found.game.folder), play=play, link=found.game.link,
@@ -639,7 +642,10 @@ class App:
         if not there:
             raise Gone(f"That game's folder, {folder}, is not there any more, so lag-doctor cannot wait for it.")
         play = {"game": game, "title": name, "store": "", "self": True}
-        if self._saves_setup(game):
+        choice = self.setup_only_of(game)
+        if choice is None:                       # the choices could not be read: recorded, and its screen says why
+            play["unread"] = True
+        if choice is True:
             return self._start(lambda: self.setup_recorder(folder), play=dict(play, setup=True), folder=folder)
         return self._start(lambda: self.play_recorder(folder), play=play, folder=folder)
 
@@ -922,11 +928,6 @@ class App:
         if problems:
             self.log("reading the games' When it starts choices: " + "; ".join(problems))
         return None if chosen is None else game in chosen
-
-    def _saves_setup(self, game: str) -> bool:
-        """What Play, Record when it starts and a desktop icon start for the game: its setup saved only when its choice
-        says so; recorded otherwise, unread choices included (setup_only_of None: as for a game never set)."""
-        return self.setup_only_of(game) is True
 
     def do_setup_only(self, game: str, on: bool) -> dict:
         """Set a game's "When it starts": save its setup only (`on`), or record it, for a game Play or Record when it

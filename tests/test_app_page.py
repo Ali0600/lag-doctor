@@ -198,6 +198,13 @@ def test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_
     assert run["wait_done"] == {"title": "Cancelled", "again": "Try again"}
     assert run["wait_report"]["prompt"] == "approved"
     assert [m["t"] for m in run["wait_report"]["got"]] == ["elevated", "cancel"]
+    # In the Library with its icon, among the games not recorded yet; removed with a second click, and gone.
+    lib = run["library_with_added"]
+    assert lib["names"] == run["library"]["names"] + [app_demo.MARKUP_ADDED]
+    assert lib["sub"] == "Added by you \u00b7 not recorded yet" and (lib["art"], lib["fit"]) == ("shown", "icon")
+    assert lib["made"] == 0 and lib["pwned"] is False
+    assert run["remove_armed"] == "Click again to remove it (its recordings stay)"
+    assert run["library_after_remove"] == run["library"]["names"]
 
 
 @pytest.mark.needs("webview2")
@@ -225,13 +232,6 @@ def test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follow
     assert run["starts_wait_refused"] is False and run["starts_wait_pending"] is True
     assert setup_only.load(Path(run["_home"]))[0] is not None         # written anew, the unread one moved aside
     assert len(list(Path(run["_home"]).glob("setup-only.unread-*.json"))) == 1
-    # In the Library with its icon, among the games not recorded yet; removed with a second click, and gone.
-    lib = run["library_with_added"]
-    assert lib["names"] == run["library"]["names"] + [app_demo.MARKUP_ADDED]
-    assert lib["sub"] == "Added by you \u00b7 not recorded yet" and (lib["art"], lib["fit"]) == ("shown", "icon")
-    assert lib["made"] == 0 and lib["pwned"] is False
-    assert run["remove_armed"] == "Click again to remove it (its recordings stay)"
-    assert run["library_after_remove"] == run["library"]["names"]
 
 
 @pytest.mark.needs("webview2")
@@ -305,7 +305,7 @@ def test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_si
     assert table["Verdict"] == [views.SETUP_SAVED, "No lag found"] and table["Average FPS"][0] == "-"
     assert {"Drop-in files", "Unreal settings files"} <= set(cmp["differs"])
     # The demo's own save is the game's first: nothing before it.
-    assert run["setup_first"] == views.SINCE_FIRST
+    assert run["setup_first"] == views.SINCE_FIRST.format(program="demoracer.exe")
     # A game known only from a save that names no store: its tile names none, its page lists the save below its line
     # and says nothing of recording it "again".
     assert run["kite_tile"] == "not recorded yet"

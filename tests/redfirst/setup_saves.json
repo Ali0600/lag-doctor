@@ -443,7 +443,7 @@
  {
   "name": "views: a first save's page says nothing of what came before",
   "file": "lagdoctor/app/views.py",
-  "old": "{\"text\": SINCE_FIRST, \"changes\": []}}",
+  "old": "{\"text\": SINCE_FIRST.format(program=entry.exe_name or entry.game), \"changes\": []}}",
   "new": "None}",
   "tests": [
    "tests/test_app_views.py::test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_since"
@@ -625,7 +625,7 @@
  {
   "name": "app: Play records whatever the choice",
   "file": "lagdoctor/app/main.py",
-  "old": "        if self._saves_setup(game):\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
+  "old": "        if choice is True:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
   "new": "        if False:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
   "tests": [
    "tests/test_app_setup_saves.py::test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recording_otherwise"
@@ -634,7 +634,7 @@
  {
   "name": "app: Record when it starts records whatever the choice",
   "file": "lagdoctor/app/main.py",
-  "old": "        if self._saves_setup(game):\n            return self._start(lambda: self.setup_recorder(folder)",
+  "old": "        if choice is True:\n            return self._start(lambda: self.setup_recorder(folder)",
   "new": "        if False:\n            return self._start(lambda: self.setup_recorder(folder)",
   "tests": [
    "tests/test_app_setup_saves.py::test_an_added_games_choice_words_its_wait_and_its_button"
@@ -1426,8 +1426,8 @@
  {
   "name": "app: unread choices save the setup",
   "file": "lagdoctor/app/main.py",
-  "old": "        return self.setup_only_of(game) is True",
-  "new": "        return self.setup_only_of(game) is not False",
+  "old": "        if choice is True:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
+  "new": "        if choice is not False:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
   "tests": [
    "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside"
   ]
@@ -1602,6 +1602,33 @@
   "new": "",
   "tests": [
    "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again"
+  ]
+ },
+ {
+  "name": "app: Play's unread choices said nowhere on its running screen",
+  "file": "lagdoctor/app/main.py",
+  "old": "        play = {\"game\": game, \"title\": found.game.title, \"store\": found.store_name}\n        choice = self.setup_only_of(game)\n        if choice is None:                       # the choices could not be read: recorded, and its screen says why\n            play[\"unread\"] = True\n",
+  "new": "        play = {\"game\": game, \"title\": found.game.title, \"store\": found.store_name}\n        choice = self.setup_only_of(game)\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_icons_start_with_unread_choices_records_and_its_running_screen_says_why"
+  ]
+ },
+ {
+  "name": "views: unread choices not said on the running screen",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if (play or {}).get(\"unread\"):                      # its \"When it starts\" could not be read, so it is recorded\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_icons_start_with_unread_choices_records_and_its_running_screen_says_why"
+  ]
+ },
+ {
+  "name": "views: a first save's page names no program",
+  "file": "lagdoctor/app/views.py",
+  "old": "{\"text\": SINCE_FIRST.format(program=entry.exe_name or entry.game), \"changes\": []}}",
+  "new": "{\"text\": SINCE_FIRST.format(program=\"the game\"), \"changes\": []}}",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_since"
   ]
  }
 ]
