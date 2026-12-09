@@ -1026,8 +1026,8 @@ function drawRecording() {
       buttons.push(el('button', {class: 'btn primary', type: 'button', id: 'rec-results',
         on: {click: () => go('results', {session: r.session})}}, 'Open its results'));
     }
-    buttons.push(r.play ? playButton(r.play.game, r.ok ? (r.play.wait ? 'Record it again' : 'Play again') : 'Try again',
-      r.play.wait ? 'wait' : 'play')
+    buttons.push(r.play ? playButton(r.play.game, r.ok ? (r.play.wait ? (r.play.setup ? 'Save the setup again'
+      : 'Record it again') : 'Play again') : 'Try again', r.play.wait ? 'wait' : 'play')
       : recordButton(r.ok ? 'Record again' : 'Try again'));
     buttons.push(el('button', {class: 'btn', type: 'button', on: {click: () => { stack.length = 0; go('library', {}, false); }}},
       'Back to the library'));

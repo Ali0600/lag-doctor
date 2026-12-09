@@ -2603,7 +2603,7 @@ spike, which passed the owner's run.
   are Play's own; once the game runs, its setup is saved and nothing recorded. The running screen words it as a save
   (`views.SETUP_TITLES`, `SETUP_DETAILS`: "Getting ready", then Play's launch and wait, then "Saving the setup"), and
   its end "Setup saved" / "Saved the setup of <game>." (`SETUP_ENDS`) with **See what changed** (`#rec-setup`), to
-  the save's own page; it fails in Play's words. Play in's mode is then held until the game closes, as after a
+  the save's own page, and Play again (Save the setup again under Record when it starts); it fails in Play's words. Play in's mode is then held until the game closes, as after a
   recording (`ModeSwitch.ended` with `exited` False). A save's page (`SCREENS.setup`, `views.setup_view`) shows when
   it was saved, its setup as the rows Compare shows of it (one side: the power plan and mode, the refresh rate, the
   game's files, the PC's rows with NVIDIA's settings; not the note, frames timed or length), and what changed since

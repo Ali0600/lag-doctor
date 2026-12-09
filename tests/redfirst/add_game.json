@@ -616,8 +616,8 @@
  {
   "name": "page: Try again after a wait plays instead",
   "file": "lagdoctor/app/assets/app.js",
-  "old": "      r.play.wait ? 'wait' : 'play')",
-  "new": "      'play')",
+  "old": "'Try again', r.play.wait ? 'wait' : 'play')",
+  "new": "'Try again', 'play')",
   "tests": [
    "tests/test_app_page.py::test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_it_starts"
   ]

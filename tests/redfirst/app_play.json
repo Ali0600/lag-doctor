@@ -273,8 +273,8 @@
  {
   "name": "play: Try again records the game that is running instead",
   "file": "lagdoctor/app/assets/app.js",
-  "old": "    buttons.push(r.play ? playButton(r.play.game, r.ok ? (r.play.wait ? 'Record it again' : 'Play again') : 'Try again',",
-  "new": "    buttons.push(false ? playButton(r.play.game, r.ok ? (r.play.wait ? 'Record it again' : 'Play again') : 'Try again',",
+  "old": "    buttons.push(r.play ? playButton(r.play.game, r.ok ? (r.play.wait ? (r.play.setup ? 'Save the setup again'",
+  "new": "    buttons.push(false ? playButton(r.play.game, r.ok ? (r.play.wait ? (r.play.setup ? 'Save the setup again'",
   "tests": [
    "tests/test_app_page.py::test_play_starts_an_installed_game_through_its_store_link_and_waits_for_it"
   ]
