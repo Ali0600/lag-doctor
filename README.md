@@ -141,12 +141,16 @@ uv run lagdoctor sweep --resume                         # go on with a sweep you
   G-Helper's own mode keys as the game starts, and back to the mode it was in once the game has closed. **Make a
   desktop icon**, on the same page, puts an icon for the game on your desktop (its own picture where lag-doctor can
   read one) that starts it the way Play does, or Record when it starts for a game you added, without opening
-  lag-doctor first; your store's own icons stay as they are. Tick recordings on a game's page to compare two or delete them
-  (to the Recycle Bin, where Windows can put them back). On a recording's Results, **Apply this fix** shows
+  lag-doctor first; your store's own icons stay as they are. A game's **When it starts** can also be **Save the setup
+  only**: Play, Record when it starts and its icon then start the game as before and, once it runs, keep what the PC
+  ran (drivers, Windows, the power mode, the screen's refresh rate, the game's own files) without recording, so a
+  later slowdown can be set beside what changed; each save is listed with the game's recordings, and its page says
+  what changed since the one before. A setup save asks no UAC prompt and measures nothing. Tick recordings and setup
+  saves on a game's page to compare two or delete them (to the Recycle Bin, where Windows can put them back). On a recording's Results, **Apply this fix** shows
   what a fix would change, and where, before it changes anything, and a second click makes that change; its **Undo**,
   like Settings' list of the changes lag-doctor made, puts it back, and **Undo all** there puts back every one. **Record the
-  game that's running** records the busiest game with a window instead, a game you started yourself. Each asks one
-  UAC prompt from the window for frame timing (none where the MSI's capture service is installed), and measures 10 minutes from your press of **Ctrl+Alt+S** once you
+  game that's running** records the busiest game with a window instead, a game you started yourself. Each recording
+  asks one UAC prompt from the window for frame timing (none where the MSI's capture service is installed), and measures 10 minutes from your press of **Ctrl+Alt+S** once you
   are in the game, so its startup, menus and loading are left out (shaded on Results' charts); with no press within
   20 minutes it stops and all of it is analysed, and Stop or the game's exit ends it sooner. While you play, the
   window keeps still and only sounds: a knock if Windows' prompt waits behind the game, one note when Ctrl+Alt+S is

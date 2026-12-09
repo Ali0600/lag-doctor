@@ -81,6 +81,7 @@ p { margin: 6px 0; }
 .badge.none { background: rgba(27, 122, 51, 0.15); color: var(--good); }
 .badge.stutter, .badge.low_fps, .badge.network, .badge.mixed, .badge.pacing { background: rgba(179, 38, 30, 0.13);
   color: var(--bad); }
+.badge.setup { background: rgba(47, 111, 222, 0.13); color: var(--c2); }     /* a setup save: nothing recorded */
 .empty { padding: 30px; text-align: center; border: 1px dashed var(--line); border-radius: 10px; }
 
 /* game page */
@@ -148,6 +149,7 @@ pre.said { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--pan
 
 /* Play in: a game's G-Helper mode, under Play or Record when it starts */
 .play-in { margin-top: 12px; }
+#setup-rows td:first-child { width: 34%; color: var(--muted); }
 .shortcut { margin-top: 12px; }
 .shortcut p { margin: 6px 0 0; }
 .play-in label { font-weight: 600; margin-right: 8px; }

@@ -3,7 +3,8 @@
 A folder's summary.json (report/summary.py, written at analysis time) says what it holds without loading the capture.
 A folder saved before summaries existed is read from its name, <yyyymmdd-hhmmss>-<game>, as capture.session.
 session_dir made it. Only recordings, folders holding a capture, are games' sessions: a check-up has none, and an
-`analyze` folder holds a report of a capture kept elsewhere.
+`analyze` folder holds a report of a capture kept elsewhere. A setup save (watch --setup-only) is listed beside a
+game's recordings: a folder holding only its summary, of kind "setup".
 
 The page names a session by its folder's name and a game by an opaque id; both resolve only against this listing.
 
@@ -45,7 +46,7 @@ _FOLDER = re.compile(r"([0-9]{8})-([0-9]{6})-(.+?)(?:-([2-9]|[1-9][0-9]))?")
 class Entry:
     id: str                         # the folder's name: what the page names it by
     folder: Path
-    kind: str                       # "watch" (a recording), "analyze", "check-up" or "unknown"
+    kind: str                       # "watch" (a recording), "setup" (a setup save), "analyze", "check-up" or "unknown"
     game: str                       # the game as a player knows it
     game_key: str                   # what one game's sessions share: its exe's stem, case-folded
     exe_name: str | None
@@ -63,6 +64,17 @@ class Entry:
     @property
     def is_recording(self) -> bool:
         return self.kind == "watch" and self.capture.is_file()
+
+    @property
+    def is_setup(self) -> bool:
+        """A setup save (watch --setup-only): its summary read as one of kind "setup" (the only way an Entry has that
+        kind), and no capture beside it."""
+        return self.kind == summary_mod.SETUP_KIND and not self.capture.is_file()
+
+    @property
+    def is_kept(self) -> bool:
+        """What a game's page lists: a recording or a setup save."""
+        return self.is_recording or self.is_setup
 
 
 def game_id(key: str) -> str:
@@ -411,20 +423,21 @@ def joined(entries: list[Entry], games: list[Installed], roots: list[str] | None
     game whose folder holds it (_holder), never one with a broad folder (_broad; `roots`: shared_roots() when None);
     one that names none (an older recording, with no summary) follows the newest recording of its game (its exe's
     stem) that joined one. Any other recording stays with its recorded game. `added`: the added games the Library
-    lists (listed_added), whose folders join recordings as a store game's do."""
+    lists (listed_added), whose folders join recordings as a store game's do. A setup save (Entry.is_setup) joins
+    exactly as a recording does."""
     holders = list(games) + list(added)
     usable = [g for g in holders if g.key not in _broad(holders, shared_roots() if roots is None else roots)]
     out: dict[str, Installed] = {}
     newest: dict[str, Installed] = {}
     for e in entries:                                     # newest first
-        if not e.is_recording:
+        if not e.is_kept:
             continue
         found = _holder(e, usable)
         if found is not None:
             out[e.id] = found
             newest.setdefault(e.game_key, found)
     for e in entries:
-        if (e.is_recording and e.id not in out and not isinstance((e.summary or {}).get("exe"), str)
+        if (e.is_kept and e.id not in out and not isinstance((e.summary or {}).get("exe"), str)
                 and e.game_key in newest):
             out[e.id] = newest[e.game_key]
     return out

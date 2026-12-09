@@ -86,6 +86,7 @@ def test_each_request_kind_parses_with_exactly_its_fields():
              "remove_game": {"game": "g-0123456789abcdef"},
              "rename_game": {"game": "g-0123456789abcdef", "name": "Moss Garden"},
              "play_in": {"game": "g-0123456789abcdef", "mode": "turbo"},
+             "setup_only": {"game": "g-0123456789abcdef", "on": True}, "setup": {"session": sid},
              "delete_recordings": {"game": "g-0123456789abcdef", "sessions": [sid, "20261101-201500-demoracer"]},
              "stop_recording": {}, "cancel_recording": {}, "recording": {},
              "plan_fix": {"session": sid, "finding": 0, "fix": 1}, "apply_fix": {"plan": "p-0123456789abcdef"},
@@ -135,6 +136,15 @@ def test_each_request_kind_parses_with_exactly_its_fields():
     msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode=None),
     msg(type="request", id=1, kind="play_in", game="g-0123456789abcdef", mode=["turbo"]),
     msg(type="request", id=1, kind="play_in", game="demoracer", mode="turbo"),
+    msg(type="request", id=1, kind="setup_only", game="g-0123456789abcdef"),                 # no choice
+    msg(type="request", id=1, kind="setup_only", game="g-0123456789abcdef", on=1),           # a number, never
+    msg(type="request", id=1, kind="setup_only", game="g-0123456789abcdef", on="setup"),
+    msg(type="request", id=1, kind="setup_only", game="g-0123456789abcdef", on=None),
+    msg(type="request", id=1, kind="setup_only", game="demoracer", on=True),                 # a name, not an id
+    msg(type="request", id=1, kind="setup_only", on=True),                                   # no game
+    msg(type="request", id=1, kind="setup", session="..\\..\\x"),                          # not a session's name
+    msg(type="request", id=1, kind="setup", session="20261104-194500-a", game="g-0123456789abcdef"),   # an extra field
+    msg(type="request", id=1, kind="setup"),
     msg(type="request", id=1, kind="delete_recordings", game="g-0123456789abcdef", sessions=[]),   # none
     msg(type="request", id=1, kind="delete_recordings", game="g-0123456789abcdef",
         sessions=["20261104-194500-a", "20261104-194500-a"]),                                 # one twice

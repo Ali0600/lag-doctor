@@ -22,8 +22,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from lagdoctor import __version__, paths
-from lagdoctor.app import (APP_ID, ASSETS, ICON, added, bridge, library, mode_switch, play_in, recording, shortcuts,
-                           sounds, views)
+from lagdoctor.app import (APP_ID, ASSETS, ICON, added, bridge, library, mode_switch, play_in, recording, setup_only,
+                           shortcuts, sounds, views)
 from lagdoctor.app.window import AppWindow
 from lagdoctor.winapi import webview2 as wv
 
@@ -159,11 +159,18 @@ def open_log(home: Path):
     return f, write
 
 
+SAVE_GONE = "That setup save is no longer there."
+# A refusal while this window's recorder saves a game's setup (watch --setup-only): {then}, what to do once it is done.
+SAVING_REFUSAL = "lag-doctor is saving a game's setup: {then}."
+
+
 class App:
     """The controller: owns the window, the session listing, the last capture it loaded and the recording it started.
 
-    What a test replaces (each defaulting to the real one): `recorder()`, the recorder's command line, and
-    `play_recorder(folder)`, Play's; `launcher`, which raises the relay's UAC prompt (elevation.launch_elevated);
+    What a test replaces (each defaulting to the real one): `recorder()`, the recorder's command line,
+    `play_recorder(folder)`, Play's, and `setup_recorder(folder)`, a setup save's (watch --setup-only, for a game whose
+    "When it starts" is "Save the setup only": app/setup_only.py); `launcher`, which raises the relay's UAC prompt
+    (elevation.launch_elevated);
     `play(name)`, the recording's sounds; `flash()`, the taskbar button's flash at a recording's end; `start_key`, the
     key the recorder measures from (None: the whole session, as M4 recorded), which also tells the running screen and
     the sounds to follow it; `open_link(link)`, which has Explorer open a store's link (stores/launch.play).
@@ -208,7 +215,8 @@ class App:
                  fixes: Any | None = None, service: Callable[[], bool | None] | None = None,
                  ghelper: Any | None = None,
                  processes: Callable[[], dict[int, tuple[str, int]]] | None = None,
-                 shortcuts: Any | None = None, start_game: str | None = None) -> None:
+                 shortcuts: Any | None = None, start_game: str | None = None,
+                 setup_recorder: Callable[[str], list[str]] | None = None) -> None:
         self.home = Path(home)
         self.sessions = self.home / "sessions"
         self.sessions.mkdir(parents=True, exist_ok=True)
@@ -239,6 +247,8 @@ class App:
         self.recorder = recorder or (lambda: recording.recorder_argv(start_key=self.start_key))
         self.play_recorder = play_recorder or (lambda folder: recording.recorder_argv(start_key=self.start_key,
                                                                                       folder=folder))
+        self.setup_recorder = setup_recorder or (lambda folder: recording.setup_argv(folder))
+        self.setup_only_lock = threading.Lock()                 # one change to setup-only.json at a time
         self.installed = installed or (lambda: [])
         self.forms_of = forms_of                    # library.installed's (target.folder_forms when None)
         self.games: list[library.Installed] = []    # the store games, as the last listing read them
@@ -451,13 +461,15 @@ class App:
         with self.lock:
             return frozenset(self.art)
 
-    def entry(self, session: str) -> library.Entry:
-        """The listed session of this id, listing again once if it is not known yet. Gone when there is none."""
+    def entry(self, session: str, *, saves: bool = False) -> library.Entry:
+        """The listed recording of this id, listing again once if it is not known yet; with `saves`, a setup save too
+        (Compare and a save's own page take one; Results, its moments and the report never do; Delete takes a game's
+        recordings and setup saves from views.game_entries, never through here). Gone when there is none."""
         with self.lock:
             found = next((e for e in self.entries if e.id == session), None)
         if found is None:
             found = next((e for e in self.scan() if e.id == session), None)
-        if found is None or not found.is_recording:
+        if found is None or not (found.is_recording or (saves and found.is_setup)):
             raise Gone("That recording is no longer there.")
         return found
 
@@ -492,6 +504,9 @@ class App:
         if view is None:
             raise Gone("That game is not in the Library as it was: open it again from the Library.")
         view["play_in"] = self.play_in_view(game) if view["play"] is not None or view["wait"] is not None else None
+        # When it starts: record it, or save its setup only, for a game Play or Record when it starts can start
+        view["setup_only"] = None if view["play"] is None and view["wait"] is None else views.setup_only_view(
+            self.setup_only_of(game), view["play"]["store"] if view["play"] is not None else None)
         if self.shortcuts is None:
             view["shortcut"] = None
         return view
@@ -545,10 +560,25 @@ class App:
         return view
 
     def do_compare(self, a: str, b: str) -> dict:
-        ea, eb = self.entry(a), self.entry(b)
+        """Two of a game's recordings or setup saves side by side (views.compare_view)."""
+        ea, eb = self.entry(a, saves=True), self.entry(b, saves=True)
         if ea.game_key != eb.game_key:
-            raise Gone("Those two recordings are of different games.")
+            raise Gone("Those two recordings are of different games." if ea.is_recording and eb.is_recording else
+                       "Those two are of different games.")
         return views.compare_view(ea, eb)
+
+    def do_setup(self, session: str) -> dict:
+        """A setup save's page (views.setup_view): the setup it holds, and what changed since the game's recording or
+        setup save before it (views.previous_kept). Gone for anything but a listed setup save."""
+        try:
+            found = self.entry(session, saves=True)
+        except Gone:
+            raise Gone(SAVE_GONE) from None
+        if not found.is_setup:
+            raise Gone(SAVE_GONE)
+        with self.lock:
+            entries = list(self.entries)
+        return views.setup_view(found, views.previous_kept(entries, found))
 
     def do_settings(self) -> dict:
         return views.settings_view(self.get_readiness(), str(self.sessions), self.runtime.get("version"),
@@ -577,19 +607,28 @@ class App:
         """Play (M6): record the installed store game the page names, from its start. The recorder asks for the relay
         for the game's folder, and once the prompt is answered and its checks have passed it says `launch`: only then
         does this window have Explorer open the game's store link (on_recorder), and the recorder waits for the game
-        the store starts. lag-doctor never starts the game itself."""
+        the store starts. lag-doctor never starts the game itself. For a game whose "When it starts" is "Save the setup
+        only" (setup_only_of), the recorder is a setup save's (setup_recorder): the same link and wait, then the setup
+        saved and nothing recorded."""
         entries, games = self.scan(), self.scan_games()
         found = views.installed_of(entries, game, games, self.scan_added(games))
         if found is None:
             raise Gone("That game is not installed any more, so lag-doctor cannot start it.")
         play = {"game": game, "title": found.game.title, "store": found.store_name}
+        choice = self.setup_only_of(game)
+        if choice is None:                       # the choices could not be read: recorded, and its screen says why
+            play["unread"] = True
+        if choice is True:
+            return self._start(lambda: self.setup_recorder(found.game.folder), play=dict(play, setup=True),
+                               link=found.game.link, folder=found.game.folder)
         return self._start(lambda: self.play_recorder(found.game.folder), play=play, link=found.game.link,
                            folder=found.game.folder)
 
     def do_wait(self, game: str) -> dict:
         """Record when it starts (screen 6): record a game the player starts themselves, from its start. The recorder
         waits on the game's folder (an added game's, or a recorded game's own) as Play's does, but no link is opened:
-        on "launch", the running screen asks the player to start the game now."""
+        on "launch", the running screen asks the player to start the game now. As Play's, it saves the game's setup
+        instead of recording it when the game's "When it starts" says so."""
         from lagdoctor import stores
         entries, games = self.scan(), self.scan_games()
         found = views.wait_of(entries, game, games, self.scan_added(games))
@@ -603,6 +642,11 @@ class App:
         if not there:
             raise Gone(f"That game's folder, {folder}, is not there any more, so lag-doctor cannot wait for it.")
         play = {"game": game, "title": name, "store": "", "self": True}
+        choice = self.setup_only_of(game)
+        if choice is None:                       # the choices could not be read: recorded, and its screen says why
+            play["unread"] = True
+        if choice is True:
+            return self._start(lambda: self.setup_recorder(folder), play=dict(play, setup=True), folder=folder)
         return self._start(lambda: self.play_recorder(folder), play=play, folder=folder)
 
     # ---------------------------------------------------------------- a game's desktop icon (app/shortcuts.py)
@@ -662,8 +706,8 @@ class App:
 
     def play_from_shortcut(self, game: str) -> dict:
         """What a game's desktop icon starts: Play for an installed store game, Record when it starts for an added game,
-        as the game's page would, resolved against the Library only (views.shortcut_of). Gone when the Library has no
-        such game any more."""
+        as the game's page would, resolved against the Library only (views.shortcut_of), and following its "When it
+        starts" as they do (a setup save, or a recording). Gone when the Library has no such game any more."""
         entries, games = self.scan(), self.scan_games()
         found = views.shortcut_of(entries, game, games, self.scan_added(games))
         if found is None:
@@ -872,6 +916,47 @@ class App:
                 self.log(f"saving the games' Play in settings: {exc}")
                 raise Gone(f"lag-doctor could not save the setting ({exc.strerror or exc}).") from None
         return {"game": game, "mode": mode}
+
+    # ---------------------------------------------------------------- When it starts (a game's setup saved only)
+
+    def setup_only_of(self, game: str) -> bool | None:
+        """Whether the game's "When it starts" is "Save the setup only" (app/setup_only.py): its Play, Record when it
+        starts and desktop icon then save its setup once it runs, and record nothing. None when the choices could not
+        be read at all: the game's page says so, and Play and the rest record it, as for a game never set."""
+        with self.setup_only_lock:
+            chosen, problems = setup_only.load(self.home)
+        if problems:
+            self.log("reading the games' When it starts choices: " + "; ".join(problems))
+        return None if chosen is None else game in chosen
+
+    def do_setup_only(self, game: str, on: bool) -> dict:
+        """Set a game's "When it starts": save its setup only (`on`), or record it, for a game Play or Record when it
+        starts can start."""
+        entries, games = self.scan(), self.scan_games()
+        view = views.game_view(entries, game, None, games, added=self.scan_added(games))
+        if view is None or (view["wait"] is None and view["play"] is None):
+            raise Gone("lag-doctor cannot start that game, so there is nothing to choose for when it starts: open it "
+                       "again from the Library.")
+        with self.setup_only_lock:
+            chosen, problems = setup_only.load(self.home)
+            chosen = set() if chosen is None else chosen        # unread: written anew, the old file moved aside
+            if on:
+                chosen.add(game)
+            else:
+                chosen.discard(game)
+            try:
+                setup_only.save(self.home, chosen, unread=bool(problems))
+            except OSError as exc:
+                self.log(f"saving the games' When it starts choices: {exc}")
+                raise Gone(f"lag-doctor could not save the choice ({exc.strerror or exc}).") from None
+        return {"game": game, "on": on}
+
+    def _running_refusal(self, recording: str, then: str) -> str | None:
+        """Why something must wait for this window's own recorder, under self.lock, or None when none runs: `recording`
+        (the words always said for a recording), or for a setup save, that one is being saved, then `then`."""
+        if self.rec_state is None or not self.rec_state.active:
+            return None
+        return SAVING_REFUSAL.format(then=then) if (self.rec_state.play or {}).get("setup") else recording
 
     def recording_now(self) -> bool:
         with self.lock:
@@ -1101,8 +1186,10 @@ class App:
         refuses there too. Called with fix_lock held, which _start looks at under the same self.lock: a recording either
         started before this looked (and refuses the change) or waits the change out."""
         with self.lock:
-            if self.rec_state is not None and self.rec_state.active:
-                return "A recording is running: apply or undo fixes once it has ended."
+            busy = self._running_refusal("A recording is running: apply or undo fixes once it has ended.",
+                                         "apply or undo fixes once it is done")
+            if busy is not None:
+                return busy
         why = self.other_recording("apply or undo fixes", "changed nothing", "changing a setting")
         if why is not None:
             return why
@@ -1146,7 +1233,9 @@ class App:
         entries, games = self.scan(), self.scan_games()
         mine = {e.id: e for e in views.game_entries(entries, game, games, self.scan_added(games))}
         if any(s not in mine for s in sessions):
-            raise Gone("Some of those recordings are no longer listed under this game: open its page again.")
+            raise Gone("Some of those recordings or setup saves are no longer listed under this game: open its page "
+                       "again." if any(e.is_setup for e in mine.values()) else
+                       "Some of those recordings are no longer listed under this game: open its page again.")
         return Trash(game=game, entries=tuple(mine[s] for s in sessions))
 
     def delete(self, req: bridge.Request, trash: "Trash") -> None:
@@ -1163,9 +1252,10 @@ class App:
             self.window.post(bridge.reply(req.id, error="Deleting recordings is not available in this window."))
             return
         with self.lock:
-            if self.rec_state is not None and self.rec_state.active:
-                self.window.post(bridge.reply(req.id, error="A recording is running: delete recordings once it has "
-                                                            "ended."))
+            busy = self._running_refusal("A recording is running: delete recordings once it has ended.",
+                                         "delete once it is done")
+            if busy is not None:
+                self.window.post(bridge.reply(req.id, error=busy))
                 return
         why_not = self.other_recording()
         if why_not is not None:
@@ -1183,9 +1273,10 @@ class App:
         with self.lock:
             if self.loaded is not None and self.loaded[0] in gone:
                 self.loaded = None
-        if not self.window.submit(lambda: self.deleted(trash.game, len(done), failed),
+        saves = sum(1 for e in done if e.is_setup)
+        if not self.window.submit(lambda: self.deleted(trash.game, len(done), failed, saves),
                                   lambda result, error: self.answer(req, result, error)):
-            self.window.post(bridge.reply(req.id, views.deleted_view(len(done), failed, True)))
+            self.window.post(bridge.reply(req.id, views.deleted_view(len(done), failed, True, saves)))
 
     def move(self, entries: tuple) -> tuple[list, list]:
         """delete's moves, one recording at a time: (those moved, [(those not, why)])."""
@@ -1196,7 +1287,8 @@ class App:
             folder = os.path.abspath(e.folder)
             why = target.local_problem(folder)
             if why is not None:
-                failed.append((e, f"lag-doctor deletes only recordings on this PC's own disks ({why})"))
+                failed.append((e, f"lag-doctor deletes only {'setup saves' if e.is_setup else 'recordings'} on "
+                                  f"this PC's own disks ({why})"))
                 continue
             try:
                 self.trash(folder, self.window.hwnd)
@@ -1239,7 +1331,7 @@ class App:
         return None if free else ("Another lag-doctor recording is running, in a terminal or from an earlier window: "
                                   f"{then} once it has ended.")
 
-    def deleted(self, game: str, done: int, failed: list) -> dict:
+    def deleted(self, game: str, done: int, failed: list, saves: int = 0) -> dict:
         """What the page says once recordings were deleted, and whether their game is still in the Library (said as
         listed when the listing cannot be read again: the page then shows the game's page, and says why not)."""
         try:
@@ -1248,7 +1340,7 @@ class App:
         except Exception as exc:  # noqa: BLE001 - the folders are gone: the page must hear so
             self.log(f"listing the games after a delete:\n{''.join(traceback.format_exception(exc))}")
             listed = True
-        return views.deleted_view(done, failed, listed)
+        return views.deleted_view(done, failed, listed, saves)
 
     def _start(self, argv: Callable[[], list[str]], *, play: dict | None = None, link: str | None = None,
                folder: str | None = None) -> dict:
@@ -1257,14 +1349,16 @@ class App:
             if self.mode is not None:               # Play in's own change of G-Helper's mode ends within its bounds
                 self.mode.idle.wait(max(0.0, deadline - time.monotonic()))
             with self.lock:
-                if self.rec_state is not None and self.rec_state.active:
-                    raise Gone("A recording is already running.")
+                busy = self._running_refusal("A recording is already running.", "try again once it is done")
+                if busy is not None:
+                    raise Gone(busy)
                 if self.fix_lock.locked():          # what it records first (the PC's settings) is being changed
                     if self.mode is not None and not self.mode.idle.is_set() and time.monotonic() < deadline:
                         continue                    # Play in's: wait it out
                     raise Gone("lag-doctor is changing a setting: record once it is done.")
                 rec = recording.Recorder(home=self.home, log=self.log, hwnd=lambda: self.window.hwnd,
                                          argv=argv(), launcher=self.launcher, folder=folder,
+                                         setup=bool((play or {}).get("setup")),
                                          post=lambda msg: self.window.call_soon(lambda: self.on_recorder(rec, msg)))
                 self.rec, self.rec_link = rec, link
                 self.rec_state = recording.RecordingState(keyed=self.start_key is not None, play=play)
@@ -1279,7 +1373,8 @@ class App:
                 self.log(f"starting the recorder: {exc}")
                 raise Gone(f"The recording could not start ({exc.strerror or exc}).") from None
             raise
-        self.log(f"recording: the recorder started, pid {rec.proc.pid}" + (" (Play)" if play else ""))
+        self.log(f"recording: the recorder started, pid {rec.proc.pid}" + (" (Play)" if play else "")
+                 + (", to save the setup only" if (play or {}).get("setup") else ""))
         return self.recording_view()
 
     def _running(self) -> recording.Recorder:

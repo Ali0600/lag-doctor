@@ -73,6 +73,16 @@ def recorder_argv(length_s: float | None = None, interpreter: Path | None = None
             f"{length if length_s is None else length_s:g}", *play]
 
 
+SETUP_HEAD = ["-B", "-E", "-s", "-m", "lagdoctor", "watch", "--control", "stdio", "--setup-only"]
+
+
+def setup_argv(folder: str, interpreter: Path | None = None) -> list[str]:
+    """The recorder's command line for a game whose "When it starts" is "Save the setup only" (DECISIONS 2026-12-08):
+    watch --setup-only waits on the game's install folder as Play's does (WAIT_S), then saves the setup and records
+    nothing, so it asks for no relay (no --elevate) and takes no key."""
+    return [str(interpreter or python()), *SETUP_HEAD, "--wait-folder", str(folder), "--wait-s", f"{WAIT_S:g}"]
+
+
 def _same_path(a: Any, b: Any) -> bool:
     return isinstance(a, str) and os.path.normcase(a) == os.path.normcase(str(b))
 
@@ -252,14 +262,16 @@ class Recorder:
 
     `launcher` raises the UAC prompt (elevation.launch_elevated), `hwnd()` names the window it belongs to, `sid()` is
     this account's SID and `snapshot()` every process (ntquery), for the recorder's create time. `folder`: Play's, the
-    install folder of the game the window chose, whose forms the relay's command must name (relay_problem)."""
+    install folder of the game the window chose, whose forms the relay's command must name (relay_problem). `setup`: a
+    setup save's recorder (setup_argv), which never needs the relay: a prompt it asks for is refused unraised."""
 
     def __init__(self, *, home: Path, post: Callable[[dict[str, Any]], None], log: Callable[[str], None],
                  hwnd: Callable[[], int | None], argv: list[str] | None = None, cwd: Path = ROOT,
                  launcher: Callable[..., Any] | None = None, sid: Callable[[], str] | None = None,
                  snapshot: Callable[[], dict[int, Any]] | None = None, interpreter: Path | None = None,
-                 folder: str | None = None) -> None:
+                 folder: str | None = None, setup: bool = False) -> None:
         self.folder = folder
+        self.setup = setup
         self.home = Path(home)
         self.post = post
         self.log = log
@@ -374,6 +386,10 @@ class Recorder:
                 self.cancel()
         self.post(msg)
         if t == "elevate":                      # after the message itself, so the screen says "asking" first
+            if self.setup:                      # a setup save records nothing that needs administrator rights
+                self.log("a setup save's recorder asked for the relay; lag-doctor raises no prompt for a setup save")
+                self._answer("refused", "elevate_refused", why="a setup save needs no administrator rights")
+                return
             if self.asked:
                 self.log("the recorder asked for the relay a second time; lag-doctor raises one prompt a recording")
                 self.send("elevate_refused", why="lag-doctor's window raises one prompt a recording")

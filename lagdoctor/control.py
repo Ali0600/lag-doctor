@@ -33,7 +33,9 @@ From the recorder (`from_recorder` checks them):
   mark         {at}                             the lag key, seconds from the start
   frames_lost  {why}                            frame timing stopped working
   stopping     {reason}                         the recording is stopping
-  saving       {frames}; saved {session}        the capture is being saved; it is on disk (its folder's name)
+  saving       {frames}; saved {session}        the capture is being saved; it is on disk (its folder's name). A
+                                                setup save (watch --setup-only) sends them too, frames 0, and no
+                                                recording, start_key or stopping: done's completed once it is saved
   say          {text}                           a line watch said, in plain words
   done         {reason, code, session}          the end: one of REASONS, watch's exit code, the session or null
 From the window (`from_app` checks them):
@@ -234,6 +236,10 @@ def done_reason(code: int, seen: set[str] | frozenset[str], stopped_by: str, *, 
     from lagdoctor.capture import session as sess
     if failed:
         return "failed"
+    if "recording" not in seen and "saving" in seen:
+        # A setup save (watch --setup-only), which records nothing: done once its folder is written; nothing is kept
+        # when the write fails.
+        return "completed" if code == 0 and "saved" in seen else "failed"
     if code == 0:
         # A recording that stopped by itself completed: its duration, the start key's window, or no press in time
         # (then all of it was analysed). The app tells the last two apart by the "stopping" reason it was sent

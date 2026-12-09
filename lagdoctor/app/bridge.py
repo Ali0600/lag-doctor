@@ -114,6 +114,8 @@ REQUESTS = {
     "remove_game": {"game": _game},                   # take a game added by hand out of the Library
     "rename_game": {"game": _game, "name": _name},    # change the name a game added by hand shows by
     "play_in": {"game": _game, "mode": _play_mode},   # the G-Helper mode a game is played in ("" leaves it as it is)
+    "setup_only": {"game": _game, "on": _flag},       # When it starts: save the game's setup only (on), or record it
+    "setup": {"session": _session},                   # a setup save's page: its setup and what changed since
     "delete_recordings": {"game": _game, "sessions": _sessions},    # recordings of that game, to the Recycle Bin
     "plan_fix": {"session": _session, "finding": _count, "fix": _count},   # what Apply would change, by its place
     "apply_fix": {"plan": _plan},                     # make the change Apply showed

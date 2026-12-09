@@ -66,12 +66,13 @@ def test_the_window_opens_on_the_library_and_lists_each_recorded_game_once(run):
 @pytest.mark.needs("webview2")
 def test_under_the_tests_the_window_opens_and_stays_off_every_monitor(run):
     """laglab/out_of_sight.py: the window never covers the owner's screen while the tests run, where it opens nor
-    where it shows again after Play minimized it (twice), and has no taskbar button a click could bring to the front
-    (WS_EX_NOACTIVATE). Every rectangle is Windows' own, in the harness's pixels."""
+    where it shows again after Play minimized it (three times: two recordings and a setup save), and has no taskbar
+    button a click could bring to the front (WS_EX_NOACTIVATE). Every rectangle is Windows' own, in the harness's
+    pixels."""
     _ok(run)
     assert run["window_ex_style"] & 0x08000000                            # WS_EX_NOACTIVATE, from winuser.h
     screens = run["monitors"]
-    assert screens and len(run["window_rects"]) == 3
+    assert screens and len(run["window_rects"]) == 4
     for left, top, right, bottom in run["window_rects"]:
         assert right - left > 300 and bottom - top > 200                 # a shown window, not a minimized one's stub
         assert not [m for m in screens if left < m[2] and right > m[0] and top < m[3] and bottom > m[1]], (
@@ -207,6 +208,33 @@ def test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_
 
 
 @pytest.mark.needs("webview2")
+def test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice(run):
+    from lagdoctor.app import setup_only
+    _ok(run)
+    record, setup = views.no_recordings(False, "wait")["record"], views.no_recordings(False, "wait")["setup"]
+    # setup-only.json could not be read: said under the picker, which reads Record it, and the page as a recording's.
+    unread = run["starts_unread"]
+    assert unread["value"] == "record" and unread["label"] == "Record when it starts" and unread["none"] == record
+    assert unread["note"] == views.SETUP_ONLY_UNREAD.format(button="Record when it starts") and not unread["error"]
+    # A choice the app refused went back, said, with the wait's button on.
+    refused = run["starts_refused"]
+    assert refused["value"] == "record" and refused["error"] and refused["wait_off"] is False
+    assert refused["label"] == "Record when it starts" and refused["none"] == record
+    assert run["starts_pending"] is True                  # the wait's button is off while a choice is being saved
+    # Saved: the button, the card and the "No recordings" line read as a save, and the note went; drawn again, the same.
+    saved = run["starts_setup"]
+    assert saved == {"value": "setup", "label": views.SETUP_ONLY_WAIT_LABEL, "wait_off": False, "none": setup,
+                     "text": views.setup_only_view(True, None)["text"], "note": None, "error": False}
+    assert run["starts_setup_again"] == saved
+    # Picked back: as before, its wait's words the card had.
+    assert run["starts_record"] == dict(saved, value="record", label="Record when it starts", none=record,
+                                        text=unread["text"])
+    assert run["starts_wait_refused"] is False and run["starts_wait_pending"] is True
+    assert setup_only.load(Path(run["_home"]))[0] is not None         # written anew, the unread one moved aside
+    assert len(list(Path(run["_home"]).glob("setup-only.unread-*.json"))) == 1
+
+
+@pytest.mark.needs("webview2")
 def test_an_added_game_is_renamed_in_place_and_its_new_name_shows_as_text(run):
     _ok(run)
     assert run["rename_offered"] == app_demo.MARKUP_ADDED            # the name it has, to change
@@ -227,9 +255,61 @@ def test_picked_recordings_are_deleted_with_a_second_click_into_the_recycle_bin(
     assert run["delete_armed"] == "Click again to move it to the Recycle Bin"
     assert run["delete_trashed"] == [[str(home / "sessions" / old), True]]       # its full path; owned by the window
     d = run["deleted"]
-    assert d["said"] == views.DELETED_ONE and d["name"] == "Demo Racer" and len(d["rows"]) == 1 and old not in d["rows"]
+    assert d["said"] == views.DELETED_ONE and d["name"] == "Demo Racer" and len(d["rows"]) == 2 and old not in d["rows"]
+    assert any(sid.startswith("20261031-") for sid in d["rows"])     # the demo's setup save, not picked, stays
     assert not (home / "sessions" / old).exists() and (home / "bin" / old / "capture.ldcap.json.gz").is_file()
     assert run["said_after_back"] is False                           # said once, not again on Back
+
+
+@pytest.mark.needs("webview2")
+def test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since(run):
+    from lagdoctor.app import library, setup_only
+    from lagdoctor.report import summary
+    _ok(run)
+    home = Path(run["_home"])
+    racer = next(g for g in app_demo.INSTALLED if g.title == "Demo Racer")
+    # Its page lists the demo's own setup save among the recordings, badged, with no figures, and offers the choice.
+    offered = run["setup_offered"]
+    assert offered["value"] == "record" and offered["options"] == views.SETUP_ONLY_CHOICES
+    assert "Ctrl+Alt+S" in offered["text"] and offered["rows"] == [["31 Oct 2026, 20:00", "-", views.SETUP_SAVED, "-",
+                                                                    "-", "-", "-"]]
+    # Picked: kept in setup-only.json, and the card's words follow it.
+    chosen = run["setup_chosen"]
+    assert chosen["kept"] == [library.game_id(f"store:{racer.store}:{racer.id}")]
+    assert chosen["text"] == views.setup_only_view(True, "Steam")["text"]
+    # Play opened the store link as before, raised no prompt, and its end offers the save's page, not results.
+    assert run["setup_links"] == [racer.link] and run["setup_prompts"] == 0
+    assert run["setup_bar"] == "Saving the setup"                     # the bar back to it says what runs
+    done = run["setup_done"]
+    assert done["title"] == "Setup saved" and done["detail"] == "Saved the setup of Demo Racer." and not done["results"]
+    assert done["bar"] == "Setup saved"
+    rep = run["setup_report"]
+    assert done["session"] == rep["setup_session"] and rep["prompt"] is None and rep["got"] == []
+    folder = home / "sessions" / done["session"]
+    assert sorted(p.name for p in folder.iterdir()) == [summary.SUMMARY_NAME]
+    assert summary.read(folder)["kind"] == summary.SETUP_KIND
+    assert setup_only.load(home)[0] == set(chosen["kept"])
+    # Its page: the setup it holds, and what changed since the recording left (3 Nov), whose fan fix it predates.
+    page = run["setup_page"]
+    assert page["title"] == "Demo Racer" and page["made"] == 0 and page["pwned"] is False
+    rows = dict(page["rows"])
+    assert rows["Windows"] == "Windows 11 Home 25H2, build 26200.4321" and rows["Drop-in files"] == "none found"
+    assert "Your note" not in rows and "Frames timed" not in rows
+    assert page["since"][0] == "Since the game's previous recording (3 Nov 2026, 21:00). What changed:"
+    assert [x.split(":")[0] for x in page["since"][1:]] == ["Drop-in files", "Unreal settings files"]
+    # Compare takes the save and that recording: the save's side has a verdict of its own and no figures.
+    cmp = run["setup_compare"]
+    assert cmp["what"] == views.COMPARE_WHAT[1] and cmp["conditions"] == views.COMPARE_CONDITIONS[1]
+    assert "Frames timed" not in cmp["differs"]                       # a save timed no frames: nothing to set beside
+    table = {r[0]: r[1:] for r in cmp["rows"]}
+    assert table["Verdict"] == [views.SETUP_SAVED, "No lag found"] and table["Average FPS"][0] == "-"
+    assert {"Drop-in files", "Unreal settings files"} <= set(cmp["differs"])
+    # The demo's own save is the game's first: nothing before it.
+    assert run["setup_first"] == views.SINCE_FIRST.format(program="demoracer.exe")
+    # A game known only from a save that names no store: its tile names none, its page lists the save below its line
+    # and says nothing of recording it "again".
+    assert run["kite_tile"] == "not recorded yet"
+    assert run["kite_page"] == {"none": views.NO_RECORDINGS_SAVES, "note": views.PLAY_NOTE_SAVES, "saves": 1}
 
 
 @pytest.mark.needs("webview2")
@@ -364,11 +444,13 @@ def test_record_runs_a_recording_the_window_follows_with_the_game_named_as_text(
     assert re.fullmatch(r"\d\d:\d\d of 10:00", r["clock"]) and "Ctrl+Alt+L" in r["detail"] and r["bar"] is True
     d = run["rec_done"]
     assert d["title"] == "Recorded" and d["bar"] is False and "Lag marked 2 times." in d["notes"]
+    assert d["again"] == "Record again"                  # views.again_label's, the same again
     assert run["rec_results"] == app_demo.MARKUP_TITLE
     # The harness's window is never the one in front: the prompt knocks and flashes, and so does the end.
     assert run["rec_played"] == ["ask", "ready", "start", "mark", "mark", "done"]
     assert run["rec_flashes"] == [True, False, True]     # the prompt's, stopped once it was answered, and the end's
-    assert run["bar_after_reload"] == "Recording ended"  # a page loaded again after the end still leads back to it
+    # A page loaded again after the end still leads back to it: the last to end was the setup save, so it says so.
+    assert run["bar_after_reload"] == "Setup saved"
     assert run["rec_older_view"] == {"title": "Recorded", "bar": False}       # an older view changes nothing
     # Ended while the player was in the Library: the bar led back to the end, and the Library was asked again.
     assert run["rec_left_for_the_library"] == {"library_asked_again": 1, "bar": "Recording ended"}
@@ -655,6 +737,21 @@ def test_only_a_folder_holding_its_capture_is_a_recording_the_page_can_ask_for(t
     for sid in (gone.name, check.name, "20261106-000000-never"):
         with pytest.raises(Gone):
             app.entry(sid)
+    # A setup save (watch --setup-only) is no recording: Results, its moments and its report never take one; Compare,
+    # Delete and its own page do (saves=True), and only one holding no capture is a save.
+    save = sessions / "20261107-100000-demoracer"
+    save.mkdir()
+    (save / summary.SUMMARY_NAME).write_text(json.dumps({"schema": summary.SCHEMA, "kind": "setup"}), encoding="utf-8")
+    with pytest.raises(Gone):
+        app.entry(save.name)
+    assert app.entry(save.name, saves=True).is_setup
+    for sid in (gone.name, check.name):
+        with pytest.raises(Gone):
+            app.entry(sid, saves=True)
+    (save / "capture.ldcap.json.gz").write_bytes(b"")              # a "setup" beside a capture is neither
+    app.entries = []
+    with pytest.raises(Gone):
+        app.entry(save.name, saves=True)
 
 
 class _FakeWindow:

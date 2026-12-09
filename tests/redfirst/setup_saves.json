@@ -1,0 +1,1634 @@
+[
+ {
+  "name": "cli: a console setup save prepares chimes",
+  "file": "lagdoctor/cli.py",
+  "old": "    quiet = getattr(args, \"no_sound\", False) or getattr(args, \"setup_only\", False)\n",
+  "new": "    quiet = getattr(args, \"no_sound\", False)\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_console_setup_save_prepares_no_chimes"
+  ]
+ },
+ {
+  "name": "cli: --setup-only without --wait-folder taken",
+  "file": "lagdoctor/cli.py",
+  "old": "    if setup_only and getattr(args, \"wait_folder\", None) is None:\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_setup_only_goes_with_wait_folder_and_is_refused_before_anything_starts"
+  ]
+ },
+ {
+  "name": "cli: a setup save records",
+  "file": "lagdoctor/cli.py",
+  "old": "            if setup_only:            # no PresentMon",
+  "new": "            if False:            # no PresentMon",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "cli: a setup save holds no capture lock",
+  "file": "lagdoctor/cli.py",
+  "old": "    if not _take_lock(lock, say):\n        return EXIT_BUSY\n    relay = None\n",
+  "new": "    if setup_only:\n        return _setup_only(args, say=say, cancel=cancel, observers=observers)\n    if not _take_lock(lock, say):\n        return EXIT_BUSY\n    relay = None\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "cli: a game already running is waited past",
+  "file": "lagdoctor/cli.py",
+  "old": "    if code is not None:\n        return code\n    _check_cancel(cancel)\n    target, code = _play_wait(",
+  "new": "    _check_cancel(cancel)\n    target, code = _play_wait(",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_is_cancelled_in_its_wait_and_refused_for_a_game_already_running"
+  ]
+ },
+ {
+  "name": "cli: the wait never hears the window's cancel",
+  "file": "lagdoctor/cli.py",
+  "old": "_play_wait(folder, forms, looked, wait_s, None, say=say, cancel=cancel, observers=observers,",
+  "new": "_play_wait(folder, forms, looked, wait_s, None, say=say, cancel=None, observers=observers,",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_is_cancelled_in_its_wait_and_refused_for_a_game_already_running"
+  ]
+ },
+ {
+  "name": "cli: the setup read for no game",
+  "file": "lagdoctor/cli.py",
+  "old": "        inv = sess._collect_inventory(target)        # with running process names",
+  "new": "        inv = sess._collect_inventory(None)        # with running process names",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "cli: a setup that cannot be read raises",
+  "file": "lagdoctor/cli.py",
+  "old": "    except Exception as exc:  # noqa: BLE001 - a setup that cannot be read is said, and nothing is kept",
+  "new": "    except ValueError as exc:  # noqa: BLE001 - a setup that cannot be read is said, and nothing is kept",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why"
+  ]
+ },
+ {
+  "name": "cli: the save written in place, not moved over it",
+  "file": "lagdoctor/cli.py",
+  "old": "        _write_json(out_dir / summary.SUMMARY_NAME, data)\n",
+  "new": "        (out_dir / summary.SUMMARY_NAME).write_text(json.dumps(data, indent=1), encoding=\"utf-8\")\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why"
+  ]
+ },
+ {
+  "name": "cli: a failed write leaves its folder",
+  "file": "lagdoctor/cli.py",
+  "old": "        _discard_setup(out_dir, summary.SUMMARY_NAME)\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why"
+  ]
+ },
+ {
+  "name": "cli: a failed write leaves its temporary file",
+  "file": "lagdoctor/cli.py",
+  "old": "    for left in (out_dir / name, out_dir / (name + \".tmp\")):",
+  "new": "    for left in (out_dir / name,):",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why"
+  ]
+ },
+ {
+  "name": "cli: saving never said",
+  "file": "lagdoctor/cli.py",
+  "old": "    observers.event(\"saving\", frames=0)\n",
+  "new": "",
+  "tests": [
+   "tests/test_watch_folder.py::test_the_window_hears_a_setup_save_end_as_completed_with_its_session",
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "cli: saved never said",
+  "file": "lagdoctor/cli.py",
+  "old": "    observers.event(\"saved\", session=out_dir.name)\n    say(f\"Saved this PC",
+  "new": "    say(f\"Saved this PC",
+  "tests": [
+   "tests/test_watch_folder.py::test_the_window_hears_a_setup_save_end_as_completed_with_its_session",
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "cli: the save's line names nothing",
+  "file": "lagdoctor/cli.py",
+  "old": "    say(f\"Saved this PC's setup for {data.get('game') or target.get('name')} ({out_dir.name}).\")",
+  "new": "    say(\"Saved.\")",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "summary: build() writes a setup save",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    if kind not in RECORDED_KINDS:\n",
+  "new": "    if kind not in KINDS:\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone"
+  ]
+ },
+ {
+  "name": "summary: read() refuses a setup save",
+  "file": "lagdoctor/report/summary.py",
+  "old": "KINDS = RECORDED_KINDS + (SETUP_KIND,)",
+  "new": "KINDS = RECORDED_KINDS",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone",
+   "tests/test_app_views.py::test_a_setup_save_is_listed_under_its_game_beside_its_recordings_and_leaves_the_tiles_to_them"
+  ]
+ },
+ {
+  "name": "summary: a save's refresh rate not its screen's",
+  "file": "lagdoctor/report/summary.py",
+  "old": "        \"refresh_hz\": number(refresh_hz(cap)),\n",
+  "new": "        \"refresh_hz\": None,\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone",
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "summary: a save says nothing of its frames",
+  "file": "lagdoctor/report/summary.py",
+  "old": "        \"frames_measured\": False,\n",
+  "new": "        \"frames_measured\": None,\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone",
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "summary: a save keeps no record of the PC",
+  "file": "lagdoctor/report/summary.py",
+  "old": "        PC_KEY: pc_facts(inv),\n    }\n\n\ndef read(",
+  "new": "        PC_KEY: None,\n    }\n\n\ndef read(",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone",
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "summary: a save keeps no game files",
+  "file": "lagdoctor/report/summary.py",
+  "old": "        **game_files(inv),\n        PC_KEY: pc_facts(inv),\n",
+  "new": "        PC_KEY: pc_facts(inv),\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone",
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "control: a setup save ends as stopped",
+  "file": "lagdoctor/control.py",
+  "old": "    if \"recording\" not in seen and \"saving\" in seen:\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_how_a_setup_save_ended_is_told_apart_from_a_recording",
+   "tests/test_watch_folder.py::test_the_window_hears_a_setup_save_end_as_completed_with_its_session"
+  ]
+ },
+ {
+  "name": "control: a failed setup save reads as saved",
+  "file": "lagdoctor/control.py",
+  "old": "        return \"completed\" if code == 0 and \"saved\" in seen else \"failed\"\n",
+  "new": "        return \"completed\"\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_how_a_setup_save_ended_is_told_apart_from_a_recording"
+  ]
+ },
+ {
+  "name": "setup_only: any text read as a game",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "        if not isinstance(game, str) or not bridge.GAME_ID.fullmatch(game):\n",
+  "new": "        if not isinstance(game, str):\n",
+  "tests": [
+   "tests/test_setup_only.py::test_entries_that_are_not_a_game_are_left_out_and_named"
+  ]
+ },
+ {
+  "name": "setup_only: no bound on the games read",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "        if len(out) >= MAX_GAMES:\n",
+  "new": "        if False:\n",
+  "tests": [
+   "tests/test_setup_only.py::test_at_most_its_bound_is_read"
+  ]
+ },
+ {
+  "name": "setup_only: a file of any size read",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "        data = stores.read_bytes(path, MAX_BYTES)\n",
+  "new": "        data = stores.read_bytes(path, 1 << 30)\n",
+  "tests": [
+   "tests/test_setup_only.py::test_at_most_its_bound_is_read"
+  ]
+ },
+ {
+  "name": "setup_only: another version read",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "doc.get(\"version\") != VERSION or not isinstance(doc.get(\"games\"), list)",
+  "new": "not isinstance(doc.get(\"games\"), list)",
+  "tests": [
+   "tests/test_setup_only.py::test_a_file_lag_doctor_did_not_write_is_said_and_read_as_none"
+  ]
+ },
+ {
+  "name": "setup_only: a home off the local disks written",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "    if why is not None:\n        raise OSError(0, why)\n",
+  "new": "    if False:\n        raise OSError(0, why)\n",
+  "tests": [
+   "tests/test_setup_only.py::test_a_home_off_the_local_disks_is_refused_and_nothing_is_written"
+  ]
+ },
+ {
+  "name": "setup_only: anything written as a game",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "    kept = sorted(g for g in games if isinstance(g, str) and bridge.GAME_ID.fullmatch(g))\n",
+  "new": "    kept = sorted(games)\n",
+  "tests": [
+   "tests/test_setup_only.py::test_only_games_are_written_and_at_most_its_bound"
+  ]
+ },
+ {
+  "name": "setup_only: no bound on the games written",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "\"games\": kept[:MAX_GAMES]}",
+  "new": "\"games\": kept}",
+  "tests": [
+   "tests/test_setup_only.py::test_only_games_are_written_and_at_most_its_bound"
+  ]
+ },
+ {
+  "name": "setup_only: an unread file overwritten",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "    if unread and os.path.lexists(path):\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_setup_only.py::test_a_file_that_held_something_left_out_is_moved_aside_before_the_new_one_replaces_it"
+  ]
+ },
+ {
+  "name": "setup_only: written in place",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "    os.replace(temp, path)\n",
+  "new": "    path.write_bytes(temp.read_bytes())\n",
+  "tests": [
+   "tests/test_setup_only.py::test_choices_saved_are_read_back_and_none_are_there_at_first"
+  ]
+ },
+ {
+  "name": "library: a setup beside a capture is a save",
+  "file": "lagdoctor/app/library.py",
+  "old": "        return self.kind == summary_mod.SETUP_KIND and not self.capture.is_file()\n",
+  "new": "        return self.kind == summary_mod.SETUP_KIND\n",
+  "tests": [
+   "tests/test_app_views.py::test_only_a_setup_summary_with_no_capture_beside_it_is_a_save"
+  ]
+ },
+ {
+  "name": "library: a save joins no store game",
+  "file": "lagdoctor/app/library.py",
+  "old": "        if not e.is_kept:\n            continue\n        found = _holder(e, usable)\n",
+  "new": "        if not e.is_recording:\n            continue\n        found = _holder(e, usable)\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_save_is_listed_under_its_game_beside_its_recordings_and_leaves_the_tiles_to_them"
+  ]
+ },
+ {
+  "name": "views: a save never listed under its game",
+  "file": "lagdoctor/app/views.py",
+  "old": "        tiles[gid].saves.append(e)\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_save_is_listed_under_its_game_beside_its_recordings_and_leaves_the_tiles_to_them"
+  ]
+ },
+ {
+  "name": "views: a game known only from its saves never listed",
+  "file": "lagdoctor/app/views.py",
+  "old": "            rest.append(tiles[gid])\n",
+  "new": "            pass\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_recorded"
+  ]
+ },
+ {
+  "name": "views: saves after the recordings, whatever their dates",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return sorted(self.recs + self.saves, key=_sort_key, reverse=True)\n",
+  "new": "        return self.recs + self.saves\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_save_is_listed_under_its_game_beside_its_recordings_and_leaves_the_tiles_to_them"
+  ]
+ },
+ {
+  "name": "views: a save's row as a recording's",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"sessions\": [_session_row(e, last_id) if e.is_recording else _save_row(e) for e in found.kept],",
+  "new": "\"sessions\": [_session_row(e, last_id) for e in found.kept],",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_save_is_listed_under_its_game_beside_its_recordings_and_leaves_the_tiles_to_them"
+  ]
+ },
+ {
+  "name": "views: Delete takes no save",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return found.kept if found is not None else []\n",
+  "new": "    return found.recs if found is not None else []\n",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_save_is_listed_under_its_game_beside_its_recordings_and_leaves_the_tiles_to_them",
+   "tests/test_app_setup_saves.py::test_a_saves_page_compare_and_delete_take_it_and_results_never_do"
+  ]
+ },
+ {
+  "name": "views: a save-only game's program unnamed in the Library",
+  "file": "lagdoctor/app/views.py",
+  "old": "else g.saves[0].exe_name if g.saves else None),",
+  "new": "else None),",
+  "tests": [
+   "tests/test_app_views.py::test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_recorded"
+  ]
+ },
+ {
+  "name": "views: a save-only game's page names no program or store",
+  "file": "lagdoctor/app/views.py",
+  "old": "    newest = latest or (found.saves[0] if found.saves else None)",
+  "new": "    newest = latest",
+  "tests": [
+   "tests/test_app_views.py::test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_recorded"
+  ]
+ },
+ {
+  "name": "views: the entry before a save of any game",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_kept), None)\n",
+  "new": "    return next((e for e in entries[at + 1:] if e.is_kept), None)\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_entry_before_a_save_is_a_recording_or_a_save_and_before_a_recording_a_recording"
+  ]
+ },
+ {
+  "name": "views: the entry before a save is a recording only",
+  "file": "lagdoctor/app/views.py",
+  "old": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_kept), None)\n",
+  "new": "    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording), None)\n",
+  "tests": [
+   "tests/test_app_views.py::test_the_entry_before_a_save_is_a_recording_or_a_save_and_before_a_recording_a_recording"
+  ]
+ },
+ {
+  "name": "views: a previous save named a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "    head = f\"{SINCE_HEAD[previous.is_setup]} ({when_text(previous.started)})\"",
+  "new": "    head = f\"{SINCE_HEAD[False]} ({when_text(previous.started)})\"",
+  "tests": [
+   "tests/test_app_views.py::test_since_is_worded_by_whether_each_side_is_a_setup_save"
+  ]
+ },
+ {
+  "name": "views: a save without its record named a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "        text.append(SINCE_OLDER_SAVE if previous.is_setup else SINCE_OLDER)\n",
+  "new": "        text.append(SINCE_OLDER)\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_is_worded_by_whether_each_side_is_a_setup_save"
+  ]
+ },
+ {
+  "name": "views: a save's unread record named a recording's",
+  "file": "lagdoctor/app/views.py",
+  "old": "        text.append(SINCE_UNREAD_SAVE if entry.is_setup else SINCE_UNREAD)\n",
+  "new": "        text.append(SINCE_UNREAD)\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_is_worded_by_whether_each_side_is_a_setup_save"
+  ]
+ },
+ {
+  "name": "views: nothing changed beside a save in recordings' words",
+  "file": "lagdoctor/app/views.py",
+  "old": "        text.append(SINCE_NOTHING_SAVED if previous.is_setup or entry.is_setup else SINCE_NOTHING)\n",
+  "new": "        text.append(SINCE_NOTHING)\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_is_worded_by_whether_each_side_is_a_setup_save"
+  ]
+ },
+ {
+  "name": "views: two recordings' nothing changed in a save's words",
+  "file": "lagdoctor/app/views.py",
+  "old": "        text.append(SINCE_NOTHING_SAVED if previous.is_setup or entry.is_setup else SINCE_NOTHING)\n",
+  "new": "        text.append(SINCE_NOTHING_SAVED)\n",
+  "tests": [
+   "tests/test_app_views.py::test_since_is_worded_by_whether_each_side_is_a_setup_save"
+  ]
+ },
+ {
+  "name": "views: a save's page shows the note, frames timed and length",
+  "file": "lagdoctor/app/views.py",
+  "old": "            if c[\"name\"] not in NOT_SETUP_ROWS]",
+  "new": "            ]",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_since"
+  ]
+ },
+ {
+  "name": "views: a first save's page says nothing of what came before",
+  "file": "lagdoctor/app/views.py",
+  "old": "{\"text\": SINCE_FIRST.format(program=entry.exe_name or entry.game), \"changes\": []}}",
+  "new": "None}",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_since"
+  ]
+ },
+ {
+  "name": "views: Compare gives a save a verdict",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return SETUP_SAVED if e.is_setup else lag_text(n[\"lag_type\"])\n",
+  "new": "        return lag_text(n[\"lag_type\"])\n",
+  "tests": [
+   "tests/test_app_views.py::test_compare_with_a_setup_save_reads_setup_saved_and_names_no_better_side"
+  ]
+ },
+ {
+  "name": "views: Compare calls a save a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"what\": COMPARE_WHAT[a.is_setup + b.is_setup]",
+  "new": "\"what\": COMPARE_WHAT[0]",
+  "tests": [
+   "tests/test_app_views.py::test_compare_with_a_setup_save_reads_setup_saved_and_names_no_better_side"
+  ]
+ },
+ {
+  "name": "views: a save's running screen worded as a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if setup and state.phase in SETUP_TITLES:\n",
+  "new": "        if False:\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_is_worded_as_a_save_and_its_end_names_its_session"
+  ]
+ },
+ {
+  "name": "views: a save's end worded as a recording's",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if setup and state.reason in SETUP_ENDS:\n",
+  "new": "        if False:\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_is_worded_as_a_save_and_its_end_names_its_session"
+  ]
+ },
+ {
+  "name": "views: a save's end leads to no page of its own",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"wait\": by_hand, **({\"setup\": True} if setup else {})}",
+  "new": "\"wait\": by_hand}",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_is_worded_as_a_save_and_its_end_names_its_session",
+   "tests/test_app_setup_saves.py::test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recording_otherwise"
+  ]
+ },
+ {
+  "name": "views: the wait's button keeps its label for a save",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"label\": SETUP_ONLY_WAIT_LABEL if wait else None}",
+  "new": "\"label\": None}",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_added_games_choice_words_its_wait_and_its_button"
+  ]
+ },
+ {
+  "name": "views: a save's wait worded as Play's",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"text\": SETUP_ONLY_WAIT.format(wait=_length_words(PLAY_WAIT_S)) if wait else\n            SETUP_ONLY_PLAY",
+  "new": "\"text\": SETUP_ONLY_PLAY",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_added_games_choice_words_its_wait_and_its_button"
+  ]
+ },
+ {
+  "name": "recording: a setup save asks for the relay",
+  "file": "lagdoctor/app/recording.py",
+  "old": "\"stdio\", \"--setup-only\"]",
+  "new": "\"stdio\", \"--elevate\", \"--setup-only\"]",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_waits_for_the_game_as_play_does_and_asks_for_no_prompt_or_key"
+  ]
+ },
+ {
+  "name": "recording: a setup save waits its own time",
+  "file": "lagdoctor/app/recording.py",
+  "old": "*SETUP_HEAD, \"--wait-folder\", str(folder), \"--wait-s\", f\"{WAIT_S:g}\"]",
+  "new": "*SETUP_HEAD, \"--wait-folder\", str(folder)]",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_waits_for_the_game_as_play_does_and_asks_for_no_prompt_or_key"
+  ]
+ },
+ {
+  "name": "recording: a setup save's prompt raised",
+  "file": "lagdoctor/app/recording.py",
+  "old": "            if self.setup:                      # a setup save",
+  "new": "            if False:                      # a setup save",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_saves_recorder_refuses_a_prompt_without_raising_one"
+  ]
+ },
+ {
+  "name": "app: Results take a setup save",
+  "file": "lagdoctor/app/main.py",
+  "old": "(found.is_recording or (saves and found.is_setup))",
+  "new": "(found.is_recording or found.is_setup)",
+  "tests": [
+   "tests/test_app_page.py::test_only_a_folder_holding_its_capture_is_a_recording_the_page_can_ask_for"
+  ]
+ },
+ {
+  "name": "app: Compare takes no save",
+  "file": "lagdoctor/app/main.py",
+  "old": "        ea, eb = self.entry(a, saves=True), self.entry(b, saves=True)\n",
+  "new": "        ea, eb = self.entry(a), self.entry(b)\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_saves_page_compare_and_delete_take_it_and_results_never_do"
+  ]
+ },
+ {
+  "name": "app: a recording shown as a save",
+  "file": "lagdoctor/app/main.py",
+  "old": "        if not found.is_setup:\n            raise Gone(SAVE_GONE)\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_saves_page_compare_and_delete_take_it_and_results_never_do"
+  ]
+ },
+ {
+  "name": "app: a save's page set beside nothing",
+  "file": "lagdoctor/app/main.py",
+  "old": "        return views.setup_view(found, views.previous_kept(entries, found))\n",
+  "new": "        return views.setup_view(found, None)\n",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "app: the choice kept for a game nothing starts",
+  "file": "lagdoctor/app/main.py",
+  "old": "        if view is None or (view[\"wait\"] is None and view[\"play\"] is None):\n",
+  "new": "        if view is None:\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_the_choice_is_offered_only_for_a_game_lag_doctor_can_start"
+  ]
+ },
+ {
+  "name": "app: a choice not saved said as saved",
+  "file": "lagdoctor/app/main.py",
+  "old": "                raise Gone(f\"lag-doctor could not save the choice ({exc.strerror or exc}).\") from None\n",
+  "new": "                pass\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_choice_that_cannot_be_saved_is_said"
+  ]
+ },
+ {
+  "name": "app: the choice never turned off",
+  "file": "lagdoctor/app/main.py",
+  "old": "                chosen.discard(game)\n",
+  "new": "                pass\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_games_page_offers_the_choice_and_keeps_what_the_player_picks"
+  ]
+ },
+ {
+  "name": "app: no game's setup saved",
+  "file": "lagdoctor/app/main.py",
+  "old": "        return None if chosen is None else game in chosen\n",
+  "new": "        return False\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recording_otherwise",
+   "tests/test_app_setup_saves.py::test_a_games_page_offers_the_choice_and_keeps_what_the_player_picks"
+  ]
+ },
+ {
+  "name": "app: the page shows no choice",
+  "file": "lagdoctor/app/main.py",
+  "old": "        view[\"setup_only\"] = None if view[\"play\"] is None and view[\"wait\"] is None else",
+  "new": "        view[\"setup_only\"] = None if True else",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_games_page_offers_the_choice_and_keeps_what_the_player_picks"
+  ]
+ },
+ {
+  "name": "app: Play records whatever the choice",
+  "file": "lagdoctor/app/main.py",
+  "old": "        if choice is True:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
+  "new": "        if False:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recording_otherwise"
+  ]
+ },
+ {
+  "name": "app: Record when it starts records whatever the choice",
+  "file": "lagdoctor/app/main.py",
+  "old": "        if choice is True:\n            return self._start(lambda: self.setup_recorder(folder)",
+  "new": "        if False:\n            return self._start(lambda: self.setup_recorder(folder)",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_added_games_choice_words_its_wait_and_its_button"
+  ]
+ },
+ {
+  "name": "app: a save's recorder may raise a prompt",
+  "file": "lagdoctor/app/main.py",
+  "old": "                                         setup=bool((play or {}).get(\"setup\")),\n",
+  "new": "                                         setup=False,\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recording_otherwise",
+   "tests/test_app_setup_saves.py::test_an_added_games_choice_words_its_wait_and_its_button"
+  ]
+ },
+ {
+  "name": "app: Play's save worded as a recording",
+  "file": "lagdoctor/app/main.py",
+  "old": "play=dict(play, setup=True),\n                               link=found.game.link",
+  "new": "play=play,\n                               link=found.game.link",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_play_starts_a_setup_save_for_a_game_whose_choice_says_so_and_a_recording_otherwise"
+  ]
+ },
+ {
+  "name": "app: a save's end puts Play in's mode back at once",
+  "file": "lagdoctor/app/main.py",
+  "old": "                self.mode.ended(rec, state.game_pid, state.game, state.reason == \"game_exited\")",
+  "new": "                self.mode.ended(rec, state.game_pid, state.game, True)",
+  "tests": [
+   "tests/test_app_play_in.py::test_a_setup_save_holds_its_games_mode_until_the_game_closes_as_a_recording_does"
+  ]
+ },
+ {
+  "name": "bridge: the choice takes anything",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "    \"setup_only\": {\"game\": _game, \"on\": _flag},",
+  "new": "    \"setup_only\": {\"game\": _game, \"on\": lambda v: True},",
+  "tests": [
+   "tests/test_app_bridge.py::test_anything_else_is_refused"
+  ]
+ },
+ {
+  "name": "bridge: a save's page named by anything",
+  "file": "lagdoctor/app/bridge.py",
+  "old": "    \"setup\": {\"session\": _session},",
+  "new": "    \"setup\": {\"session\": lambda v: True},",
+  "tests": [
+   "tests/test_app_bridge.py::test_anything_else_is_refused"
+  ]
+ },
+ {
+  "name": "icon: its description says it records",
+  "file": "lagdoctor/app/shortcuts.py",
+  "old": "    \"play\": \"Starts {name} from {store} through lag-doctor.\",",
+  "new": "    \"play\": \"Starts {name} from {store} and records it with lag-doctor.\",",
+  "tests": [
+   "tests/test_shortcuts.py::test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its_own"
+  ]
+ },
+ {
+  "name": "page: a save's row opens Results",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "on: {click: () => (s.setup ? go('setup', {session: s.id}) : go('results', {session: s.id}))}},",
+  "new": "on: {click: () => go('results', {session: s.id})}},",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: a save's row not marked",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "'data-setup': s.setup ? '1' : null,",
+  "new": "'data-setup': null,",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: the choice saved as Record it",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "ask('setup_only', {game: g.id, on: value === 'setup'})",
+  "new": "ask('setup_only', {game: g.id, on: false})",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: the card's words never follow the choice",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "      follow(value === 'setup');\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: a save's end leads to Results",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "    if (r.session && r.play && r.play.setup) {",
+  "new": "    if (false) {",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: a save's page says nothing of what changed",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "        s.since.changes.length ? el('ul', null, ...s.since.changes.map((x) => el('li', null, x))) : null),\n      el('h2', null, 'What the PC ran'),",
+  "new": "        null),\n      el('h2', null, 'What the PC ran'),",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: Compare calls a save a recording",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "el('p', {class: 'muted', id: 'compare-what'}, c.what)",
+  "new": "el('p', {class: 'muted', id: 'compare-what'}, 'Two recordings side by side.')",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "summary: a save's file that claims figures shows them",
+  "file": "lagdoctor/report/summary.py",
+  "old": "    if out[\"kind\"] == SETUP_KIND:          # nothing recorded: whatever its file says, no figure or verdict",
+  "new": "    if False:          # nothing recorded: whatever its file says, no figure or verdict",
+  "tests": [
+   "tests/test_app_views.py::test_a_saves_file_that_claims_figures_shows_none_and_keeps_its_setup"
+  ]
+ },
+ {
+  "name": "summary: a save's headroom keys left out",
+  "file": "lagdoctor/report/summary.py",
+  "old": "               + tuple(headroom_fields({})))",
+  "new": "               + ())",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_summary_fills_builds_fields_from_the_inventory_alone",
+   "tests/test_app_views.py::test_a_saves_file_that_claims_figures_shows_none_and_keeps_its_setup"
+  ]
+ },
+ {
+  "name": "summary: a save's refresh rate read back as none",
+  "file": "lagdoctor/report/summary.py",
+  "old": "tuple(k for k in NUMBERS if k != \"refresh_hz\")",
+  "new": "tuple(NUMBERS)",
+  "tests": [
+   "tests/test_app_views.py::test_a_saves_file_that_claims_figures_shows_none_and_keeps_its_setup"
+  ]
+ },
+ {
+  "name": "setup_only: a file that is not JSON raises",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "    except (UnicodeDecodeError, ValueError, RecursionError):",
+  "new": "    except RecursionError:",
+  "tests": [
+   "tests/test_setup_only.py::test_a_file_that_is_not_json_is_said_and_read_as_none"
+  ]
+ },
+ {
+  "name": "setup_only: a file too large read as no choices",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "        return (None, [str(exc)]) if there else (set(), [])",
+  "new": "        return (set(), [str(exc)]) if there else (set(), [])",
+  "tests": [
+   "tests/test_setup_only.py::test_at_most_its_bound_is_read"
+  ]
+ },
+ {
+  "name": "setup_only: a file that is not JSON read as no choices",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "        return None, [f\"{path} is not a list of games lag-doctor wrote\"]\n    if not isinstance(doc, dict)",
+  "new": "        return set(), [f\"{path} is not a list of games lag-doctor wrote\"]\n    if not isinstance(doc, dict)",
+  "tests": [
+   "tests/test_setup_only.py::test_a_file_that_is_not_json_is_said_and_read_as_none"
+  ]
+ },
+ {
+  "name": "setup_only: another version read as no choices",
+  "file": "lagdoctor/app/setup_only.py",
+  "old": "        return None, [f\"{path} is not a list of games lag-doctor wrote\"]\n    out: set[str] = set()",
+  "new": "        return set(), [f\"{path} is not a list of games lag-doctor wrote\"]\n    out: set[str] = set()",
+  "tests": [
+   "tests/test_setup_only.py::test_a_file_lag_doctor_did_not_write_is_said_and_read_as_none"
+  ]
+ },
+ {
+  "name": "cli: a setup save takes options it has no use for",
+  "file": "lagdoctor/cli.py",
+  "old": "    if taken is not None:\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_setup_only_refuses_by_name_each_option_a_save_has_no_use_for"
+  ]
+ },
+ {
+  "name": "cli: a setup save refuses an option left as it was",
+  "file": "lagdoctor/cli.py",
+  "old": "getattr(args, dest, None) not in (None, False)",
+  "new": "getattr(args, dest, None) is not None",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup",
+   "tests/test_watch_folder.py::test_setup_only_refuses_by_name_each_option_a_save_has_no_use_for"
+  ]
+ },
+ {
+  "name": "cli: a setup save's keys clash",
+  "file": "lagdoctor/cli.py",
+  "old": "    if not setup_only and start_key != \"none\" and start_key == lag_key:",
+  "new": "    if start_key != \"none\" and start_key == lag_key:",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_takes_no_key_so_the_two_keys_never_clash"
+  ]
+ },
+ {
+  "name": "cli: the pre-flight's refusal of a save offers a recording",
+  "file": "lagdoctor/cli.py",
+  "old": "        if setup:\n            say(f\"Not saved: {names}",
+  "new": "        if False:\n            say(f\"Not saved: {names}",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_is_cancelled_in_its_wait_and_refused_for_a_game_already_running"
+  ]
+ },
+ {
+  "name": "cli: the pre-flight not told it is a save",
+  "file": "lagdoctor/cli.py",
+  "old": "_play_forms(folder, say=say, observers=observers, setup=True)",
+  "new": "_play_forms(folder, say=say, observers=observers)",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_is_cancelled_in_its_wait_and_refused_for_a_game_already_running"
+  ]
+ },
+ {
+  "name": "cli: the wait's refusal of a save offers a recording",
+  "file": "lagdoctor/cli.py",
+  "old": "        if setup:                 # no relay",
+  "new": "        if False:                 # no relay",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_game_that_drew_before_the_wait_or_cannot_be_looked_at_is_said_as_not_saved"
+  ]
+ },
+ {
+  "name": "cli: the wait not told it is a save",
+  "file": "lagdoctor/cli.py",
+  "old": "observers=observers,\n                              setup=True)",
+  "new": "observers=observers)",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_game_that_drew_before_the_wait_or_cannot_be_looked_at_is_said_as_not_saved"
+  ]
+ },
+ {
+  "name": "cli: an unreadable folder said as not recorded",
+  "file": "lagdoctor/cli.py",
+  "old": "{'saved' if setup else 'recorded'}",
+  "new": "{'recorded'}",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_game_that_drew_before_the_wait_or_cannot_be_looked_at_is_said_as_not_saved"
+  ]
+ },
+ {
+  "name": "cli: a cancel as the game is found still saves",
+  "file": "lagdoctor/cli.py",
+  "old": "    _watching(target, observers, say)\n    _check_cancel(cancel)\n    return _save_setup(",
+  "new": "    _watching(target, observers, say)\n    return _save_setup(",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_cancel_that_lands_as_the_game_is_found_saves_nothing"
+  ]
+ },
+ {
+  "name": "cli: a folder that cannot be made raises",
+  "file": "lagdoctor/cli.py",
+  "old": "    except OSError as exc:\n        say(f\"The setup could not be saved: its folder could not be made",
+  "new": "    except ZeroDivisionError as exc:\n        say(f\"The setup could not be saved: its folder could not be made",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why"
+  ]
+ },
+ {
+  "name": "cli: a setup save waits its default whatever it is told",
+  "file": "lagdoctor/cli.py",
+  "old": "    wait_s = getattr(args, \"wait_s\", None) or WAIT_DEFAULT_S",
+  "new": "    wait_s = WAIT_DEFAULT_S",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_as_long_as_it_is_told"
+  ]
+ },
+ {
+  "name": "cli: a setup save holds no NVIDIA number",
+  "file": "lagdoctor/cli.py",
+  "old": "        inv[\"nvidia\"] = _nvidia_of(target, inv)       # NVIDIA's own driver number, which a recording's GPU source reads\n",
+  "new": "",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup"
+  ]
+ },
+ {
+  "name": "cli: NVML opened for a game on another GPU",
+  "file": "lagdoctor/cli.py",
+  "old": "    if not sess._has_nvidia(inv) or (adapter is not None and adapter.get(\"vendor\") != \"nvidia\"):",
+  "new": "    if not sess._has_nvidia(inv):",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_reads_nvidias_number_on_the_games_nvidia_gpu_and_never_wakes_another"
+  ]
+ },
+ {
+  "name": "cli: NVML opened on a PC listing no NVIDIA GPU",
+  "file": "lagdoctor/cli.py",
+  "old": "    if not sess._has_nvidia(inv) or (adapter is not None and adapter.get(\"vendor\") != \"nvidia\"):",
+  "new": "    if adapter is not None and adapter.get(\"vendor\") != \"nvidia\":",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_reads_nvidias_number_on_the_games_nvidia_gpu_and_never_wakes_another"
+  ]
+ },
+ {
+  "name": "cli: the game's GPU not looked for",
+  "file": "lagdoctor/cli.py",
+  "old": "    return gpumon.device_once(adapter)",
+  "new": "    return gpumon.device_once(None)",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_reads_nvidias_number_on_the_games_nvidia_gpu_and_never_wakes_another"
+  ]
+ },
+ {
+  "name": "gpumon: NVML left open",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "        try:\n            nv.close()\n",
+  "new": "        try:\n            pass\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup",
+   "tests/test_watch_folder.py::test_nvidias_number_read_once_is_none_whatever_fails_and_nvml_is_always_shut"
+  ]
+ },
+ {
+  "name": "gpumon: a read that fails raises",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "    except Exception:  # noqa: BLE001 - as above",
+  "new": "    except ValueError:  # noqa: BLE001 - as above",
+  "tests": [
+   "tests/test_watch_folder.py::test_nvidias_number_read_once_is_none_whatever_fails_and_nvml_is_always_shut"
+  ]
+ },
+ {
+  "name": "gpumon: an open that fails raises",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "    except Exception:  # noqa: BLE001 - no NVIDIA number, and the save goes on",
+  "new": "    except ValueError:  # noqa: BLE001 - no NVIDIA number, and the save goes on",
+  "tests": [
+   "tests/test_watch_folder.py::test_nvidias_number_read_once_is_none_whatever_fails_and_nvml_is_always_shut"
+  ]
+ },
+ {
+  "name": "gpumon: a shut down that fails raises",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "        except Exception:  # noqa: BLE001 - shut down as far as it goes",
+  "new": "        except ValueError:  # noqa: BLE001 - shut down as far as it goes",
+  "tests": [
+   "tests/test_watch_folder.py::test_nvidias_number_read_once_is_none_whatever_fails_and_nvml_is_always_shut"
+  ]
+ },
+ {
+  "name": "gpumon: any driver text kept",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "driver=nvidia_driver(nv.driver_version()))",
+  "new": "driver=nv.driver_version())",
+  "tests": [
+   "tests/test_watch_folder.py::test_nvidias_number_read_once_is_none_whatever_fails_and_nvml_is_always_shut"
+  ]
+ },
+ {
+  "name": "gpumon: every NVML field kept",
+  "file": "lagdoctor/capture/gpumon.py",
+  "old": "        return dict({k: dev.get(k) for k in DEVICE_KEYS}, driver=",
+  "new": "        return dict(dev, driver=",
+  "tests": [
+   "tests/test_watch_folder.py::test_a_setup_save_reads_nvidias_number_on_the_games_nvidia_gpu_and_never_wakes_another"
+  ]
+ },
+ {
+  "name": "conftest: the NVML guard never fails a test",
+  "file": "tests/conftest.py",
+  "old": "    yield caught\n    assert not caught, \", then \".join(caught)\n",
+  "new": "    yield caught\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_the_guard_stops_a_setup_saves_nvml_read_in_a_test_and_fails_it"
+  ]
+ },
+ {
+  "name": "conftest: the NVML guard notes no reach",
+  "file": "tests/conftest.py",
+  "old": "        caught.append(\"a test tried to open the real NVML for a setup save\")\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_the_guard_stops_a_setup_saves_nvml_read_in_a_test_and_fails_it"
+  ]
+ },
+ {
+  "name": "views: a save's wait by hand says it records",
+  "file": "lagdoctor/app/views.py",
+  "old": "            if setup and state.phase in SETUP_SELF_DETAILS:",
+  "new": "            if False:",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end"
+  ]
+ },
+ {
+  "name": "views: a failed save ends in a recording's words",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if setup:\n            ends = SETUP_SELF_ENDS if by_hand else SETUP_PLAY_ENDS\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again"
+  ]
+ },
+ {
+  "name": "views: a failed save by hand ends in Play's words",
+  "file": "lagdoctor/app/views.py",
+  "old": "            ends = SETUP_SELF_ENDS if by_hand else SETUP_PLAY_ENDS\n",
+  "new": "            ends = SETUP_PLAY_ENDS\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again"
+  ]
+ },
+ {
+  "name": "views: a save whose recorder failed after it said not analysed",
+  "file": "lagdoctor/app/views.py",
+  "old": "              \"analysis_failed\": (\"Setup saved\",",
+  "new": "              \"analysis_failed_\": (\"Setup saved\",",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_names_the_save"
+  ]
+ },
+ {
+  "name": "views: a stopped save called a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "{'save' if setup else 'recording'}",
+  "new": "{'recording'}",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_names_the_save"
+  ]
+ },
+ {
+  "name": "views: a save by hand done offers Record it again",
+  "file": "lagdoctor/app/views.py",
+  "old": "        return \"Save the setup again\" if setup else \"Record it again\"",
+  "new": "        return \"Record it again\"",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end"
+  ]
+ },
+ {
+  "name": "views: the again button never told it is a save",
+  "file": "lagdoctor/app/views.py",
+  "old": "            \"again\": again_label(play is not None, by_hand, setup, state.phase == \"done\" and state.ok),",
+  "new": "            \"again\": again_label(play is not None, by_hand, False, state.phase == \"done\" and state.ok),",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end"
+  ]
+ },
+ {
+  "name": "views: a failure's button does it again as if it went well",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if not ok:\n        return \"Try again\"\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again",
+   "tests/test_app_setup_saves.py::test_the_done_screens_button_and_the_bar_are_named_by_what_ran"
+  ]
+ },
+ {
+  "name": "views: Record the game that's running done offers Play's button",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if not play:\n        return \"Record again\"\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_the_done_screens_button_and_the_bar_are_named_by_what_ran",
+   "tests/test_app_page.py::test_record_runs_a_recording_the_window_follows_with_the_game_named_as_text"
+  ]
+ },
+ {
+  "name": "views: a save's bar says recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "            \"bar\": (SETUP_BAR if setup else RECORDING_BAR)[",
+  "new": "            \"bar\": RECORDING_BAR[",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end"
+  ]
+ },
+ {
+  "name": "views: a save kept before its recorder failed is said not saved on the bar",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"ok\" if state.phase == \"done\" and state.session else \"ended\"",
+  "new": "\"ok\" if state.phase == \"done\" and state.ok else \"ended\"",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_names_the_save"
+  ]
+ },
+ {
+  "name": "views: a running save's bar says it ended",
+  "file": "lagdoctor/app/views.py",
+  "old": "                \"active\" if state.active else \"ok\"",
+  "new": "                \"ok\"",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end",
+   "tests/test_app_setup_saves.py::test_the_done_screens_button_and_the_bar_are_named_by_what_ran"
+  ]
+ },
+ {
+  "name": "views: no recordings offers a button with saves listed",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if saves or how is None:",
+  "new": "    if how is None:",
+  "tests": [
+   "tests/test_app_views.py::test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice"
+  ]
+ },
+ {
+  "name": "views: no recordings says press with nothing to press",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if saves or how is None:",
+  "new": "    if saves:",
+  "tests": [
+   "tests/test_app_views.py::test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice"
+  ]
+ },
+ {
+  "name": "views: no recordings never follows the choice",
+  "file": "lagdoctor/app/views.py",
+  "old": "NO_RECORDINGS + NO_RECORDINGS_PRESS[(how, choice)]",
+  "new": "NO_RECORDINGS + NO_RECORDINGS_PRESS[(how, \"record\")]",
+  "tests": [
+   "tests/test_app_views.py::test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice"
+  ]
+ },
+ {
+  "name": "views: no recordings said with a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"no_recordings\": None if latest is not None else no_recordings(",
+  "new": "\"no_recordings\": no_recordings(",
+  "tests": [
+   "tests/test_app_views.py::test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice"
+  ]
+ },
+ {
+  "name": "views: no recordings names no button",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"play\" if found.installed is not None else \"wait\" if wait is not None else None)",
+  "new": "None)",
+  "tests": [
+   "tests/test_app_views.py::test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice"
+  ]
+ },
+ {
+  "name": "views: no recordings names Play for the wait",
+  "file": "lagdoctor/app/views.py",
+  "old": "else \"wait\" if wait is not None else None)",
+  "new": "else None)",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_added_games_choice_words_its_wait_and_its_button"
+  ]
+ },
+ {
+  "name": "views: no recordings says nothing of the saves below",
+  "file": "lagdoctor/app/views.py",
+  "old": "                bool(found.saves), \"play\"",
+  "new": "                False, \"play\"",
+  "tests": [
+   "tests/test_app_views.py::test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice",
+   "tests/test_app_views.py::test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_recorded"
+  ]
+ },
+ {
+  "name": "views: a save-only game's tile names no store",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"store\": g.store or (_store_of(g.saves[0]) if g.saves else \"\"),",
+  "new": "\"store\": g.store,",
+  "tests": [
+   "tests/test_app_views.py::test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_recorded"
+  ]
+ },
+ {
+  "name": "views: a save-only game told to record it again",
+  "file": "lagdoctor/app/views.py",
+  "old": "PLAY_NOTE if found.recs or not found.saves else PLAY_NOTE_SAVES,",
+  "new": "PLAY_NOTE,",
+  "tests": [
+   "tests/test_app_views.py::test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_recorded"
+  ]
+ },
+ {
+  "name": "views: unread choices not said",
+  "file": "lagdoctor/app/views.py",
+  "old": "\"note\": SETUP_ONLY_UNREAD.format(button=\"Record when it starts\" if wait else \"Play\") if on is None else \"\",",
+  "new": "\"note\": \"\",",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside"
+  ]
+ },
+ {
+  "name": "views: unread choices name Play for the wait",
+  "file": "lagdoctor/app/views.py",
+  "old": "button=\"Record when it starts\" if wait else \"Play\"",
+  "new": "button=\"Play\"",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside"
+  ]
+ },
+ {
+  "name": "views: saves deleted said as recordings",
+  "file": "lagdoctor/app/views.py",
+  "old": "    elif not saves:",
+  "new": "    elif True:",
+  "tests": [
+   "tests/test_app_views.py::test_delete_counts_setup_saves_apart_and_says_recordings_alone_as_it_always_did"
+  ]
+ },
+ {
+  "name": "views: one save deleted said as a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "        said = [DELETED_SAVE_ONE]",
+  "new": "        said = [DELETED_ONE]",
+  "tests": [
+   "tests/test_app_views.py::test_delete_counts_setup_saves_apart_and_says_recordings_alone_as_it_always_did"
+  ]
+ },
+ {
+  "name": "views: saves alone counted with no recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "        what = [_counted(done - saves, \"recording\")] if done > saves else []",
+  "new": "        what = [_counted(done - saves, \"recording\")]",
+  "tests": [
+   "tests/test_app_views.py::test_delete_counts_setup_saves_apart_and_says_recordings_alone_as_it_always_did"
+  ]
+ },
+ {
+  "name": "views: a save not deleted said as a recording",
+  "file": "lagdoctor/app/views.py",
+  "old": "(NOT_DELETED_SAVE if e.is_setup else NOT_DELETED)",
+  "new": "(NOT_DELETED)",
+  "tests": [
+   "tests/test_app_views.py::test_delete_counts_setup_saves_apart_and_says_recordings_alone_as_it_always_did"
+  ]
+ },
+ {
+  "name": "views: Compare's conditions line says two recordings",
+  "file": "lagdoctor/app/views.py",
+  "old": "        \"conditions_text\": COMPARE_CONDITIONS[a.is_setup + b.is_setup],",
+  "new": "        \"conditions_text\": COMPARE_CONDITIONS[0],",
+  "tests": [
+   "tests/test_app_views.py::test_compare_words_its_conditions_by_what_is_compared_and_never_flags_a_saves_frames"
+  ]
+ },
+ {
+  "name": "views: a save's frames timed differs from a recording's",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if e.is_setup:\n            return None\n        kind = n.get(\"frames_source\")",
+  "new": "        kind = n.get(\"frames_source\")",
+  "tests": [
+   "tests/test_app_views.py::test_compare_words_its_conditions_by_what_is_compared_and_never_flags_a_saves_frames"
+  ]
+ },
+ {
+  "name": "views: a save's page shows its measured length",
+  "file": "lagdoctor/app/views.py",
+  "old": "NOT_SETUP_ROWS = (\"Your note\", \"Frames timed\", \"Measured length\")",
+  "new": "NOT_SETUP_ROWS = (\"Your note\", \"Frames timed\")",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_since"
+  ]
+ },
+ {
+  "name": "app: a refusal while a save runs says a recording runs",
+  "file": "lagdoctor/app/main.py",
+  "old": "        return SAVING_REFUSAL.format(then=then) if (self.rec_state.play or {}).get(\"setup\") else recording",
+  "new": "        return recording",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_while_a_setup_save_runs_what_waits_for_it_says_a_setup_is_being_saved"
+  ]
+ },
+ {
+  "name": "app: Play refused during a save with Delete's words",
+  "file": "lagdoctor/app/main.py",
+  "old": "\"try again once it is done\")",
+  "new": "\"delete once it is done\")",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_while_a_setup_save_runs_what_waits_for_it_says_a_setup_is_being_saved"
+  ]
+ },
+ {
+  "name": "app: a fix refused during a save with Play's words",
+  "file": "lagdoctor/app/main.py",
+  "old": "                                         \"apply or undo fixes once it is done\")",
+  "new": "                                         \"try again once it is done\")",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_while_a_setup_save_runs_what_waits_for_it_says_a_setup_is_being_saved"
+  ]
+ },
+ {
+  "name": "app: a delete refused during a save with Play's words",
+  "file": "lagdoctor/app/main.py",
+  "old": "                                         \"delete once it is done\")",
+  "new": "                                         \"try again once it is done\")",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_while_a_setup_save_runs_what_waits_for_it_says_a_setup_is_being_saved"
+  ]
+ },
+ {
+  "name": "app: a save and a recording of two games called two recordings",
+  "file": "lagdoctor/app/main.py",
+  "old": "if ea.is_recording and eb.is_recording else",
+  "new": "if True else",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_compare_and_a_saves_page_word_what_is_gone_or_of_another_game_by_what_it_is"
+  ]
+ },
+ {
+  "name": "app: a gone save called a recording",
+  "file": "lagdoctor/app/main.py",
+  "old": "            raise Gone(SAVE_GONE) from None",
+  "new": "            raise",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_compare_and_a_saves_page_word_what_is_gone_or_of_another_game_by_what_it_is"
+  ]
+ },
+ {
+  "name": "app: saves no longer listed called recordings",
+  "file": "lagdoctor/app/main.py",
+  "old": "\"again.\" if any(e.is_setup for e in mine.values()) else",
+  "new": "\"again.\" if False else",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_deleting_setup_saves_says_them_as_saves_and_recordings_as_always"
+  ]
+ },
+ {
+  "name": "app: a save on a share called a recording",
+  "file": "lagdoctor/app/main.py",
+  "old": "{'setup saves' if e.is_setup else 'recordings'}",
+  "new": "{'recordings'}",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_deleting_setup_saves_says_them_as_saves_and_recordings_as_always"
+  ]
+ },
+ {
+  "name": "app: saves deleted counted as none",
+  "file": "lagdoctor/app/main.py",
+  "old": "        saves = sum(1 for e in done if e.is_setup)",
+  "new": "        saves = 0",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_deleting_setup_saves_says_them_as_saves_and_recordings_as_always"
+  ]
+ },
+ {
+  "name": "app: saves deleted never said as saves",
+  "file": "lagdoctor/app/main.py",
+  "old": "        return views.deleted_view(done, failed, listed, saves)",
+  "new": "        return views.deleted_view(done, failed, listed)",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_deleting_setup_saves_says_them_as_saves_and_recordings_as_always"
+  ]
+ },
+ {
+  "name": "app: unread choices read as none chosen",
+  "file": "lagdoctor/app/main.py",
+  "old": "        return None if chosen is None else game in chosen\n",
+  "new": "        return game in (chosen or set())\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside"
+  ]
+ },
+ {
+  "name": "app: unread choices cannot be chosen again",
+  "file": "lagdoctor/app/main.py",
+  "old": "            chosen = set() if chosen is None else chosen        # unread: written anew, the old file moved aside\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside"
+  ]
+ },
+ {
+  "name": "app: unread choices overwritten",
+  "file": "lagdoctor/app/main.py",
+  "old": "setup_only.save(self.home, chosen, unread=bool(problems))",
+  "new": "setup_only.save(self.home, chosen, unread=False)",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside",
+   "tests/test_app_setup_saves.py::test_a_choices_file_holding_an_entry_left_out_is_kept_aside_when_a_choice_is_saved"
+  ]
+ },
+ {
+  "name": "app: unread choices save the setup",
+  "file": "lagdoctor/app/main.py",
+  "old": "        if choice is True:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
+  "new": "        if choice is not False:\n            return self._start(lambda: self.setup_recorder(found.game.folder)",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside"
+  ]
+ },
+ {
+  "name": "page: the no recordings line never follows the choice",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "    if (none && g.no_recordings) fill(none, g.no_recordings[on ? 'setup' : 'record']);\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the no recordings line drawn for a recording whatever the choice",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "g.no_recordings[g.setup_only && g.setup_only.on ? 'setup' : 'record']) : null;",
+  "new": "g.no_recordings.record) : null;",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the bar says recording during a save",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "  bar.textContent = (rec && rec.bar) || 'Recording ended';",
+  "new": "  bar.textContent = rec && rec.active ? 'Recording' : 'Recording ended';",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: a tile with no store starts with a dot",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "[g.store, 'not recorded yet'].filter(Boolean).join(' \u00b7 ')",
+  "new": "`${g.store} \u00b7 not recorded yet`",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: Compare's conditions line says two recordings",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "el('p', {class: 'muted', id: 'compare-conditions'}, c.conditions_text),",
+  "new": "el('p', {class: 'muted', id: 'compare-conditions'}, 'What each recording ran under: a difference here can explain a difference above.'),",
+  "tests": [
+   "tests/test_app_page.py::test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_since"
+  ]
+ },
+ {
+  "name": "page: the done button's label not the view's",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "playButton(r.play.game, r.again, r.play.wait",
+  "new": "playButton(r.play.game, 'Record it again', r.play.wait",
+  "tests": [
+   "tests/test_app_page.py::test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_it_starts"
+  ]
+ },
+ {
+  "name": "page: Record again's label not the view's",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": ": recordButton(r.again));",
+  "new": ": recordButton());",
+  "tests": [
+   "tests/test_app_page.py::test_record_runs_a_recording_the_window_follows_with_the_game_named_as_text"
+  ]
+ },
+ {
+  "name": "page: the start button on while a choice is saved",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "    button.disabled = true;\n    fill(said);",
+  "new": "    fill(said);",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the start button left off once a choice is saved",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "      button.disabled = buttonWas;\n      fill(said, ' Saved.');",
+  "new": "      fill(said, ' Saved.');",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the start button left off once a choice is refused",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "      button.disabled = buttonWas;\n      recError(err);",
+  "new": "      recError(err);",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the picker on while Play is asked for",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "  if (pick) pick.disabled = true;\n  ask(how",
+  "new": "  ask(how",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the picker left off once Play is refused",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "    if (pick) pick.disabled = pickWas;\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: a refused choice stays picked",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "      pick.value = kept;\n      pick.disabled = false;\n      button.disabled = buttonWas;",
+  "new": "      pick.disabled = false;\n      button.disabled = buttonWas;",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: the wait's button keeps its label whatever the choice",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "    if (s.label) button.textContent = on ? s.label : label;",
+  "new": "    if (false) button.textContent = on ? s.label : label;",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: unread choices not said",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "  const note = s.note ? el('p', {class: 'muted', id: 'setup-only-note'}, ...prose(s.note)) : null;",
+  "new": "  const note = null;",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "page: unread choices still said once a choice is saved",
+  "file": "lagdoctor/app/assets/app.js",
+  "old": "      if (note) note.remove();\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_page.py::test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice"
+  ]
+ },
+ {
+  "name": "control: a setup save whose watch failed after the save reads as completed",
+  "file": "lagdoctor/control.py",
+  "old": "        return \"completed\" if code == 0 and \"saved\" in seen else \"failed\"\n",
+  "new": "        return \"completed\" if \"saved\" in seen else \"failed\"\n",
+  "tests": [
+   "tests/test_watch_folder.py::test_how_a_setup_save_ended_is_told_apart_from_a_recording"
+  ]
+ },
+ {
+  "name": "views: a save that ended any other way without its folder said Not recorded",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if setup and title == NOT_RECORDED_TITLE:         # every other way a save ends without its folder",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again",
+   "tests/test_app_setup_saves.py::test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_names_the_save"
+  ]
+ },
+ {
+  "name": "views: a cancelled save said nothing was recorded",
+  "file": "lagdoctor/app/views.py",
+  "old": "              \"cancelled\": (\"Cancelled\", \"Nothing was saved.\"),\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again"
+  ]
+ },
+ {
+  "name": "app: Play's unread choices said nowhere on its running screen",
+  "file": "lagdoctor/app/main.py",
+  "old": "        play = {\"game\": game, \"title\": found.game.title, \"store\": found.store_name}\n        choice = self.setup_only_of(game)\n        if choice is None:                       # the choices could not be read: recorded, and its screen says why\n            play[\"unread\"] = True\n",
+  "new": "        play = {\"game\": game, \"title\": found.game.title, \"store\": found.store_name}\n        choice = self.setup_only_of(game)\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_icons_start_with_unread_choices_records_and_its_running_screen_says_why"
+  ]
+ },
+ {
+  "name": "views: unread choices not said on the running screen",
+  "file": "lagdoctor/app/views.py",
+  "old": "    if (play or {}).get(\"unread\"):                      # its \"When it starts\" could not be read, so it is recorded\n",
+  "new": "    if False:\n",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_an_icons_start_with_unread_choices_records_and_its_running_screen_says_why"
+  ]
+ },
+ {
+  "name": "views: a first save's page names no program",
+  "file": "lagdoctor/app/views.py",
+  "old": "{\"text\": SINCE_FIRST.format(program=entry.exe_name or entry.game), \"changes\": []}}",
+  "new": "{\"text\": SINCE_FIRST.format(program=\"the game\"), \"changes\": []}}",
+  "tests": [
+   "tests/test_app_views.py::test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_since"
+  ]
+ }
+]

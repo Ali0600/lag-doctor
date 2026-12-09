@@ -411,8 +411,8 @@
  {
   "name": "the summary leaves the pc facts out",
   "file": "lagdoctor/report/summary.py",
-  "old": "        PC_KEY: pc_facts(inv),\n",
-  "new": "",
+  "old": "        **headroom_fields(stats),\n        PC_KEY: pc_facts(inv),\n",
+  "new": "        **headroom_fields(stats),\n",
   "tests": [
    "tests/test_app_views.py::test_a_summary_keeps_what_the_pc_ran"
   ]
@@ -699,8 +699,8 @@
  {
   "name": "a recording not listed has a previous one",
   "file": "lagdoctor/app/views.py",
-  "old": "    if at is None:\n        return None\n    return next(",
-  "new": "    if at is None:\n        at = -1\n    return next(",
+  "old": "    if at is None:\n        return None\n    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording)",
+  "new": "    if at is None:\n        at = -1\n    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording)",
   "tests": [
    "tests/test_app_views.py::test_the_previous_recording_is_the_games_one_before"
   ]
@@ -781,7 +781,7 @@
  {
   "name": "nothing changed is not said",
   "file": "lagdoctor/app/views.py",
-  "old": "    elif not changes:\n        text.append(SINCE_NOTHING)\n",
+  "old": "    elif not changes:\n        text.append(SINCE_NOTHING_SAVED if previous.is_setup or entry.is_setup else SINCE_NOTHING)\n",
   "new": "",
   "tests": [
    "tests/test_app_views.py::test_since_names_what_changed_beside_how_the_numbers_moved"

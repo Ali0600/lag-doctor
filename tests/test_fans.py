@@ -838,7 +838,7 @@ def test_results_chart_the_fans_and_say_why_they_are_missing():
 
 def test_compare_puts_each_recordings_fans_side_by_side(demo):  # noqa: F811 - the fixture
     home, _ = demo
-    a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
+    a, b = (e for e in entries_of(home) if e.game == "Demo Racer" and e.is_recording)    # its setup save left out
     a = dataclasses.replace(a, summary=dict(a.summary, fan_cpu_rpm=3500.0, fan_gpu_rpm=5800.0))
     b = dataclasses.replace(b, summary=dict(b.summary, fan_cpu_rpm=None, fan_gpu_rpm=1200.0))
     rows = {r["name"]: r for r in views.compare_view(a, b)["numbers"]}

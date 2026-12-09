@@ -20,6 +20,10 @@ JSON file named on its command line, says what it does:
                  "launch" and "waiting", wait pause_s for a Cancel, and only then find the game; default null: the
                  game that is running, found first
     already_running  with folder: say that this program already runs from it, and end (done's game_running)
+    go           with folder: once "waiting" is said, wait for this file to exist (or a Cancel) instead of pause_s
+    setup        with folder: watch --setup-only's: once the game is found, write this summary.json into a new
+                 session folder under LAGDOCTOR_HOME's sessions, as the save does, and end (done's completed), with
+                 nothing recorded
     end          "stop" (default): record until the window's Stop; "complete": end at once, its length run;
                  "window": the start key's window ran; "no_start": no press in time;
                  "exit": end with exit code 3 and no "done"
@@ -36,10 +40,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable
 
-from lagdoctor import control
+from lagdoctor import control, paths
 from lagdoctor.capture import session as sess
 
 WAIT_S = 60.0                  # for the window's Stop at most
@@ -151,13 +156,26 @@ def main(argv: list[str]) -> int:
                 return code
             ch.event("launch", {})
             ch.event("waiting", {})
-            ch.cancel.wait(plan.get("pause_s", 0))
+            if plan.get("go"):                         # the test says when the game has started
+                go, deadline = Path(plan["go"]), time.monotonic() + WAIT_S
+                while not go.exists() and not ch.cancel.is_set() and time.monotonic() < deadline:
+                    ch.cancel.wait(0.05)
+            else:
+                ch.cancel.wait(plan.get("pause_s", 0))
             if not ch.cancel.is_set():
                 ch.say(f"Watching {plan.get('game', 'Demo Game')} (pid {GAME[0]}, chosen by folder).")
                 ch.event("target", {"name": plan.get("game", "Demo Game"), "pid": GAME[0], "how": "folder"})
         if ch.cancel.is_set() or report["prompt"] == "cancelled":
             ch.say("Cancelled: nothing was recorded.")
             code = 130
+            return code
+        if plan.get("setup") is not None:              # watch --setup-only: the setup saved, nothing recorded
+            ch.event("saving", {"frames": 0})
+            out = sess.session_dir(paths.sessions_dir(), {"name": plan.get("game", "Demo Game")})
+            (out / "summary.json").write_text(json.dumps(plan["setup"], indent=1), encoding="utf-8")
+            report["setup_session"] = out.name
+            ch.event("saved", {"session": out.name})
+            ch.say(f"Saved this PC's setup for {plan.get('game', 'Demo Game')} ({out.name}).")
             return code
         ch.event("recording", {"duration_s": plan.get("length_s", 600), "hotkey": True, "frames": frames,
                                "network": True})

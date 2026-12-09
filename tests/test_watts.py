@@ -83,7 +83,7 @@ def compare_rows(a, b):
 
 def test_compare_puts_each_recordings_processor_and_gpu_power_side_by_side(demo):  # noqa: F811 - the fixture
     home, _ = demo
-    a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
+    a, b = (e for e in entries_of(home) if e.game == "Demo Racer" and e.is_recording)    # its setup save left out
     a = dataclasses.replace(a, summary=dict(a.summary, cpu_power_w=27.4, gpu_power_w=61.6))
     b = dataclasses.replace(b, summary=dict(b.summary, cpu_power_w=31.0, gpu_power_w=None))
     rows = compare_rows(a, b)
@@ -293,7 +293,7 @@ def test_the_stats_and_the_summary_keep_the_watts_at_the_heat_limit(tmp_path):
 
 def test_compare_shows_the_watts_at_the_heat_limit_with_the_fans_full(demo):  # noqa: F811 - the fixture
     home, _ = demo
-    a, b = (e for e in entries_of(home) if e.game == "Demo Racer")
+    a, b = (e for e in entries_of(home) if e.game == "Demo Racer" and e.is_recording)    # its setup save left out
     a = dataclasses.replace(a, summary=dict(a.summary, heat_gpu_w=61.6, heat_cpu_w=27.2, heat_temp_c=87.0))
     b = dataclasses.replace(b, summary=dict(b.summary, heat_gpu_w=64.0, heat_cpu_w=None, heat_temp_c=86.4))
     rows = compare_rows(a, b)

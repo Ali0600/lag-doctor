@@ -327,8 +327,8 @@
  {
   "name": "views: a broad added game told the store note",
   "file": "lagdoctor/app/views.py",
-  "old": "            ADDED_BROAD_NOTE.format(folder=found.added.folder) if found.broad else PLAY_NOTE}",
-  "new": "            PLAY_NOTE}",
+  "old": "            ADDED_BROAD_NOTE.format(folder=found.added.folder) if found.broad else\n",
+  "new": "",
   "tests": [
    "tests/test_app_added.py::test_an_added_game_whose_folder_is_broad_offers_no_wait_and_says_why"
   ]
@@ -345,8 +345,8 @@
  {
   "name": "views: an added game left out of Installed",
   "file": "lagdoctor/app/views.py",
-  "old": "                    \"store\": g.store, \"installed\": g.installed is not None or g.added is not None,",
-  "new": "                    \"store\": g.store, \"installed\": g.installed is not None,",
+  "old": "                    \"installed\": g.installed is not None or g.added is not None,",
+  "new": "                    \"installed\": g.installed is not None,",
   "tests": [
    "tests/test_app_added.py::test_an_added_game_shows_by_its_name_with_its_recordings_and_waits_on_its_folder"
   ]
@@ -381,8 +381,8 @@
  {
   "name": "views: Try again plays a game added by hand",
   "file": "lagdoctor/app/views.py",
-  "old": "            \"play\": {\"game\": play[\"game\"], \"wait\": by_hand} if play is not None else None,",
-  "new": "            \"play\": {\"game\": play[\"game\"], \"wait\": False} if play is not None else None,",
+  "old": "\"wait\": by_hand, **({\"setup\"",
+  "new": "\"wait\": False, **({\"setup\"",
   "tests": [
    "tests/test_app_added.py::test_record_when_it_starts_says_when_to_start_the_game"
   ]
@@ -616,8 +616,8 @@
  {
   "name": "page: Try again after a wait plays instead",
   "file": "lagdoctor/app/assets/app.js",
-  "old": "      r.play.wait ? 'wait' : 'play')",
-  "new": "      'play')",
+  "old": "playButton(r.play.game, r.again, r.play.wait ? 'wait' : 'play')",
+  "new": "playButton(r.play.game, r.again, 'play')",
   "tests": [
    "tests/test_app_page.py::test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_it_starts"
   ]
