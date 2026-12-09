@@ -314,6 +314,45 @@
   lock and costing 5 to 10 % of one core (`docs/research/overhead.md`): only opt-in per game, through the capture
   service alone, standing aside while a recording or the trace lock is held, and saying visibly that it records.
   Revisit hook: `target.wait_for_game`'s folder wait and `App.play_from_shortcut`.
+- **Save a chosen game's setup whenever it starts**, however it was started (2026-12-08, the setup saves): the same
+  watch as the item above, but ending with a setup save (`watch --setup-only`) instead of a recording, so no trace
+  lock, keys or ETW session. Revisit hook: `target.wait_for_game`'s folder wait and `App.do_play`'s setup choice.
+- **Save every game's setup on a timer** (2026-12-08, the setup saves): once a day, or whenever lag-doctor opens, so a
+  driver or Windows update shows by its date without playing; it would miss the power mode and screen a game ran
+  with. Revisit hook: a save with no game, as `lagdoctor check` reads the PC.
+
+## 2026-12-08: A game's setup saved when it starts, without a recording
+
+The owner proposed keeping the PC's setup (the drivers, Windows and the settings Compare lists) without recording, so
+that when a game's frame rate drops later they can see what changed on the PC. Every recording already keeps that
+record, and Results says what changed since the game's previous recording, but a game played without recording left
+nothing. Read alone, the record took 0.3 to 0.6 s on this PC without administrator rights (measured 2026-12-08). Asked
+when lag-doctor should save it, the owner answered "Build A".
+
+**When a game's setup is saved without a recording** (asked; the owner chose A).
+- **A. A choice on each game's page, for Play and its desktop icon (chosen)**: "When it starts" picks "Record it", as
+  before, or "Save the setup only". Play, Record when it starts and the game's desktop icon then start the game as
+  they did, and once it runs save its setup and record nothing. A save is a session folder holding only
+  `summary.json` (kind `setup`); it is listed with the game's recordings, can be compared and deleted like one, and
+  has a page of its own that says what changed since the game's previous recording or save.
+  Revisit hook: `App.do_play`'s choice and `watch --setup-only`.
+- **B. Saved by itself whenever a chosen game starts, however it was started (deferred, worth trying)**: it would
+  catch the store's own icon too, but needs a part of lag-doctor running all the time. It is lighter than the
+  Backlog's "Record a chosen game whenever it starts" (no trace lock, keys or ETW session).
+  Revisit hook: that item's, with `--setup-only`.
+- **C. Saved on a timer, once a day or whenever lag-doctor opens, for every game (deferred, worth trying)**: it would
+  catch a driver or Windows update by its date without playing, but misses what held while the game ran: the power
+  mode after Play in's switch and the refresh rate of the game's own screen.
+  Revisit hook: a save with no game, as `lagdoctor check` reads the PC.
+
+**How a save runs**: through the recorder the window already starts for Play (`watch --control stdio --setup-only
+--wait-folder`), so the store link, Play in's switch, the wait for the game and the one-at-a-time capture lock stay
+Play's own. It starts no PresentMon, relay, capture service or UAC prompt, takes no key, and ends once the setup is
+saved. It reads the setup once the game runs, after Play in's switch, so the record names the power mode and the screen
+the game ran with; Play in's mode is then held until the game closes, as after a recording.
+
+**What a save is compared with**: its own page, with the game's previous recording or save. Results of a recording
+still says what changed since the game's previous recording, the one with frame rates to set beside its own.
 
 ## 2026-12-08: The tests' windows open off every monitor
 
