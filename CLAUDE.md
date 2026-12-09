@@ -123,7 +123,9 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   quotes, or adding a line that repeats one, makes that mutation BAD-SPEC, and no test notices (M6b's spawn scan
   copied the handle scan's parse-failure line, 2026-11-10): after any edit to a file a spec names, check every `old`
   in `tests/redfirst/*.json` still occurs exactly once in its file, and re-point the ones that moved (same sabotage,
-  new text). Renaming a test does the same to each mutation that names it: only a run of that spec notices, as
+  new text). Moving a test's assertions into another test leaves a mutation dead, and no anchor check sees it: the mutation
+  still runs the test it names, which no longer asserts what it guarded, and survives (PR #100's second review found
+  add_game.json's Remove mutation so). Renaming a test does the same to each mutation that names it: only a run of that spec notices, as
   BAD-BASE, so grep the specs for a test's old name when you rename it. Before merging, rerun every mutation whose
   `file` or tests the change touches, picked by path from all of `tests/redfirst/`, never from a list kept by hand
   (one missed `crop.json`, and a renamed test sat BAD-BASE until the gate ran, PR #40, 2026-11-10). The one
