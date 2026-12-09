@@ -23,7 +23,7 @@ uv run pytest -q tests/test_release.py                   # the draft release's c
 gh workflow run release.yml --ref main                   # a draft release of main's tested MSI: only when the owner asks
 uv run python scripts/runtime_modules.py --zip <path>.zip [--write]   # what the pinned runtime imports, asked of it
 uv run python scripts/webview_spike.py --auto            # M0: the WebView2 window's automated checks (the owner runs it bare)
-uv run pytest -q tests/test_app_page.py                  # M1: the app's real window, driven on a demo library (~10 s)
+uv run pytest -q tests/test_app_page.py                  # M1: the app's real window, off-screen, on a demo library (~25 s)
 uv run pytest -q tests/test_app_recording.py             # M4: the recorder the app starts, with a stand-in for it
 uv run python -m tests.app_demo <home> [--pictures]      # a demo library of made-up games, under <home>\sessions
 uv run python -m tests.app_harness <home> <out.json> [<shots>]   # drive the window on it; LAGDOCTOR_HOME=<home>
@@ -433,7 +433,7 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   agent's shell has another app's private copy of AppData, where `app` refuses (exit 5, `cli.PRIVATE_COPY_POLICY`),
   and from M4 on the app raises a UAC prompt. What an agent may run is the app's tests: `tests/test_app_page.py`
   (through `tests/app_harness.py`) opens the real window for about 25 s, off every monitor and without taking the
-  focus (the out-of-sight rule below), on a demo library
+  focus (the out-of-sight rule above), on a demo library
   (`tests/app_demo.py`) under the test's own `LAGDOCTOR_HOME` in `%TEMP%`, crashes its page and ends its WebView2
   browser process on purpose (both recover), and closes it; run it when the owner is not mid-game. The library the
   repo shows is only ever the demo one: never put the owner's games or sessions in a test, a fixture or a picture.
