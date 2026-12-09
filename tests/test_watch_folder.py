@@ -862,12 +862,16 @@ def test_setup_only_goes_with_wait_folder_and_is_refused_before_anything_starts(
 
 @pytest.mark.parametrize("given", [["--note", "faster since the driver"], ["--duration", "5"],
                                    ["--server", "192.0.2.10"], ["--no-network"], ["--elevate"], ["--no-elevate"]])
-def test_setup_only_refuses_by_name_each_option_a_save_has_no_use_for(fake_world, tmp_path, capsys, given):
+def test_setup_only_refuses_by_name_each_option_a_save_has_no_use_for(fake_world, monkeypatch, tmp_path, capsys,
+                                                                       given):
+    went_on = []                                  # a save that was not refused ends here at once, never in a real wait
+    monkeypatch.setattr(cli, "_setup_only", lambda args, **kw: went_on.append(args) or 0)
     assert cli.main(["watch", "--wait-folder", GAME_DIR, "--setup-only", "--hotkey", "none", "--start-key", "none",
                      "--out", str(tmp_path / "out"), *given]) == cli.EXIT_BAD_ARGS
     said = [line for line in capsys.readouterr().out.splitlines() if "--setup-only" in line]
     assert said == [f"{given[0]} does not go with --setup-only: a setup save records nothing, so it has no use for it."]
-    assert fake_world["find"] == [] and fake_world["sessions"] == [] and not (tmp_path / "out").exists()
+    assert went_on == [] and fake_world["find"] == [] and fake_world["sessions"] == []
+    assert not (tmp_path / "out").exists()
 
 
 def test_a_setup_save_takes_no_key_so_the_two_keys_never_clash(setup_only, tmp_path):

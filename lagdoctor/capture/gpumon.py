@@ -178,6 +178,8 @@ def device_once(adapter: dict | None) -> dict | None:
         nv = _open_nvml()
     except Exception:  # noqa: BLE001 - no NVIDIA number, and the save goes on
         return None
+    # Nvml.open's own answer when NVML cannot be opened. Without this check the reads below would fail into None just
+    # the same, so red-first holds no mutation for it (equivalent).
     if nv is None:
         return None
     try:
