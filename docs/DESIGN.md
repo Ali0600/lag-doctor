@@ -322,7 +322,9 @@ window as `say`, the session's events (Who follows a recording) as messages of t
 since `t` names the message; the start key's `start_key` and `measuring` as they are), and nobody is asked
 anything. Whatever ends it, the last line is `done {reason, code, session}`; `control.done_reason` maps watch's exit
 code, the events that went out and the stop's reason to one of `control.REASONS` (a recording that stopped by
-itself, by its duration, its start key's window or no press in time, is `completed`).
+itself, by its duration, its start key's window or no press in time, is `completed`; so is a setup save, `watch
+--setup-only`, once its folder is written: it sends `saving` `{frames: 0}` and `saved` and never `recording`, and one
+whose write failed is `failed`; the protocol's `VERSION` is as it was).
 - **The app measures from a start key of its own** (M5c): its recorder passes `--start-key` `recording.START_KEY`,
   `--window` `WINDOW_S` and `--start-by` `START_BY_S` (watch's own defaults, which a test holds them equal to) and
   `--duration` `LENGTH_S`, past every window a press in time starts. The app follows `start_key` and `measuring`,
@@ -2242,7 +2244,8 @@ itself: the fixes' own messages name internal values, which the terminal prints 
 ## CLI
 
 ```
-lagdoctor watch [--game NAME | --pid PID | --auto | --wait-folder FOLDER [--wait-s S]] [--duration S] [--server IP]
+lagdoctor watch [--game NAME | --pid PID | --auto | --wait-folder FOLDER [--wait-s S] [--setup-only]] [--duration S]
+                [--server IP]
                 [--no-network] [--elevate | --no-elevate] [--out DIR] [--hotkey KEY | --hotkey none] [--note TEXT]
                 [--start-key KEY | --start-key none] [--window S] [--start-by S] [--no-sound]
 lagdoctor analyze CAPTURE [--from TIME] [--to TIME]   re-run the analysis on a saved capture, or on part of it
@@ -2302,6 +2305,18 @@ lagdoctor sweep --resume [FOLDER]    go on with an unfinished sweep; a finished 
   and writes a short name out long only in a window known to run without administrator rights. A wait that finds
   nothing exits 2 with its reason, a cancel 130, an unreadable process list 1; the relay is let go on every path. The
   lines it says (`cli._PlayStatus`): each program's start and window once, every hold, re-arm and refusal.
+- **`--setup-only`** (with `--wait-folder`, refused in one line without it; DECISIONS 2026-12-08, the setup saves):
+  the wait above, then the game's setup saved, and nothing recorded. It holds the capture lock (one at a time), and
+  skips PresentMon's check, `_elevation` (no relay, capture service or UAC prompt) and the trace lock; it registers no
+  key, plays no sound and starts no collector (`cli._setup_only`). `_play_forms` and `_play_wait` run as Play's with
+  no relay (`launch`, `waiting`, an already running game refused as `already_running`, a cancel honoured in the wait),
+  then `Watching ...` and `target`; then `_save_setup` sends `saving` `{frames: 0}`, reads the inventory as a
+  recording's start does (`session._collect_inventory(target)`, process names included), builds a Capture as `check`
+  does (now, no tables, no sources, never saved) and writes only `summary.json` (`report/summary.setup`, kind `setup`)
+  into `session_dir(--out or sessions_dir(), target)`, through a temporary file moved over its place. Whatever fails,
+  the folder it made is removed with what it wrote (`_discard_setup`), and it exits 1 with a plain reason; saved, it
+  sends `saved` `{session}`, says "Saved this PC's setup for <game> (<folder>)." and exits 0, which the control
+  channel's `done_reason` gives as `completed` (a save sends `saving` and no `recording`).
 - `analyze` writes into a fresh session folder (with `analyzed-capture.txt` naming its source), never beside
   the capture, and never changes what `fix` uses. A damaged, foreign or newer-format file gets one plain line. The
   capture's note comes with it into the new report and summary.
@@ -2571,6 +2586,29 @@ spike, which passed the owner's run.
   themselves while the recorder waits on, a note it keeps only while the game is awaited. The running screen says Play's steps in words of
   its own (`views.PLAY_TITLES`, `PLAY_DETAILS` and `PLAY_ENDS`: the `launching` phase, "Waiting for the game", and "The
   game did not start" for `no_game`), offers Cancel until the recording begins, and its Try again plays the same game.
+  A game whose "When it starts" is "Save the setup only" (below) starts a setup save's recorder instead, with the same
+  link, wait and switch.
+- **When it starts: a setup save** (`setup_only {game, on}`, `App.do_setup_only`; `setup {session}`, `App.do_setup`;
+  DECISIONS 2026-12-08, the setup saves): under Play or Record when it starts, a game's page offers "When it starts:"
+  "Record it" (as before) or "Save the setup only" (`#setup-only`, `views.setup_only_view`: the card's words, and the
+  wait's button, "Save the setup when it starts", follow the choice). A choice is kept as it is picked, in
+  `setup-only.json` under the home (`app/setup_only.py`: `{version: 1, games: [game ids]}`, at most 500 games and
+  64 KB, read and written as `play-in.json` is: a home off the local disks refused, an unread file moved aside, a new
+  one written beside it and moved over it), and only for a game Play or Record when it starts can start (as Play in,
+  with no G-Helper gate). With it on, `do_play` and `do_wait` start `App(setup_recorder=)` (default
+  `recording.setup_argv(folder)`: `watch --control stdio --setup-only --wait-folder <folder> --wait-s` `WAIT_S`, no
+  `--elevate` and no key) with `play["setup"]`, so a desktop icon follows the choice with no change to its arguments
+  or the hand-over. The recorder (`watch --setup-only`, CLI) opens no relay: a setup save's `Recorder(setup=True)`
+  refuses a prompt it is asked for without raising one. The store link, Play in's switch, the minimize and the wait
+  are Play's own; once the game runs, its setup is saved and nothing recorded. The running screen words it as a save
+  (`views.SETUP_TITLES`, `SETUP_DETAILS`: "Getting ready", then Play's launch and wait, then "Saving the setup"), and
+  its end "Setup saved" / "Saved the setup of <game>." (`SETUP_ENDS`) with **See what changed** (`#rec-setup`), to
+  the save's own page; it fails in Play's words. Play in's mode is then held until the game closes, as after a
+  recording (`ModeSwitch.ended` with `exited` False). A save's page (`SCREENS.setup`, `views.setup_view`) shows when
+  it was saved, its setup as the rows Compare shows of it (one side: the power plan and mode, the refresh rate, the
+  game's files, the PC's rows with NVIDIA's settings; not the note, frames timed or length), and what changed since
+  the game's recording or setup save before it (`views.previous_kept`, in Results' `#since` markup), or that it is the
+  game's first (`views.SINCE_FIRST`).
 - **Cover art** (M6, `lagdoctor/stores/art.py`): a Steam game's portrait cover from Steam's own cache
   (`appcache\librarycache\<appid>\library_600x900.jpg`, then each content-hash subfolder's, then the old flat
   `<appid>_library_600x900.jpg`), read through `stores`' file access (`stores.read_bytes`, local_problem first), its
@@ -2610,13 +2648,15 @@ spike, which passed the owner's run.
   `SELF_DETAILS`, `SELF_ENDS`, with "do not start the game yet" until then) and the window stays where it is. A
   recorded game no store lists and nobody added has it too, on the folder of its newest recording's program, when that
   folder is no shared root and neither holds a listed game's folder nor is (or holds) another recorded game's
-  (`library.wait_folders`); a folder that is gone is said when the button is pressed. Remove from the Library (a
+  (`library.wait_folders`); a folder that is gone is said when the button is pressed. Its "When it starts" choice
+  (above) makes it a setup save, the button then saying "Save the setup when it starts". Remove from the Library (a
   second click does it) takes an added game out of the list; its recordings stay, under their recorded game.
   **Rename** (`rename_game {game, name}`, `App.do_rename_game`) changes the name an added game shows by, in place of
   its page's heading (Enter saves, Escape keeps the old one): its program, its id and its recordings stay, and the
   list is saved as Add saves it (an unread file moved aside first).
 - **Play in** (`play_in {game, mode}`, `App.do_play_in`; `app/mode_switch.py`; DECISIONS 2026-12-01): under Play or
-  Record when it starts, a game's page offers the G-Helper mode the game is played in, where G-Helper's settings file
+  Record when it starts (and so for a setup save too, whose setup then names the mode the game ran in), a game's page
+  offers the G-Helper mode the game is played in, where G-Helper's settings file
   is found (`App(ghelper=)`, `fixes/ghelper.GHelper`): "Leave it as it is", Silent, Balanced, Turbo and each custom
   mode G-Helper has with a key (its 3 and 4), by the player's own name for it (`ghelper.offered`). Its keys changed in
   G-Helper's settings (moved, turned off, another key on them, modes kept by charger: `ghelper.keys_changed`) or a file
@@ -2675,13 +2715,15 @@ spike, which passed the owner's run.
   could run the icon's command, so the hand-off gives it nothing more; Windows keeps the message from lower-integrity
   programs, and the window never lets it through. The game is then resolved against the Library only
   (`App.play_from_shortcut`): Play for a store game, Record when it starts for an added one, exactly as their buttons,
+  each following the game's "When it starts" as it is at the double-click (the icon's description, written once,
+  says only that it starts the game through lag-doctor, `shortcuts.DESCRIPTION`),
   and the page shows the running screen (push `shortcut {recording}`), or the Library with why not (`shortcut
   {error}`, as when the game was uninstalled). While a recording runs, the refusal is said on its running screen,
   where the page goes if it is elsewhere; one icon is made at a time (`Shortcuts.lock`, as the window's two workers
   could otherwise check, write and read back two of the same name at once); a game handed over while the page loads again is kept until it is ready; nothing is pushed while the view
   is hidden.
 - **Delete** (`delete_recordings {game, sessions}`, `App.do_delete_recordings` and `App.delete`): on a game's page the
-  recordings ticked for Compare (at most `bridge.MAX_DELETE`, 100, at once, none twice) go with a second click to
+  recordings and setup saves ticked for Compare (`views.game_entries` lists both; at most `bridge.MAX_DELETE`, 100, at once, none twice) go with a second click to
   Windows' Recycle Bin, where Windows can put them back. Each id must be a recording listed under the game the page
   names (never a folder the page names; `bridge.SESSION_ID` takes no name ending in a dot, which Windows would drop
   and so name another folder), and nothing is deleted while a recording runs: this window's own (`rec_state`), or any
@@ -2739,12 +2781,20 @@ spike, which passed the owner's run.
   `tests/fake_fixes.py`'s stand-ins, and `tests/conftest.py`'s `_no_real_fixes` fails a test that reaches a real one.
 - **The library** (`library.py`): one Entry per session folder named as `session_dir` names them, from its
   `summary.json`, else from the folder's name (stamp and game stem). A recording is a `watch` folder holding its
-  capture; check-ups and `analyze` folders are left out. A game's key is `paths.folder_stem` of its exe name, case
+  capture; check-ups and `analyze` folders are left out. A setup save (`Entry.is_setup`) is a folder holding a
+  `summary.json` of kind `setup` read back and no capture: `library.joined` joins it to a store or added game exactly
+  as a recording, and `views._games` lists it under the game its recording would show under (`_Game.saves`), leaving
+  the tiles' order, counts and dates to the recordings (a game known only from its saves is listed with the games
+  not recorded yet). `App.entry(session, saves=True)` takes one for Compare, Delete and its own page; Results, its
+  moments and Open report never do. A game's key is `paths.folder_stem` of its exe name, case
   folded; the page knows it only as `g-` and 16 hex digits of its SHA-256. A session id resolves only against the
   listing. `last-session.txt` marks the recording `lagdoctor fix` acts on, tagged on its game's page; the window
   applies a fix that names the PC as it was then from that one only (Apply and Undo).
 - **summary.json** (`report/summary.py`, schema `lagdoctor.summary/1`, at most 64 KB), written by
-  `cli.analyze_and_report`: `kind` (`watch` or `analyze`), `tool_version`, `capture_tool_version`, `game`, `exe`,
+  `cli.analyze_and_report`: `kind` (`watch` or `analyze`, `summary.build`'s, which refuses any other; or `setup`, a
+  setup save's, written by `watch --setup-only` through `summary.setup` with the same fields from the target and the
+  inventory alone, its `refresh_hz` the game's screen's (`frames.refresh_hz`, which needs no frame table), and every
+  frame, stat and verdict field None, `frames_measured` False; `read` takes all three, `summary.KINDS`), `tool_version`, `capture_tool_version`, `game`, `exe`,
   `exe_name`, `started_at`, `duration_s`, `lag_type`, `headline`, `frames`, `avg_fps`, `low1_fps`, `stutters_per_min`,
   `worst_frame_ms`, `top_cause`, `frames_source`, `frames_measured`, `refresh_hz`, `power_plan`, `power_mode`,
   `launcher`; since M5 `duration_s` is the length the numbers cover (the measured part's when one was analysed), and the
@@ -2784,7 +2834,9 @@ spike, which passed the owner's run.
   `labels.unmeasured_note` without the terminal's command), `moment_view` (shading the same rest, the presses outside
   the part apart)
   (`analysis.window` 5 s either side
-  of an event, at most 120 s of it), `compare_view` (the numbers with the better side marked, then what limited the
+  of an event, at most 120 s of it), `compare_view` (a setup save on either side reads "Setup saved" for its verdict
+  and "-" for every number, so no side is better there, and its `what` says what the two are, `COMPARE_WHAT`; the
+  numbers with the better side marked, then what limited the
   frame rate: the FPS outside lag moments (higher is better), "Limited by", GPU busy per frame ("16.1 of 16.9 ms"),
   the busiest game thread, the NVIDIA GPU clock ("780 of 2,100 MHz"), how long it was held down ("97% of the time, by
   heat", `gpu_heat_pct` in `gpu_held_by`'s words), the fans' medians ("CPU 3,500 RPM, GPU 5,800
@@ -2823,7 +2875,13 @@ spike, which passed the owner's run.
   how frames were timed, "old → new" (a row that names its own changes, NVIDIA's driver settings, by them: one line
   a setting); `SINCE_NOTHING` when none does and both recordings hold their record of the PC,
   `SINCE_OLDER` when the previous one holds none (older, or its summary lost) and `SINCE_UNREAD` when this one's
-  cannot be read. It names the changes beside the numbers and blames none of them.
+  cannot be read. It names the changes beside the numbers and blames none of them. Results' previous one is a
+  recording only, the one with frame rates to set beside its own; a setup save's page sets the save beside the
+  game's recording or setup save before it (`previous_kept`), and `since_view` words each side by what it is: "Since
+  the game's previous setup save (...)" after a save, `SINCE_NOTHING_SAVED`, `SINCE_OLDER_SAVE` and
+  `SINCE_UNREAD_SAVE` where a save is involved, and every recording's words byte for byte where both are recordings.
+  `game_view`'s sessions hold a game's setup saves among its recordings, newest first (`_save_row`: `setup` true,
+  its when and note, "-" figures); its `last` stays the last recording, and `game_entries` (Delete) takes both.
   The note also shows on a game's recordings (`game_view`'s sessions, from the summary) and on Results (from the
   capture), each through `el()` as text.
   Chart series are named through `labels.COLUMNS`.

@@ -445,7 +445,12 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   default to none, and only `run()` gives the stores' own (`library.installed_games`, `stores/art.covers`), so a test
   that builds an App never lists this PC's store library or reads its Steam cache: give it `tests/app_demo.py`'s
   made-up `INSTALLED` and `covers`, and an `open_link` and `play_recorder` of the test's own (the default opens a real
-  store link, which starts a game). `App(picker=)`, Add a game's Open dialog (screen 6), defaults to none as well: the
+  store link, which starts a game). `App(setup_recorder=)`, a setup save's recorder (`recording.setup_argv`, `watch
+  --control stdio --setup-only`: no prompt, but it waits on the game's folder and reads this PC's setup), defaults to
+  the real one as `play_recorder` does: a test that has Play, Record when it starts or a desktop icon start a game
+  whose "When it starts" is "Save the setup only" (`app/setup_only.py`, `setup-only.json`) passes one of its own
+  (`tests/fake_recorder.py`'s `setup` plan writes a save made by `summary.setup` under the test's home).
+  `App(picker=)`, Add a game's Open dialog (screen 6), defaults to none as well: the
   real one waits for a person, and `tests/conftest.py`'s `_no_real_dialog` fails a test that reaches it. Its own test
   (`tests/test_dialogs.py`) puts a stand-in under the guard's seam (`dialogs._GetOpenFileNameW`): a sabotage of the
   guard switches the autouse copy off too, and without the stand-in the first red-first run of it opened Windows' real

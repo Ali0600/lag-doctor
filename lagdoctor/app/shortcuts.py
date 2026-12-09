@@ -32,9 +32,11 @@ SUFFIX = " (lag-doctor).lnk"
 MAX_NAME_CHARS = 80                       # of the game's name, before the suffix: the desktop shows a short line
 APP_ID_PREFIX = "LagDoctor.Play."         # plus the game id's 16 hex digits; lagdoctor.app.APP_ID is the window's
 NOT_IN_NAMES = set('<>:"/\\|?*')         # what a Windows file name cannot hold
+# Written into each icon once, and the icon follows the game's "When it starts" (a recording, or its setup saved only)
+# as it is when the icon is double-clicked: words that hold for both.
 DESCRIPTION = {
-    "play": "Starts {name} from {store} and records it with lag-doctor.",
-    "wait": "Has lag-doctor wait for {name} to start, and record it.",
+    "play": "Starts {name} from {store} through lag-doctor.",
+    "wait": "Has lag-doctor wait for {name} to start.",
 }
 
 

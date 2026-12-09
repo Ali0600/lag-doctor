@@ -338,7 +338,9 @@ const SCREENS = {
         compareBtn.disabled = chosen.size !== 2;
         deleteBtn.picked();
       }}});
-      const tr = el('tr', {class: 'pick', 'data-session': s.id, on: {click: () => go('results', {session: s.id})}},
+      // A setup save (views._save_row) opens its own page; a recording, its results.
+      const tr = el('tr', {class: 'pick', 'data-session': s.id, 'data-setup': s.setup ? '1' : null,
+        on: {click: () => (s.setup ? go('setup', {session: s.id}) : go('results', {session: s.id}))}},
         el('td', null, box), el('td', null, s.when, s.is_last ? el('span', {class: 'last-tag'}, 'last') : null,
           s.note ? el('div', {class: 'note'}, s.note) : null),
         el('td', null, s.length), el('td', null, el('span', {class: 'badge ' + s.lag_key}, s.lag_type)),
@@ -347,15 +349,15 @@ const SCREENS = {
       return tr;
     });
     const last = g.last;
-    const play = g.play ? el('div', {class: 'card play', id: 'play-card'},
-      el('button', {class: 'btn primary big', type: 'button', id: 'play', on: {click: (e) => startPlay(e.target, g.id)}},
-        'Play with lag-doctor'),
-      el('p', {class: 'muted'}, ...prose(`${g.play.text} lag-doctor has ${g.play.store} start the game, and waits for ` +
-        'it without touching it.')), playIn(g), shortcutPart(g))
-      : g.wait ? el('div', {class: 'card play', id: 'wait-card'},
-        el('button', {class: 'btn primary big', type: 'button', id: 'wait', on: {click: (e) => startPlay(e.target, g.id,
-          'wait')}}, 'Record when it starts'),
-        el('p', {class: 'muted'}, ...prose(g.wait.text)),
+    const playBtn = el('button', {class: 'btn primary big', type: 'button', id: 'play',
+      on: {click: (e) => startPlay(e.target, g.id)}}, 'Play with lag-doctor');
+    const waitBtn = el('button', {class: 'btn primary big', type: 'button', id: 'wait',
+      on: {click: (e) => startPlay(e.target, g.id, 'wait')}}, 'Record when it starts');
+    const play = g.play ? el('div', {class: 'card play', id: 'play-card'}, playBtn,
+      ...startsAs(g, `${g.play.text} lag-doctor has ${g.play.store} start the game, and waits for it without ` +
+        'touching it.', 'play-text', playBtn), playIn(g), shortcutPart(g))
+      : g.wait ? el('div', {class: 'card play', id: 'wait-card'}, waitBtn,
+        ...startsAs(g, g.wait.text, 'wait-text', waitBtn),
         el('p', {class: 'muted'}, 'Its folder: ', el('code', {id: 'wait-folder'}, g.wait.folder)), playIn(g),
         shortcutPart(g))
       : el('div', {class: 'card'}, el('p', {class: 'muted'}, ...prose(g.play_note)));
@@ -363,28 +365,46 @@ const SCREENS = {
     const hero = el('div', {class: 'hero'}, tileCover(g.tile, true),
       el('div', null, el('h1', {id: 'game-name'}, g.name),
         el('p', {class: 'muted'}, [g.exe_name, g.store].filter(Boolean).join(' · ')), play, edits));
-    if (!last) {
-      show(said, hero, el('p', {class: 'muted', id: 'no-recordings'}, 'No recordings of this game yet. ' +
-        (g.wait ? 'Press Record when it starts' : 'Press Play with lag-doctor') +
-        ': once the recording is analysed, it appears here.'));
+    const none = last ? null : el('p', {class: 'muted', id: 'no-recordings'}, 'No recordings of this game yet. ' +
+      (g.wait ? 'Press Record when it starts' : 'Press Play with lag-doctor') +
+      ': once the recording is analysed, it appears here.');
+    if (!rows.length) {
+      show(said, hero, none);
       return;
     }
     show(
       said,
       hero,
-      el('h2', null, 'Last recording'),
-      el('div', {class: 'card'},
-        el('div', {class: 'row'}, el('span', {class: 'badge ' + last.lag_key}, last.lag_type),
-          el('span', {class: 'muted'}, last.when), el('span', {class: 'spacer'}),
-          el('button', {class: 'btn primary', type: 'button', on: {click: () => go('results', {session: last.session})}},
-            'Open its results')),
-        el('p', {class: 'headline'}, ...prose(last.headline)),
-        el('div', {class: 'tiles'}, ...last.tiles.map(tileOf))),
+      // The last recording's summary; a game with setup saves alone has none, and lists them below.
+      last ? [el('h2', null, 'Last recording'),
+        el('div', {class: 'card'},
+          el('div', {class: 'row'}, el('span', {class: 'badge ' + last.lag_key}, last.lag_type),
+            el('span', {class: 'muted'}, last.when), el('span', {class: 'spacer'}),
+            el('button', {class: 'btn primary', type: 'button', on: {click: () => go('results', {session: last.session})}},
+              'Open its results')),
+          el('p', {class: 'headline'}, ...prose(last.headline)),
+          el('div', {class: 'tiles'}, ...last.tiles.map(tileOf)))] : none,
       el('div', {class: 'row'}, el('h2', null, 'Recordings'), el('span', {class: 'spacer'}), compareBtn, deleteBtn),
-      el('p', {class: 'muted'}, 'Click a recording for its results. Tick two to compare them, or tick any to delete ' +
-        'them: they go to the Recycle Bin.'),
+      el('p', {class: 'muted'}, 'Click a recording for its results, or a setup save for its page. Tick two to compare ' +
+        'them, or tick any to delete them: they go to the Recycle Bin.'),
       el('table', null, el('thead', null, el('tr', null, ...['', 'When', 'Length', 'Verdict', 'Avg FPS', '1% low',
         'Stutters / min', 'Top cause'].map((h) => el('th', null, h)))), el('tbody', null, ...rows)));
+  },
+
+  // A setup save's page (watch --setup-only, views.setup_view): when it was saved, the setup it holds, and what changed
+  // since the game's recording or setup save before it, in Results' own words and markup (#since).
+  async setup(args, live) {
+    const s = await ask('setup', {session: args.session});
+    if (!live()) return;
+    show(el('h1', null, s.game),
+      el('p', {class: 'muted'}, [s.exe_name !== s.game ? s.exe_name : null, `Setup saved ${s.when}`]
+        .filter(Boolean).join(' · ')),
+      el('div', {class: 'note', id: 'since'}, el('p', null, s.since.text),
+        s.since.changes.length ? el('ul', null, ...s.since.changes.map((x) => el('li', null, x))) : null),
+      el('h2', null, 'What the PC ran'),
+      el('p', {class: 'muted'}, 'Read once the game had started. Nothing was recorded, so it has no frame rate.'),
+      el('table', {id: 'setup-rows'}, el('tbody', null, ...s.rows.map((r) => el('tr', null, el('td', null, r.name),
+        el('td', null, r.value))))));
   },
 
   // Screen 6: the program the player chose in Windows' Open dialog (args.draft, the app's answer to pick_game), with
@@ -505,7 +525,7 @@ const SCREENS = {
       el('td', {class: 'num' + (n.better === 'b' ? ' better' : '')}, n.b)));
     const conditions = c.conditions.map((n) => el('tr', null, el('td', null, n.name),
       el('td', {class: n.differs ? 'differs' : null}, n.a), el('td', {class: n.differs ? 'differs' : null}, n.b)));
-    show(el('h1', null, c.game), el('p', {class: 'muted'}, 'Two recordings side by side.'),
+    show(el('h1', null, c.game), el('p', {class: 'muted', id: 'compare-what'}, c.what),
       el('table', {id: 'compare-table'}, el('thead', null, head), el('tbody', null,
         el('tr', null, el('td', null, 'Verdict'), el('td', null, c.a.lag_type), el('td', null, c.b.lag_type)),
         ...numbers)),
@@ -681,6 +701,43 @@ function playIn(g) {
   return el('div', {class: 'play-in'},
     el('label', {for: 'play-in'}, 'G-Helper mode for this game'), pick, said,
     el('p', {class: 'muted', id: 'play-in-text'}, p.note || p.text));
+}
+
+// When it starts, under Play or Record when it starts: record the game, or save its setup only (g.setup_only,
+// views.setup_only_view; none for a game lag-doctor cannot start). [the card's words, the picker]: the words, and the
+// wait's button's label (`button`), follow the choice; a choice is saved as it is made, and one the app refused goes
+// back to the one it had.
+function startsAs(g, recordWords, wordsId, button) {
+  const s = g.setup_only;
+  const words = el('p', {class: 'muted', id: wordsId});
+  const label = button.textContent;
+  const follow = (on) => {
+    fill(words, ...prose(on ? s.text : recordWords));
+    if (s.label) button.textContent = on ? s.label : label;
+  };
+  if (!s) { fill(words, ...prose(recordWords)); return [words, null]; }
+  follow(s.on);
+  let kept = s.on ? 'setup' : 'record';
+  const said = el('span', {class: 'muted', id: 'setup-only-said'});
+  const pick = el('select', {id: 'setup-only', on: {change: () => {
+    const value = pick.value;
+    pick.disabled = true;
+    fill(said);
+    ask('setup_only', {game: g.id, on: value === 'setup'}).then(() => {
+      kept = value;
+      pick.disabled = false;
+      fill(said, ' Saved.');
+      follow(value === 'setup');
+      const old = $('rec-error');
+      if (old) old.remove();
+    }).catch((err) => {
+      pick.value = kept;
+      pick.disabled = false;
+      recError(err);
+    });
+  }}}, ...s.choices.map(([value, name]) => el('option', {value, selected: value === kept}, name)));
+  return [words, el('div', {class: 'play-in setup-only'}, el('label', {for: 'setup-only'}, 'When it starts:'), pick,
+    said)];
 }
 
 function playButton(game, label, how = 'play') {
@@ -962,7 +1019,10 @@ function drawRecording() {
       'Stop and save'));
   }
   if (r.phase === 'done') {
-    if (r.session) {
+    if (r.session && r.play && r.play.setup) {         // a setup save: its own page, with what changed since
+      buttons.push(el('button', {class: 'btn primary', type: 'button', id: 'rec-setup',
+        on: {click: () => go('setup', {session: r.session})}}, 'See what changed'));
+    } else if (r.session) {
       buttons.push(el('button', {class: 'btn primary', type: 'button', id: 'rec-results',
         on: {click: () => go('results', {session: r.session})}}, 'Open its results'));
     }

@@ -117,6 +117,10 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--wait-s", type=_wait_s, metavar="S",
                    help=f"with --wait-folder: how long to wait for the game (default {WAIT_DEFAULT_S:.0f}, at most "
                         f"{WAIT_MAX_S:.0f})")
+    w.add_argument("--setup-only", action="store_true",
+                   help="with --wait-folder: once the game has started, save this PC's setup (its drivers, Windows, "
+                        "the power plan and mode, the screen's refresh rate, the game's own files) for the app's "
+                        "Compare, and record nothing: no frame timing, no UAC prompt, no keys")
     w.add_argument("--duration", type=_positive_float, metavar="S",
                    help="stop after S seconds, whatever the start key does (default: the start key's window or "
                         "--start-by ends it, or Ctrl+C)")
@@ -419,8 +423,10 @@ def main(argv: list[str] | None = None) -> int:
 # ------------------------------------------------------------------- watch --
 
 def _watch_here(args: argparse.Namespace) -> int:
-    """`lagdoctor watch` typed in a console: cmd_watch with this console's own chimes, unless --no-sound."""
-    return cmd_watch(args, sound=None if getattr(args, "no_sound", False) else console_sound())
+    """`lagdoctor watch` typed in a console: cmd_watch with this console's own chimes, unless --no-sound or a setup
+    save (--setup-only, which plays none)."""
+    quiet = getattr(args, "no_sound", False) or getattr(args, "setup_only", False)
+    return cmd_watch(args, sound=None if quiet else console_sound())
 
 
 def console_sound() -> Callable[[str], bool]:
@@ -510,9 +516,13 @@ def cmd_watch(args: argparse.Namespace, *, stop: threading.Event | None = None,
     if getattr(args, "wait_s", None) is not None and getattr(args, "wait_folder", None) is None:
         say("--wait-s goes with --wait-folder: it is how long watch waits for the game to start from its folder.")
         return EXIT_BAD_ARGS
+    setup_only = bool(getattr(args, "setup_only", False))
+    if setup_only and getattr(args, "wait_folder", None) is None:
+        say("--setup-only goes with --wait-folder: it saves the setup once the game starts from its folder.")
+        return EXIT_BAD_ARGS
     # One recording at a time, checked before PresentMon or any ETW session can start (they share fixed
     # session names, so a second one would silently end the first one's tracing). This window holds the lock
-    # for the whole recording, the relay's part included.
+    # for the whole recording, the relay's part included, and for a setup save too: one at a time.
     lock = sess.CaptureLock()
     trace = _TraceGuard(say)          # the machine-wide lock, for another Windows session's recordings
     if not _take_lock(lock, say):
@@ -520,6 +530,8 @@ def cmd_watch(args: argparse.Namespace, *, stop: threading.Event | None = None,
     relay = None
     try:
         with lock:
+            if setup_only:            # no PresentMon, relay, capture service, prompt, trace lock, key or collector
+                return _setup_only(args, say=say, cancel=cancel, observers=observers)
             exe, frames_why = _presentmon_exe()
             # Said before the game is looked for and long before the session is spent, not in the report
             # after it: a 14-minute recording was once made this way, every frame of it missing.
@@ -680,6 +692,71 @@ def _record(args: argparse.Namespace, target: dict[str, Any], exe: Path | None, 
         say("(A chime could not be played during the recording: check the PC's sound, or record with --no-sound and "
             "keep an eye on the clock.)")
     return _analyze_saved(cap, cap_path, out_dir, say=say, remember=remember, show_summary=show_summary)
+
+
+def _setup_only(args: argparse.Namespace, *, say: Callable[[str], None], cancel: threading.Event | None,
+                observers: Any) -> int:
+    """watch --setup-only: Play's folder wait with no relay (its forms and what already runs from it, then `launch`,
+    `waiting` and the wait itself, which a cancel ends), then the game's setup saved (_save_setup) and nothing
+    recorded. The capture lock is cmd_watch's."""
+    folder = args.wait_folder
+    wait_s = getattr(args, "wait_s", None) or WAIT_DEFAULT_S
+    _check_cancel(cancel)
+    forms, code, looked = _play_forms(folder, say=say, observers=observers)
+    if code is not None:
+        return code
+    _check_cancel(cancel)
+    target, code = _play_wait(folder, forms, looked, wait_s, None, say=say, cancel=cancel, observers=observers)
+    if code is not None:
+        return code
+    _watching(target, observers, say)
+    _check_cancel(cancel)
+    return _save_setup(args, target, say=say, observers=observers)
+
+
+def _save_setup(args: argparse.Namespace, target: dict[str, Any], *, say: Callable[[str], None],
+                observers: Any) -> int:
+    """Save what the PC ran as the game runs (the inventory, as a recording reads it at its start) as a session folder
+    holding only summary.json, of kind "setup" (report/summary.setup): written beside its place, then moved over it.
+    Whatever fails, no folder is left (none empty, none half written) and why is said; watch's exit code."""
+    from lagdoctor.capture import session as sess
+    from lagdoctor.model import Capture
+    from lagdoctor.report import summary
+    observers.event("saving", frames=0)
+    say("Saving this PC's setup...")
+    try:
+        inv = sess._collect_inventory(target)        # with running process names, as a recording's
+        cap = Capture(started_at=datetime.now().astimezone().isoformat(timespec="seconds"), clock_origin=0.0,
+                      duration_s=0.0, target=dict(target), sources={}, inventory=inv, tool_version=__version__)
+        data = summary.setup(cap)
+    except Exception as exc:  # noqa: BLE001 - a setup that cannot be read is said, and nothing is kept
+        say(f"The setup could not be read ({type(exc).__name__}: {str(exc)[:200]}), so nothing was saved.")
+        return 1
+    try:
+        out_dir = sess.session_dir(args.out or paths.sessions_dir(), target)
+    except OSError as exc:
+        say(f"The setup could not be saved: its folder could not be made ({exc}).")
+        return 1
+    try:
+        _write_json(out_dir / summary.SUMMARY_NAME, data)
+    except (OSError, ValueError) as exc:
+        _discard_setup(out_dir, summary.SUMMARY_NAME)
+        say(f"The setup could not be saved ({exc}), so nothing was kept.")
+        return 1
+    observers.event("saved", session=out_dir.name)
+    say(f"Saved this PC's setup for {data.get('game') or target.get('name')} ({out_dir.name}).")
+    return 0
+
+
+def _discard_setup(out_dir: Path, name: str) -> None:
+    """A setup save that failed: its file and the temporary one beside it removed, then its folder, which was made for
+    it (session_dir never takes one that exists); anything else found in it is left, with the folder."""
+    for left in (out_dir / name, out_dir / (name + ".tmp")):
+        try:
+            left.unlink(missing_ok=True)
+        except OSError:
+            pass
+    _remove_empty_dir(out_dir)
 
 
 def _longest_end(args: argparse.Namespace, start_key: str | None) -> float | None:

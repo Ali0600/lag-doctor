@@ -9,6 +9,9 @@ GPU's watts, and what the PC ran: Windows with its update, the BIOS, each GPU's 
 NVIDIA's driver settings for the game (pc, which Compare and Results line up).
 A session saved before summaries existed has none; the library then reads its folder's name
 (lagdoctor/app/library.py). Keys added to the schema later are optional: an older summary reads back with them None.
+
+A setup save (`watch --setup-only`, kind "setup") is a session folder holding only this file: what the PC ran when the
+game started (`setup`, the same fields from the inventory alone), with every frame, stat and verdict field None.
 """
 from __future__ import annotations
 
@@ -26,7 +29,9 @@ from lagdoctor.winapi import nvapi
 
 SUMMARY_NAME = "summary.json"
 SCHEMA = "lagdoctor.summary/1"
-KINDS = ("watch", "analyze")         # a recording, or a saved capture analysed again (analyze)
+RECORDED_KINDS = ("watch", "analyze")        # a recording, or a saved capture analysed again (analyze): build()'s
+SETUP_KIND = "setup"                          # a game's setup saved when it started, with nothing recorded: setup()'s
+KINDS = RECORDED_KINDS + (SETUP_KIND,)        # what read() takes
 MAX_BYTES = 64 * 1024                 # a summary is a few hundred bytes: anything larger is not one
 MAX_TEXT = 300                        # longest text field kept (a game's own window title can be anything)
 NUMBERS = ("duration_s", "frames", "avg_fps", "low1_fps", "stutters_per_min", "worst_frame_ms", "refresh_hz")
@@ -280,8 +285,8 @@ def _read_part(data: dict) -> dict[str, Any]:
 
 
 def build(d: Diagnosis, cap: Capture, kind: str) -> dict[str, Any]:
-    """The summary of one analysed capture. `kind` is "watch" (a recording) or "analyze"."""
-    if kind not in KINDS:
+    """The summary of one analysed capture. `kind` is "watch" (a recording) or "analyze"; a setup save's is setup()'s."""
+    if kind not in RECORDED_KINDS:
         raise ValueError(f"unknown session kind {kind!r}")
     target = cap.target if isinstance(cap.target, dict) else {}
     stats = d.stats if isinstance(d.stats, dict) else {}
@@ -329,6 +334,40 @@ def build(d: Diagnosis, cap: Capture, kind: str) -> dict[str, Any]:
         PC_KEY: pc_facts(inv),
     }
     return out
+
+
+def setup(cap: Capture) -> dict[str, Any]:
+    """The summary of a setup save (watch --setup-only): build()'s fields, read from the capture's target and inventory
+    alone (it holds no table), with the refresh rate of the game's own screen (frames.refresh_hz, which needs only the
+    inventory's displays and the target's monitor), and every frame, stat and verdict field None."""
+    from lagdoctor.analysis.frames import refresh_hz
+    target = cap.target if isinstance(cap.target, dict) else {}
+    inv = cap.inventory if isinstance(cap.inventory, dict) else {}
+    power = inv.get("power") if isinstance(inv.get("power"), dict) else {}
+    game = inv.get("game") if isinstance(inv.get("game"), dict) else {}
+    exe = _text(target.get("exe"))
+    return {
+        "schema": SCHEMA,
+        "kind": SETUP_KIND,
+        "tool_version": __version__,
+        "capture_tool_version": _text(cap.tool_version),
+        "game": _text(labels.game_name(target)),
+        "exe": exe,
+        "exe_name": _text(target.get("name")) or (_text(ntpath.basename(exe)) if exe else None),
+        "started_at": _text(cap.started_at),
+        **dict.fromkeys(NUMBERS),
+        "recorded_s": None, "measured_from_s": None, "measured_to_s": None, PART_HOW_KEY: None,
+        "lag_type": None, "headline": None, "top_cause": None, "frames_source": None,
+        "frames_measured": False,
+        "refresh_hz": number(refresh_hz(cap)),
+        "power_plan": _text(power.get("scheme_name")),
+        "power_mode": _text(labels.power_mode(power)),
+        "launcher": _text(game.get("launcher")),
+        **game_files(inv),
+        NOTE_KEY: None,
+        **headroom_fields({}),
+        PC_KEY: pc_facts(inv),
+    }
 
 
 def read(folder: Path) -> dict[str, Any] | None:

@@ -93,7 +93,7 @@ def test_a_store_games_page_offers_an_icon_that_is_made_on_the_desktop(demo_home
     assert page["shortcut"] == {"text": views.SHORTCUT_TEXT["play"].format(name="Lantern Drift")}
     assert app.do_make_shortcut(gid(LANTERN)) == {"text": 'Made "Lantern Drift (lag-doctor)" on your desktop.'}
     [spec] = app.made
-    assert spec.description == "Starts Lantern Drift from Epic Games and records it with lag-doctor."
+    assert spec.description == "Starts Lantern Drift from Epic Games through lag-doctor."
     link = shelllink.read(desk / "Lantern Drift (lag-doctor).lnk")
     assert link["arguments"] == f"-m lagdoctor app --play {gid(LANTERN)}" and link["target"] == sys.executable
     assert link["icon"] == str(ICON)                    # its launcher's program is made up: not on this PC
@@ -152,7 +152,7 @@ def test_an_added_games_icon_has_lag_doctor_wait_for_it(tmp_path):
     assert app.do_game(moss)["shortcut"] == {"text": views.SHORTCUT_TEXT["wait"].format(name="Moss Garden")}
     assert app.do_make_shortcut(moss) == {"text": 'Made "Moss Garden (lag-doctor)" on your desktop.'}
     [spec] = app.made
-    assert spec.description == "Has lag-doctor wait for Moss Garden to start, and record it."
+    assert spec.description == "Has lag-doctor wait for Moss Garden to start."
     assert spec.icon == added.check_program(str(folder / "mg.exe"))[0]
 
 

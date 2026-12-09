@@ -517,6 +517,26 @@ def test_a_recording_that_ends_while_its_game_plays_on_keeps_the_mode_until_the_
     until(lambda: text(views.PLAY_IN_BACK, before="Silent") in app.recording_view()["notes"], "the word of it")
 
 
+def test_a_setup_save_holds_its_games_mode_until_the_game_closes_as_a_recording_does(tmp_path):
+    # watch --setup-only (DECISIONS 2026-12-08) ends once the setup is saved, with the game still running: the mode is
+    # switched at its launch as for a recording, and held until the game has closed.
+    running = {GAME_PID: (GAME_EXE, MADE)}
+    app, gh = app_for(tmp_path, processes=lambda: dict(running))
+    app.do_play_in(LANTERN_ID, "turbo")
+    rec = playing(app)
+    app.rec_state.play["setup"] = True
+    saved = "20261208-120000-lanterndrift"
+    for m in [RUN[0]] + RUN[3:6] + [{"t": "saving", "frames": 0}, {"t": "saved", "session": saved},   # no prompt
+                                     {"t": "done", "reason": "completed", "code": 0, "session": saved}]:
+        app.on_recorder(rec, m)
+    assert app.rec_state.reason == "completed" and app.rec_state.session == saved
+    until(lambda: gh.mode() == TURBO, "the switch")
+    never(lambda: gh.mode() != TURBO, "the mode went back while the game ran")
+    running.clear()
+    until(lambda: gh.mode() == SILENT, "the switch back")
+    until(lambda: text(views.PLAY_IN_BACK, before="Silent") in app.recording_view()["notes"], "the word of it")
+
+
 def test_a_recording_stopped_before_its_launch_switches_nothing(tmp_path):
     app, gh = app_for(tmp_path)
     app.do_play_in(LANTERN_ID, "turbo")

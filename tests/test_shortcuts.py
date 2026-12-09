@@ -68,12 +68,12 @@ def test_a_spec_starts_the_windows_program_for_the_games_play_under_an_id_of_its
     assert spec.arguments == f"-m lagdoctor app --play {GAME}"
     assert spec.app_id == "LagDoctor.Play.0123456789abcdef"
     assert spec.icon == str(ICON)                                   # no program of the game's: lag-doctor's own
-    assert spec.description == "Starts Ember Quest from Epic Games and records it with lag-doctor."
+    assert spec.description == "Starts Ember Quest from Epic Games through lag-doctor."
     waiting = _maker(tmp_path).spec(GAME, "Ember Quest", "wait", "", "C:\\Games\\Ember\\ember.exe")
     deep = "C:\\" + "d" * 260 + "\\ember.exe"                 # a path a link cannot hold: lag-doctor's own icon
     assert _maker(tmp_path).spec(GAME, "Ember Quest", "wait", "", deep).icon == str(ICON)
     assert waiting.icon == "C:\\Games\\Ember\\ember.exe"
-    assert waiting.description == "Has lag-doctor wait for Ember Quest to start, and record it."
+    assert waiting.description == "Has lag-doctor wait for Ember Quest to start."
 
 
 def test_the_window_program_is_pythonw_beside_the_running_one_when_there_is_one(tmp_path, monkeypatch):

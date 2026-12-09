@@ -29,8 +29,8 @@
  {
   "name": "the game is looked for before PresentMon is checked",
   "file": "lagdoctor/cli.py",
-  "old": "        with lock:\n            exe, frames_why = _presentmon_exe()",
-  "new": "        with lock:\n            tgt.find_target(name=args.game, pid=args.pid, auto=args.game is None and args.pid is None)\n            exe, frames_why = _presentmon_exe()",
+  "old": "observers=observers)\n            exe, frames_why = _presentmon_exe()",
+  "new": "observers=observers)\n            tgt.find_target(name=args.game, pid=args.pid, auto=args.game is None and args.pid is None)\n            exe, frames_why = _presentmon_exe()",
   "tests": [
    "tests/test_cli.py::test_a_watch_without_presentmon_stops_before_it_even_looks_for_the_game"
   ]

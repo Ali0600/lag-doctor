@@ -22,7 +22,7 @@ from lagdoctor.analysis.window import window as cut_window
 from lagdoctor.app import bridge
 from lagdoctor.app.library import (ADDED_BY_YOU, STORE_NAMES, AddedGame, Entry, Installed, RecordedGame, joined,
                                    read_diagnosis, shared_roots, wait_folders)
-from lagdoctor.app.library import _broad
+from lagdoctor.app.library import _broad, _sort_key
 from lagdoctor.stores.exe import file_name as exe_file_name
 from lagdoctor.capture import session as sess
 from lagdoctor.fixes import flow
@@ -135,7 +135,18 @@ def _session_row(entry: Entry, last_id: str | None) -> dict[str, Any]:
             "avg_fps": fmt(n["avg_fps"]), "low1_fps": fmt(n["low1_fps"]),
             "stutters_per_min": fmt(n["stutters_per_min"], "{:.1f}"),
             "top_cause": labels.cause_text(n["top_cause"]) if n["top_cause"] else "nothing stood out",
-            "note": (entry.summary or {}).get("note") or "", "is_last": entry.id == last_id}
+            "note": (entry.summary or {}).get("note") or "", "is_last": entry.id == last_id, "setup": False}
+
+
+SETUP_SAVED = "Setup saved"           # a setup save (watch --setup-only) where a recording shows its verdict
+
+
+def _save_row(entry: Entry) -> dict[str, Any]:
+    """A setup save among a game's recordings: when it was saved, and no figure, since nothing was recorded."""
+    s = entry.summary or {}
+    return {"id": entry.id, "when": when_text(entry.started), "length": "-", "lag_type": SETUP_SAVED,
+            "lag_key": "setup", "avg_fps": "-", "low1_fps": "-", "stutters_per_min": "-", "top_cause": "-",
+            "note": s.get("note") or "", "is_last": False, "setup": True}
 
 
 # ------------------------------------------------------------------------------------------------ library --
@@ -143,15 +154,21 @@ def _session_row(entry: Entry, last_id: str | None) -> dict[str, Any]:
 @dataclass
 class _Game:
     """One tile of the Library: an installed store game (`installed`), a game added by hand (`added`), or a recorded
-    game neither lists, each with its recordings, newest first. `folder`: the folder Record when it starts waits on
-    (an added game's, or a recorded game's from library.wait_folders); None when there is none."""
+    game neither lists, each with its recordings, newest first, and its setup saves. `folder`: the folder Record when it
+    starts waits on (an added game's, or a recorded game's from library.wait_folders); None when there is none."""
     id: str
     name: str
     installed: Installed | None = None
     added: AddedGame | None = None
     recs: list[Entry] = field(default_factory=list)
+    saves: list[Entry] = field(default_factory=list)       # its setup saves (watch --setup-only), newest first
     folder: str | None = None
     broad: bool = False         # an added game whose folder holds another listed game's, or is a shared root
+
+    @property
+    def kept(self) -> list[Entry]:
+        """Its recordings and setup saves together, newest first, as the library lists sessions."""
+        return sorted(self.recs + self.saves, key=_sort_key, reverse=True)
 
     @property
     def key(self) -> str:
@@ -179,7 +196,9 @@ def _games(entries: list[Entry], games: list[Installed] | tuple = (), added: lis
     """Every game the Library shows: those with recordings first, by their newest recording, then the installed and
     added ones not recorded yet, by name. A recording that ran from an installed or added game's folder shows under
     that game (library.joined); the others under their recorded game (their exe's stem), which waits on its own
-    folder when it has one (library.wait_folders). `added`: the added games the Library lists (library.listed_added)."""
+    folder when it has one (library.wait_folders). `added`: the added games the Library lists (library.listed_added).
+    A setup save shows under the game its recording would, and leaves the tiles' order and counts to the recordings: a
+    game known only from its saves is listed with the games not recorded yet."""
     joins = joined(entries, list(games), roots, added=list(added))
     broad = _broad(list(games) + list(added), shared_roots() if roots is None else roots)
     out: dict[str, _Game] = {}
@@ -203,6 +222,16 @@ def _games(entries: list[Entry], games: list[Installed] | tuple = (), added: lis
         out[gid].folder = folder
     rest = [_Game(id=g.game_id, name=g.game.title, installed=g) for g in games if g.game_id not in out]
     rest += [_Game(id=a.game_id, name=a.name, added=a, folder=a.folder) for a in added if a.game_id not in out]
+    tiles = {tile.id: tile for tile in list(out.values()) + rest}
+    for e in entries:                                         # newest first, as each game's recordings
+        if not e.is_setup:
+            continue
+        g = joins.get(e.id)
+        gid = g.game_id if g is not None else e.game_id
+        if gid not in tiles:                                  # a game no store lists, nobody added and none recorded
+            tiles[gid] = _Game(id=gid, name=e.game)
+            rest.append(tiles[gid])
+        tiles[gid].saves.append(e)
     rest.sort(key=lambda g: (g.name.casefold(), g.key))
     for tile in list(out.values()) + rest:
         if tile.added is not None and tile.added.key in broad:    # the wait could not tell its game from another
@@ -257,7 +286,7 @@ def library_view(entries: list[Entry], readiness: dict[str, Any], games: list[In
         latest = g.recs[0] if g.recs else None
         n = numbers(latest) if latest is not None else {"lag_type": None, "avg_fps": None}
         out.append({"id": g.id, "name": g.name, "exe_name": latest.exe_name if latest is not None else
-                    (exe_file_name(g.added.exe) if g.added is not None else None),
+                    (exe_file_name(g.added.exe) if g.added is not None else g.saves[0].exe_name if g.saves else None),
                     "store": g.store, "installed": g.installed is not None or g.added is not None,
                     "added": g.added is not None, "recordings": len(g.recs),
                     "last": when_text(latest.started) if latest is not None else "",
@@ -276,9 +305,9 @@ def _found(entries: list[Entry], game_id: str, games: list[Installed] | tuple = 
 
 def game_entries(entries: list[Entry], game_id: str, games: list[Installed] | tuple = (),
                  added: list[AddedGame] | tuple = ()) -> list[Entry]:
-    """The recordings of the game the page names by `game_id`, newest first."""
+    """The recordings and setup saves of the game the page names by `game_id`, newest first (what Delete may take)."""
     found = _found(entries, game_id, games, added)
-    return found.recs if found is not None else []
+    return found.kept if found is not None else []
 
 
 def installed_of(entries: list[Entry], game_id: str, games: list[Installed] | tuple = (),
@@ -323,7 +352,7 @@ def shortcut_of(entries: list[Entry], game_id: str, games: list[Installed] | tup
 
 
 SHORTCUT_TEXT = {
-    "play": "Double-click it to start {name} with lag-doctor recording, without opening lag-doctor first.",
+    "play": "Double-click it to start {name} as Play does here, without opening lag-doctor first.",
     "wait": ("Double-click it to have lag-doctor wait for {name}, without opening lag-doctor first; then start the "
              "game the way you usually do."),
 }
@@ -349,6 +378,30 @@ WAIT_TEXT = ("Press it, then start the game yourself once lag-doctor says to, th
              "without touching it.")
 
 
+# A game's "When it starts" choice (app/setup_only.py, DECISIONS 2026-12-08): record it, as before, or save its setup only.
+SETUP_ONLY_CHOICES = [["record", "Record it"], ["setup", "Save the setup only"]]
+SETUP_ONLY_PLAY = ("Once the game runs, lag-doctor saves this PC's setup and records nothing: its drivers, Windows, the "
+                   "power plan and mode, the screen's refresh rate and the game's own files. The save shows with the "
+                   "game's recordings, and its page says what changed since the one before. lag-doctor has {store} "
+                   "start the game, and waits for it without touching it.")
+SETUP_ONLY_WAIT = ("Press it, then start the game yourself once lag-doctor says to, the way you usually do: once a program "
+                   "from its folder has started and drawn, within {wait}, lag-doctor saves this PC's setup (its "
+                   "drivers, Windows, the power plan and mode, the screen's refresh rate and the game's own files) and "
+                   "records nothing. The save shows with the game's recordings.")
+SETUP_ONLY_WAIT_LABEL = "Save the setup when it starts"
+
+
+def setup_only_view(on: bool, store: str | None) -> dict[str, Any]:
+    """A game's "When it starts" picker, under Play (`store`, its store's name) or Record when it starts (`store`
+    None): the two choices, the one the game has (`on`: save the setup only), and the words its card shows when the
+    setup is saved (`text`), with the wait's button's label then (`label`; None under Play, whose label stays)."""
+    wait = store is None
+    return {"on": bool(on), "choices": SETUP_ONLY_CHOICES,
+            "text": SETUP_ONLY_WAIT.format(wait=_length_words(PLAY_WAIT_S)) if wait else
+            SETUP_ONLY_PLAY.format(store=store or "the game's store"),
+            "label": SETUP_ONLY_WAIT_LABEL if wait else None}
+
+
 def play_words(start_key: str | None, window_s: float, lag_key: str) -> str:
     """What Play measures, under its button: from the start key's press for its window, and the lag key."""
     lag = f" Press {lag_key.title()} the moment it lags."
@@ -364,11 +417,13 @@ def game_view(entries: list[Entry], game_id: str, last_id: str | None, games: li
     """Screen 2: the game, its last recording's summary on top, every recording of it, and for an installed store game
     its Play button with what it measures (`play`, play_words'); for an added game, or a recorded one no store lists
     with a folder of its own, Record when it starts (the folder wait) instead, and for an added game the way to remove
-    it. None for an id the listing does not have."""
+    it. Its setup saves are listed with its recordings, newest first; the summary on top is the last recording's. None
+    for an id the listing does not have."""
     found = _found(entries, game_id, games, added)
     if found is None:
         return None
     latest = found.recs[0] if found.recs else None
+    newest = latest or (found.saves[0] if found.saves else None)      # a game known only from its setup saves
     last = None
     if latest is not None:
         n = numbers(latest)
@@ -377,16 +432,17 @@ def game_view(entries: list[Entry], game_id: str, last_id: str | None, games: li
                 "tiles": [["Average FPS", fmt(n["avg_fps"])], ["1% low FPS", fmt(n["low1_fps"])],
                           ["Stutters / min", fmt(n["stutters_per_min"], "{:.1f}")],
                           ["Top cause", labels.cause_text(n["top_cause"]) if n["top_cause"] else "-"]]}
-    store = found.store or STORE_NAMES.get((latest.summary or {}).get("launcher") or "", "")
+    store = found.store or STORE_NAMES.get(((newest.summary if newest else None) or {}).get("launcher") or "", "")
     wait = None
     if found.folder is not None:                             # a store game's tile has none: it has Play
         wait = {"folder": found.folder, "text": WAIT_TEXT.format(wait=_length_words(PLAY_WAIT_S)) + " " + play}
-    exe_name = latest.exe_name if latest is not None else (exe_file_name(found.added.exe) if found.added else None)
+    exe_name = latest.exe_name if latest is not None else (exe_file_name(found.added.exe) if found.added else
+                                                           newest.exe_name if newest is not None else None)
     how = _shortcut(found)
     return {"id": game_id, "name": found.name, "exe_name": exe_name,
             "shortcut": {"text": SHORTCUT_TEXT[how].format(name=found.name)} if how is not None else None,
             "store": store, "tile": tile(found.name, game_id, art, icons), "last": last,
-            "sessions": [_session_row(e, last_id) for e in found.recs],
+            "sessions": [_session_row(e, last_id) if e.is_recording else _save_row(e) for e in found.kept],
             "play": {"store": found.installed.store_name, "text": play} if found.installed is not None else None,
             "wait": wait, "added": found.added is not None,
             "play_note": "" if found.installed is not None or wait is not None else
@@ -991,8 +1047,14 @@ def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
     return rows
 
 
+COMPARE_WHAT = {0: "Two recordings side by side.", 1: "A recording and a setup save side by side.",
+                2: "Two setup saves side by side."}
+
+
 def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
-    """Screen 5: two recordings side by side, with the conditions each ran under next to the numbers."""
+    """Screen 5: two recordings side by side, with the conditions each ran under next to the numbers. A setup save
+    (watch --setup-only) on either side reads "Setup saved" for its verdict and "-" for every number, so no side is
+    better there: it holds the conditions alone."""
     na, nb = numbers(a), numbers(b)
 
     def row(name, key, pattern="{:.0f}", suffix="", better=None):
@@ -1062,10 +1124,13 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
         files_row(name, sa.get(key), sb.get(key), none_text) for name, key, none_text in FILES_ROWS]
     # What the PC ran comes last: the player's change and the game's own files say more, nearer the top.
     files += pc_rows(sa.get(PC_KEY), sb.get(PC_KEY))
+    def verdict(e, n):
+        return SETUP_SAVED if e.is_setup else lag_text(n["lag_type"])
+
     return {
-        "a": {"id": a.id, "when": when_text(a.started), "lag_type": lag_text(na["lag_type"])},
-        "b": {"id": b.id, "when": when_text(b.started), "lag_type": lag_text(nb["lag_type"])},
-        "game": a.game,
+        "a": {"id": a.id, "when": when_text(a.started), "lag_type": verdict(a, na)},
+        "b": {"id": b.id, "when": when_text(b.started), "lag_type": verdict(b, nb)},
+        "game": a.game, "what": COMPARE_WHAT[a.is_setup + b.is_setup],
         "numbers": [row("Average FPS", "avg_fps", better="high"), row("1% low FPS", "low1_fps", better="high"),
                     row("Stutters / min", "stutters_per_min", "{:.1f}", better="low"),
                     row("Worst frame", "worst_frame_ms", suffix=" ms", better="low"),
@@ -1106,6 +1171,12 @@ NOT_CHANGES = ("Your note", "Frames timed", "Measured length", "lag-doctor")
 SINCE_NOTHING = "Nothing changed in what both recordings read."
 SINCE_OLDER = "That recording holds no record of the PC's drivers, Windows build and BIOS."
 SINCE_UNREAD = "This recording's own record of the PC could not be read."
+# The same, where a setup save (watch --setup-only) is one of the two or both.
+SINCE_HEAD = {False: "Since the game's previous recording", True: "Since the game's previous setup save"}
+SINCE_NOTHING_SAVED = "Nothing changed in what both read."
+SINCE_OLDER_SAVE = "That setup save holds no record of the PC's drivers, Windows build and BIOS."
+SINCE_UNREAD_SAVE = "This setup save's own record of the PC could not be read."
+SINCE_FIRST = "This is the game's first recording or setup save, so there is nothing before it to set it beside."
 
 
 def previous_recording(entries: list[Entry], entry: Entry) -> Entry | None:
@@ -1115,6 +1186,15 @@ def previous_recording(entries: list[Entry], entry: Entry) -> Entry | None:
     if at is None:
         return None
     return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_recording), None)
+
+
+def previous_kept(entries: list[Entry], entry: Entry) -> Entry | None:
+    """The recording or setup save of the same game made before `entry`: the next one in the library's list (newest
+    first) with its game key (previous_recording's), what a setup save's page sets it beside."""
+    at = next((i for i, e in enumerate(entries) if e.id == entry.id), None)
+    if at is None:
+        return None
+    return next((e for e in entries[at + 1:] if e.game_key == entry.game_key and e.is_kept), None)
 
 
 def _clock_moved(na: dict[str, Any], nb: dict[str, Any]) -> list[str]:
@@ -1147,17 +1227,33 @@ def since_view(previous: Entry, entry: Entry) -> dict[str, Any]:
     def kept(e: Entry) -> bool:
         return e.summary is not None and e.summary.get(PC_KEY) is not None
 
-    head = f"Since the game's previous recording ({when_text(previous.started)})"
+    # Worded by what each side is: a setup save (watch --setup-only) or a recording, whose words stay as they were.
+    head = f"{SINCE_HEAD[previous.is_setup]} ({when_text(previous.started)})"
     text = [head + (": " + ", ".join(moved) + "." if moved else ".")]
     if not kept(previous):
-        text.append(SINCE_OLDER)
+        text.append(SINCE_OLDER_SAVE if previous.is_setup else SINCE_OLDER)
     elif not kept(entry):
-        text.append(SINCE_UNREAD)
+        text.append(SINCE_UNREAD_SAVE if entry.is_setup else SINCE_UNREAD)
     elif not changes:
-        text.append(SINCE_NOTHING)
+        text.append(SINCE_NOTHING_SAVED if previous.is_setup or entry.is_setup else SINCE_NOTHING)
     if changes:
         text.append("What changed:")
     return {"text": " ".join(text), "changes": changes}
+
+
+# Compare's conditions a setup save's own page leaves out: it holds no note, and no frame timing or length of its own.
+NOT_SETUP_ROWS = ("Your note", "Frames timed", "Measured length")
+
+
+def setup_view(entry: Entry, previous: Entry | None) -> dict[str, Any]:
+    """A setup save's page (watch --setup-only): when it was saved, the setup it holds as the rows Compare shows of it
+    (one side: the power plan and mode, the refresh rate, the game's files, the PC's rows with NVIDIA's settings), and
+    what changed since the game's recording or setup save before it (`previous`, previous_kept; none: its first)."""
+    rows = [{"name": c["name"], "value": c["a"]} for c in compare_view(entry, entry)["conditions"]
+            if c["name"] not in NOT_SETUP_ROWS]
+    return {"id": entry.id, "when": when_text(entry.started), "game": entry.game, "exe_name": entry.exe_name,
+            "rows": rows,
+            "since": since_view(previous, entry) if previous is not None else {"text": SINCE_FIRST, "changes": []}}
 
 
 # ----------------------------------------------------------------------------------------------- settings --
@@ -1275,6 +1371,15 @@ SELF_ENDS = {
 }
 LAUNCH_FAILED = ("Windows could not open {store} ({why}). Start the game yourself, from {store} or its own program: "
                  "lag-doctor is waiting for it.")
+# A game whose "When it starts" is "Save the setup only" (DECISIONS 2026-12-08): Play, or Record when it starts, starts
+# watch --setup-only, which waits for the game as Play does, then saves the setup and records nothing. Its own words,
+# by phase ("saving" and then "analysing", which a save reaches once its folder is written, until its end), and its
+# end once saved; it fails in Play's words.
+SETUP_TITLES = {"starting": "Getting ready", "saving": "Saving the setup", "analysing": "Saving the setup"}
+SETUP_SAVING = ("The game is running: lag-doctor is saving this PC's setup (its drivers, Windows, the power plan and "
+                "mode, the screen's refresh rate and the game's own files). It records nothing.")
+SETUP_DETAILS = {"saving": SETUP_SAVING, "analysing": SETUP_SAVING}
+SETUP_ENDS = {"completed": ("Setup saved", "Saved the setup of {title}.")}
 # Play in (a game's page, app/mode_switch.py): the G-Helper mode a game is played in, and how its switch went.
 PLAY_IN_LEAVE = "Leave it as it is"
 PLAY_IN_TEXT = ("lag-doctor switches G-Helper to this mode as the game starts, and puts back the mode it was in once "
@@ -1429,6 +1534,7 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
         length = None                               # no end to count to: the press starts the measured window
     play = getattr(state, "play", None)
     by_hand = bool((play or {}).get("self"))            # Record when it starts: the player starts the game
+    setup = bool((play or {}).get("setup"))             # its setup saved, and nothing recorded (watch --setup-only)
     store = (play or {}).get("store") or "the game's store"
     play_words_of = {"store": store, "wait": _length_words(PLAY_WAIT_S), "title": (play or {}).get("title") or
                      "the game"}
@@ -1463,6 +1569,9 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
         if play is not None and state.reason in ends:
             title, detail = ends[state.reason]
             detail = detail.format(**play_words_of)
+        if setup and state.reason in SETUP_ENDS:
+            title, detail = SETUP_ENDS[state.reason]
+            detail = detail.format(**play_words_of)
         if keyed_end and state.reason == "completed":
             title, detail = KEY_ENDS[state.stop_reason]
             detail = _key_words(detail, state, key)
@@ -1480,6 +1589,9 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
         elif play is not None and state.phase in PLAY_DETAILS:
             title = PLAY_TITLES.get(state.phase, title)
             detail = PLAY_DETAILS[state.phase].format(**play_words_of)
+        if setup and state.phase in SETUP_TITLES:
+            title = SETUP_TITLES[state.phase]
+            detail = SETUP_DETAILS.get(state.phase, detail)
         if state.phase == "preparing":
             detail = PREPARING_DETAILS.get(state.prompt or "", detail)
         if state.phase == "stopping" and keyed_end:
@@ -1508,7 +1620,9 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
             "game": state.game or (play or {}).get("title"), "elapsed_s": elapsed, "length_s": length, "notes": notes,
             # Play's game, by the page's id of it, so "Try again" plays it again (no link reaches the page), and
             # whether it was Record when it starts, which "Try again" asks for again
-            "play": {"game": play["game"], "wait": by_hand} if play is not None else None,
+            # and whether it saves the game's setup only, which its end's way to the save's page follows
+            "play": {"game": play["game"], "wait": by_hand, **({"setup": True} if setup else {})}
+            if play is not None else None,
             "action": ("cancel" if state.phase in ("starting", "waiting", "asking", "preparing", "launching") else
                        "stop" if state.phase == "recording" else None),
             "ok": state.phase == "done" and state.ok,

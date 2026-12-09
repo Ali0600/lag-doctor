@@ -22,9 +22,10 @@ import time
 import traceback
 import types
 from ctypes import wintypes
+from datetime import datetime
 from pathlib import Path
 
-from lagdoctor.app import library, play_in, recording, shortcuts, views
+from lagdoctor.app import library, play_in, recording, setup_only, shortcuts, views
 from lagdoctor.app.main import App
 from lagdoctor.stores import exe as exe_mod
 from lagdoctor.winapi import shelllink
@@ -681,7 +682,7 @@ def script(facts: dict, app: App):
     # trash, here a folder of this home's): the page is drawn again with the one left and what was said.
     old, other = sorted(e.id for e in library.scan(app.sessions) if e.is_recording and e.game == "Demo Racer")
     yield js(CLICK_GAME.format(name=json.dumps("Demo Racer")))
-    yield until("document.querySelectorAll('tr[data-session]').length === 2")
+    yield until("document.querySelectorAll('tr[data-session]').length === 3")      # and the demo's setup save
     facts["delete_before"] = yield js("[!!document.getElementById('delete-picked'), "
                                       "document.getElementById('delete-picked').disabled]")
     pick = f"document.querySelector('tr[data-session={json.dumps(old)}] input').click(); true"
@@ -707,8 +708,79 @@ def script(facts: dict, app: App):
     yield js(f"document.querySelector('tr[data-session={json.dumps(other)}]').click(); true")
     yield until("!!document.getElementById('frames') || !!document.querySelector('[data-chart=frames]')")
     yield js("document.getElementById('back').click(); true")
-    yield until("document.querySelectorAll('tr[data-session]').length === 1")
+    yield until("document.querySelectorAll('tr[data-session]').length === 2")
     facts["said_after_back"] = yield js("!!document.getElementById('said')")
+
+    # When it starts (DECISIONS 2026-12-08): Demo Racer's page offers "Save the setup only", kept as it is picked. Play
+    # then has its store link opened as before, and once the game runs (here, once the harness says so) its setup is
+    # saved, with no prompt and nothing recorded (the stand-in writes a save made by report/summary.setup). Its end
+    # offers the save's page, which says what changed since the game's recording before it; Compare takes the save and
+    # that recording; and the demo's own older save is the game's first.
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("document.querySelectorAll('#games .game').length > 0")
+    yield js(CLICK_GAME.format(name=json.dumps("Demo Racer")))
+    yield until("!!document.getElementById('setup-only')")
+    facts["setup_offered"] = yield js("""(() => {
+        const s = document.getElementById('setup-only');
+        return {value: s.value, options: [...s.options].map((o) => [o.value, o.textContent]),
+                text: document.getElementById('play-text').textContent,
+                rows: [...document.querySelectorAll('tr[data-setup]')].map((tr) => [...tr.children].slice(1)
+                    .map((td) => td.textContent))};
+    })()""")
+    yield js("""(() => {
+        const s = document.getElementById('setup-only');
+        s.value = 'setup';
+        s.dispatchEvent(new Event('change'));
+        return true;
+    })()""")
+    yield until("document.getElementById('setup-only-said').textContent.includes('Saved')")
+    facts["setup_chosen"] = {"kept": sorted(setup_only.load(app.home)[0]),
+                             "text": (yield js("document.getElementById('play-text').textContent"))}
+    yield shot("game-setup-only")
+    prompts_before, links_before = len(rig.prompts), len(rig.links)
+    yield js("document.getElementById('play').click(); true")
+    yield until("!!document.querySelector('#running[data-phase=waiting]')")
+    yield wait(lambda: bool(wv.IsIconic(app.window.hwnd)))       # out of the way of the store and the game, as Play
+    yield ("restore",)
+    rig.setup_go.write_text("started", encoding="utf-8")         # the game runs: its setup is saved now
+    yield until("!!document.getElementById('rec-setup')")
+    facts["setup_done"] = yield js("""(() => ({title: document.getElementById('rec-title').textContent,
+        detail: document.getElementById('rec-detail').textContent, results: !!document.getElementById('rec-results'),
+        session: rec.session}))()""")
+    yield shot("setup-done")
+    facts["setup_prompts"], facts["setup_links"] = len(rig.prompts) - prompts_before, list(rig.links[links_before:])
+    yield js("document.getElementById('rec-setup').click(); true")
+    yield until("!!document.getElementById('setup-rows')")
+    facts["setup_page"] = yield js(f"""(() => ({{
+        title: document.querySelector('#view h1').textContent,
+        rows: [...document.querySelectorAll('#setup-rows tr')].map((tr) => [...tr.children].map((td) => td.textContent)),
+        since: [...document.querySelectorAll('#since p, #since li')].map((x) => x.textContent),
+        made: {MADE}, pwned: window.__pwned === 1}}))()""")
+    yield shot("setup")
+    yield wait(lambda: rig.setup_report.is_file())
+    facts["setup_report"] = json.loads(rig.setup_report.read_text(encoding="utf-8"))
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("document.querySelectorAll('#games .game').length > 0")
+    yield js(CLICK_GAME.format(name=json.dumps("Demo Racer")))
+    yield until("document.querySelectorAll('tr[data-session]').length === 3")
+    new = json.dumps(facts["setup_done"]["session"])
+    yield js(f"""(() => {{
+        document.querySelector('tr[data-session={new}] input').click();
+        document.querySelector('tr[data-session]:not([data-setup]) input').click();
+        document.getElementById('compare').click();
+        return true;
+    }})()""")
+    yield until("!!document.getElementById('compare-table')")
+    facts["setup_compare"] = yield js("""(() => ({what: document.getElementById('compare-what').textContent,
+        rows: [...document.querySelectorAll('#view table tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent)),
+        differs: [...new Set([...document.querySelectorAll('#view td.differs')].map(
+            (td) => td.parentElement.children[0].textContent))]}))()""")
+    yield shot("compare-setup")
+    yield js("document.getElementById('back').click(); true")
+    yield until("document.querySelectorAll('tr[data-setup]').length === 2")
+    yield js("const saves = document.querySelectorAll('tr[data-setup]'); saves[saves.length - 1].click(); true")
+    yield until("!!document.getElementById('setup-rows')")
+    facts["setup_first"] = yield js("document.querySelector('#since p').textContent")
 
     # Recovery. The renderer crashes: the window loads its page again.
     yield ("crash_renderer",)
@@ -926,7 +998,9 @@ def main(argv: list[str]) -> int:
     rig = types.SimpleNamespace(played=[], flashes=[], prompts=[], relays=[], report=home / "fake-recorder-report.json",
                                 library_asks=[], links=[], play_report=home / "fake-recorder-play-report.json",
                                 wait_report=home / "fake-recorder-wait-report.json", picks=[], trashed=[],
-                                fix_store={}, desktop=home / "desktop")
+                                fix_store={}, desktop=home / "desktop",
+                                setup_report=home / "fake-recorder-setup-report.json",
+                                setup_go=home / "fake-recorder-setup-go")
     rig.desktop.mkdir()
     # Play in's G-Helper: a settings file under this home, in Silent, and keys that only change that file.
     rig.ghelper = fake_ghelper.FakeGHelper(home / "roaming")
@@ -958,6 +1032,16 @@ def main(argv: list[str]) -> int:
         play_plan.write_text(json.dumps({"elevate": True, "folder": folder, "game": "lanterndrift.exe", "pause_s": 60,
                                          "report": mine}), encoding="utf-8")
         return [str(fake_recorder.BASE_PY), "-B", "-E", "-s", "-m", "tests.fake_recorder", str(play_plan)]
+    setup_plan = home / "fake-recorder-setup-plan.json"
+
+    def setup_recorder(folder: str) -> list[str]:
+        # watch --setup-only's stand-in: it waits for the game until the harness says it runs (setup_go), then writes
+        # a setup save of its program in that folder, made by report/summary.setup (tests/app_demo.py), and records
+        # nothing; the save's folder holds Demo Racer's files as they were before its fan fix
+        made = app_demo.setup_summary(app_demo.DemoSetup("Demo Racer", folder + "\\demoracer.exe", datetime.now()))
+        setup_plan.write_text(json.dumps({"folder": folder, "game": "demoracer.exe", "go": str(rig.setup_go),
+                                          "setup": made, "report": str(rig.setup_report)}), encoding="utf-8")
+        return [str(fake_recorder.BASE_PY), "-B", "-E", "-s", "-m", "tests.fake_recorder", str(setup_plan)]
     app = App(home=home, runtime=runtime, create_fn=create, log=facts["log"].append, tell=facts["told"].append,
               activate=False, opener=facts["opened"].append,
               recorder=lambda: [str(fake_recorder.BASE_PY), "-B", "-E", "-s", "-m", "tests.fake_recorder", str(plan)],
@@ -967,7 +1051,7 @@ def main(argv: list[str]) -> int:
               play_recorder=play_recorder, covers=app_demo.covers,
               picker=lambda hwnd: (rig.picks.append(hwnd == app.window.hwnd), str(moss))[1], trash=trash,
               fixes=fake_fixes.StandInFixes(home, store=rig.fix_store), ghelper=rig.ghelper, processes=lambda: {},
-              shortcuts=shortcuts.Shortcuts(desktop=lambda: str(rig.desktop)))
+              shortcuts=shortcuts.Shortcuts(desktop=lambda: str(rig.desktop)), setup_recorder=setup_recorder)
     app.harness = rig
     real_library = app.do_library
     app.do_library = lambda: (rig.library_asks.append(1), real_library())[1]     # counts the page's asks

@@ -12,10 +12,14 @@ tests/app_harness.py and a shots folder.
 INSTALLED are the made-up store games Play lists (M6), which the harness gives App in place of the stores' own files
 (App's `installed`): Demo Racer's recordings ran from its install folder, so they show under it; the other two were
 never recorded. Their folders need not exist, since the app reads nothing in them, and their app ids are made up.
+
+SETUPS are setup saves (watch --setup-only, DECISIONS 2026-12-08), written by report/summary.setup on a made-up PC
+(SETUP_PC): Demo Racer's, saved before either of its recordings, so it is the last of the game's rows.
 """
 from __future__ import annotations
 
 import json
+import ntpath
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,7 +28,7 @@ from pathlib import Path
 from lagdoctor.analysis import crop
 from lagdoctor.analysis.diagnose import diagnose
 from lagdoctor.capture.session import session_dir
-from lagdoctor.model import F
+from lagdoctor.model import Capture, F
 from lagdoctor.report import html, summary
 from lagdoctor.stores import Game
 from lagdoctor.stores import launch as store_launch
@@ -133,6 +137,57 @@ INSTALLED = (
 NOT_RECORDED = ("Copper Coast", "Lantern Drift")       # by name, as the Library lists them after the recorded ones
 
 
+# What a made-up PC ran, as inventory.collect reads it (tests/test_app_views.py's PC_INV is of the same kind), on the
+# synthetic recordings' screen: the setup saves' (watch --setup-only).
+SETUP_PC = {
+    "os": {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"},
+    "bios": {"version": "X123.45", "date": "2021-04-07"},
+    "adapters": [{"luid": synth.NVIDIA_LUID, "name": "NVIDIA GeForce RTX 3070 Laptop GPU", "vendor": "nvidia",
+                  "driver_version": "32.0.15.9186", "driver_date": "2026-01-20", "hags": True, "software": False},
+                 {"luid": synth.INTEL_LUID, "name": "Intel(R) UHD Graphics", "vendor": "intel",
+                  "driver_version": "31.0.101.5555", "driver_date": "2023-06-15", "hags": False, "software": False}],
+    "displays": [{"device": r"\\.\DISPLAY1", "name": "Internal panel", "adapter_luid": synth.INTEL_LUID,
+                  "internal": True, "primary": True, "width": 1920, "height": 1080, "hz": synth.REFRESH_HZ}],
+    "settings": {"game_mode": True, "game_dvr": False, "hags": False, "vrr": None, "memory_integrity": True},
+    "power": {"scheme_name": "Balanced", "slider": "best_performance", "personality": "balanced"},
+    "lagdoctor": {"version": "0.1.0", "kind": "checkout", "commit": "0123456789abcdef0123456789abcdef01234567"},
+    "errors": {},
+}
+
+
+@dataclass(frozen=True)
+class DemoSetup:
+    title: str           # the game's window title, as the folder wait found it
+    exe: str             # its program's full path
+    when: datetime       # when its setup was saved
+    files: str = "before"     # what its game's folder held (GAME_FILES)
+    nvidia: bool = True       # its made-up NVIDIA driver's settings (NVIDIA_PROFILE)
+
+
+SETUPS = (DemoSetup("Demo Racer", "C:\\Games\\Demo Racer\\demoracer.exe", datetime(2026, 10, 31, 20, 0, 0)),)
+
+
+def setup_summary(setup: DemoSetup) -> dict:
+    """summary.json of a setup save, made as watch --setup-only makes it (report/summary.setup), on SETUP_PC."""
+    game = {"exe": setup.exe, "drive": "C:", "media": "SSD", "free_gb": 210.0, "gpu_preference": None,
+            "monitor_device": r"\\.\DISPLAY1", "launcher": "steam", **GAME_FILES[setup.files]}
+    inventory = dict(SETUP_PC, game=game, nvidia=None,
+                     nvidia_profile=json.loads(json.dumps(NVIDIA_PROFILE)) if setup.nvidia else None)
+    target = {"pid": 4242, "create_time": 134_000_000_000_000_000, "name": ntpath.basename(setup.exe),
+              "exe": setup.exe, "window_title": setup.title, "monitor_device": r"\\.\DISPLAY1",
+              "adapter_luid": synth.INTEL_LUID, "how": "folder"}
+    cap = Capture(started_at=setup.when.astimezone().isoformat(timespec="seconds"), clock_origin=0.0, duration_s=0.0,
+                  target=target, sources={}, inventory=inventory, tool_version="0.1.0")
+    return summary.setup(cap)
+
+
+def write_setup(sessions: Path, setup: DemoSetup) -> Path:
+    """A setup save's folder under `sessions`, holding only its summary.json, as watch --setup-only leaves it."""
+    folder = session_dir(sessions, {"name": ntpath.basename(setup.exe)}, when=setup.when)
+    (folder / summary.SUMMARY_NAME).write_text(json.dumps(setup_summary(setup), indent=1), encoding="utf-8")
+    return folder
+
+
 def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
     """A small PNG of one colour, made here: the demo's made-up cover art (stores/art.py reads a real store's)."""
     import struct
@@ -179,9 +234,13 @@ def _loading_screen(cap) -> None:
         cap.frames[name] = rows + [column[i] for i in keep]
 
 
-def build(home: Path, demos: tuple[Demo, ...] = DEMOS, seconds: float = 30.0) -> dict[str, dict]:
-    """Write each demo session under home/sessions; {session id: facts the tests check}. A check-up folder (no
-    capture) is added too: the library must leave it out."""
+def build(home: Path, demos: tuple[Demo, ...] = DEMOS, seconds: float = 30.0,
+          setups: tuple[DemoSetup, ...] | None = None) -> dict[str, dict]:
+    """Write each demo session under home/sessions; {session id: facts the tests check}, recordings only. A check-up
+    folder (no capture) is added too: the library must leave it out. And the setup saves (`setups`; SETUPS for DEMOS,
+    none for the pictures' set by default), which only the game pages list."""
+    if setups is None:
+        setups = SETUPS if demos is DEMOS else ()
     sessions = Path(home) / "sessions"
     sessions.mkdir(parents=True, exist_ok=True)
     out = {}
@@ -221,6 +280,8 @@ def build(home: Path, demos: tuple[Demo, ...] = DEMOS, seconds: float = 30.0) ->
     checkup = session_dir(sessions, {"name": "check-up"}, when=datetime(2026, 11, 5, 9, 0, 0))
     (checkup / "diagnosis.json").write_text(json.dumps({"lag_type": "unknown", "headline": "check-up"}),
                                             encoding="utf-8")
+    for setup in setups:
+        write_setup(sessions, setup)
     return out
 
 

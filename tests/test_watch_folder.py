@@ -10,6 +10,7 @@ or opens a store link. Games and folders are made up.
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -646,3 +647,150 @@ def test_through_the_service_a_program_from_the_folder_older_than_the_ask_is_alr
     assert _watch(play, tmp_path, "--elevate") == cli.EXIT_BAD_ARGS and play["waits"] == []
     assert any("started from the game's folder while lag-doctor's capture service started" in line
                for line in play["said"]), play["said"]
+
+
+# ---------------------------------------------------------------- watch --setup-only ---
+
+SECOND_SCREEN = "\\\\.\\DISPLAY2"
+# What a made-up PC ran, as inventory.collect gives it: its game on its second screen, at 165 Hz.
+SETUP_INV = {"os": {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"},
+             "bios": {"version": "X123.45", "date": "2021-04-07"},
+             "adapters": [{"name": "Intel(R) UHD Graphics", "vendor": "intel", "driver_version": "31.0.101.5555",
+                           "driver_date": "2023-06-15", "hags": False}],
+             "displays": [{"device": "\\\\.\\DISPLAY1", "primary": True, "hz": 59.94},
+                          {"device": SECOND_SCREEN, "primary": False, "hz": 165.0}],
+             "settings": {"game_mode": True, "hags": False, "memory_integrity": False, "vrr": None},
+             "power": {"scheme_name": "Balanced", "slider": "best_performance", "personality": "balanced"},
+             "game": {"exe": FOUND["exe"], "launcher": "epic", "exe_bytes": 81_234_567,
+                      "exe_modified": "2026-11-30T10:00:00+01:00", "drop_ins": {"files": [], "more": 0},
+                      "unreal": {"found": False, "config": [], "mods": []}},
+             "errors": {}}
+
+
+@pytest.fixture
+def setup_only(play, fake_world, monkeypatch):
+    """watch --setup-only's world: Play's (the play fixture), with the game found on its second screen, the setup read
+    from SETUP_INV (each target it was read for kept, and whether the capture lock was held then), and every part a
+    recording starts made to fail the test: PresentMon's check, the relay, the capture service, the UAC prompt, the
+    trace lock and the session (whose keys and collectors a setup save never starts)."""
+    play["read_for"], play["lock_held"] = [], []
+    stand_in = tgt.wait_for_game
+    monkeypatch.setattr(tgt, "wait_for_game",
+                        lambda folder, **kw: dict(stand_in(folder, **kw), monitor_device=SECOND_SCREEN))
+
+    def read(target):
+        probe = sess.CaptureLock()
+        play["lock_held"].append(not probe.acquire())
+        probe.release()
+        play["read_for"].append(dict(target))
+        return json.loads(json.dumps(SETUP_INV))
+    monkeypatch.setattr(sess, "_collect_inventory", read)
+
+    def never(what):
+        def refuse(*a, **k):
+            raise AssertionError(f"a setup save reached {what}")
+        return refuse
+    monkeypatch.setattr(cli, "_presentmon_exe", never("PresentMon's check"))
+    for name in ("_elevation", "_via_service", "_start_relay", "_record"):
+        monkeypatch.setattr(cli, name, never(name))
+    for name in ("busy", "hold", "here"):
+        monkeypatch.setattr(cli._TraceGuard, name, never(f"the trace lock's {name}"))
+    monkeypatch.setattr(sess, "Session", never("a session"))
+    return play
+
+
+def _saved(tmp_path) -> list:
+    out = tmp_path / "out"
+    return sorted(out.iterdir()) if out.is_dir() else []
+
+
+def test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup(setup_only, tmp_path):
+    from lagdoctor.report import summary
+    play = setup_only
+    assert _watch(play, tmp_path, "--setup-only") == 0
+    # Play's order, with no prompt and nothing recorded: the store link, the wait, the game, then the save.
+    assert [e for e in play["events"] if e in PLAY_STEPS + ("saving", "saved")] == [
+        "launch", "waiting", "wait", "target", "saving", "saved"]
+    (kw,) = play["waits"]
+    assert kw["since"] == NOW - tgt.SINCE_MARGIN and "aim" not in kw and 299.0 < kw["deadline_s"] <= 300.0
+    assert play["launches"] == [] and play["lock_held"] == [True]              # one save at a time
+    assert [t["pid"] for t in play["read_for"]] == [FOUND["pid"]]               # the setup of the game that started
+    (folder,) = _saved(tmp_path)
+    assert [p.name for p in folder.iterdir()] == [summary.SUMMARY_NAME]         # no capture, report or diagnosis
+    s = summary.read(folder)
+    assert s["kind"] == summary.SETUP_KIND and s["game"] == "Lantern Drift" and s["exe"] == FOUND["exe"]
+    assert s["exe_name"] == "lantern_.exe" and s["launcher"] == "epic"
+    assert s["refresh_hz"] == 165.0                                             # its own screen's, not the primary's
+    assert s["power_plan"] == "Balanced" and s["power_mode"] == "best_performance"
+    assert s["pc"]["build"] == "26200.4321" and s["pc"]["bios"] == "X123.45"
+    assert s["game_exe"]["bytes"] == 81_234_567 and s["drop_ins"]["state"] == summary.CHECKED
+    assert s["frames_measured"] is False and s["avg_fps"] is None and s["lag_type"] is None
+    assert play["said"][-1] == f"Saved this PC's setup for Lantern Drift ({folder.name})."
+
+
+def test_a_console_setup_save_prepares_no_chimes(monkeypatch, _no_real_keys_or_sounds):
+    got = []
+    monkeypatch.setattr(cli, "cmd_watch", lambda args, **kw: got.append(kw["sound"]) or 0)
+    assert cli.main(["watch", "--wait-folder", GAME_DIR, "--setup-only"]) == 0
+    assert got == [None] and _no_real_keys_or_sounds.players == 0          # none written, none played
+
+
+def test_setup_only_goes_with_wait_folder_and_is_refused_before_anything_starts(fake_world, tmp_path, capsys):
+    assert cli.main(["watch", "--setup-only", "--pid", "4242", "--hotkey", "none", "--start-key", "none",
+                     "--out", str(tmp_path / "out")]) == cli.EXIT_BAD_ARGS
+    assert "--setup-only goes with --wait-folder" in capsys.readouterr().out
+    assert fake_world["find"] == [] and fake_world["sessions"] == [] and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("fails", ["write", "read"])
+def test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why(setup_only, monkeypatch, tmp_path, fails):
+    play = setup_only
+    if fails == "write":
+        def write(path, text):                   # the temporary file is written, then the move over it fails
+            path.with_name(path.name + ".tmp").write_text(text[:10], encoding="utf-8")
+            raise PermissionError(13, "Access is denied")
+        monkeypatch.setattr(cli, "_write_text", write)
+    else:
+        monkeypatch.setattr(sess, "_collect_inventory", lambda target: 1 / 0)
+    assert _watch(play, tmp_path, "--setup-only") == 1
+    assert _saved(tmp_path) == [] and "saved" not in play["events"]
+    words = "The setup could not be saved" if fails == "write" else "The setup could not be read"
+    assert any(line.startswith(words) for line in play["said"]), play["said"]
+
+
+def test_a_setup_save_is_cancelled_in_its_wait_and_refused_for_a_game_already_running(setup_only, tmp_path):
+    play = setup_only
+    cancel = threading.Event()
+    play["in_wait"] = cancel.set
+    play["wait_raises"] = tgt.WaitCancelled("the wait for the game was cancelled")
+    assert _watch(play, tmp_path, "--setup-only", cancel=cancel) == cli.EXIT_CANCELLED
+    assert _saved(tmp_path) == [] and play["read_for"] == []
+    assert play["waits"][0]["cancel"] is cancel                          # the wait looks at the window's Cancel
+    play["in_wait"] = play["wait_raises"] = None
+    play["running"] = [[{"pid": 4242, "create_time": NOW - 60 * SECOND, "name": "lantern_.exe", "exe": FOUND["exe"]}]]
+    play["windows"] = [_window_of(4242)]
+    play["events"].clear()
+    assert _watch(play, tmp_path, "--setup-only") == cli.EXIT_BAD_ARGS
+    assert [e for e in play["events"] if e in PLAY_STEPS] == ["already_running"] and play["read_for"] == []
+
+
+def test_the_window_hears_a_setup_save_end_as_completed_with_its_session(setup_only, tmp_path):
+    window = tc.Window()
+    assert _serve(setup_only, window, tmp_path, "--setup-only") == 0
+    assert [k for k in window.kinds() if k != "say"] == ["hello", "launch", "waiting", "target", "saving", "saved",
+                                                         "done"]
+    (folder,) = _saved(tmp_path)
+    assert {"t": "saving", "frames": 0} in window.messages
+    assert window.messages[-1] == {"t": "done", "reason": "completed", "code": 0, "session": folder.name}
+
+
+@pytest.mark.parametrize("code, seen, stopped_by, reason", [
+    (0, {"launch", "waiting", "target", "saving", "saved"}, "", "completed"),       # a setup save, saved
+    (1, {"launch", "waiting", "target", "saving"}, "", "failed"),                    # its write failed
+    (0, {"target", "recording", "stopping", "saving", "saved"}, "stopped from the window", "stopped"),   # a recording
+    (0, {"target", "recording", "saving", "saved"}, "", "stopped"),
+    (1, {"target", "recording", "saving", "saved"}, "", "analysis_failed"),
+    (1, {"launch", "waiting", "target"}, "", "relay_failed"),
+])
+def test_how_a_setup_save_ended_is_told_apart_from_a_recording(code, seen, stopped_by, reason):
+    assert control.done_reason(code, frozenset(seen), stopped_by) == reason
