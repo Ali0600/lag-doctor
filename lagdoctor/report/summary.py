@@ -108,6 +108,15 @@ def headroom_fields(stats: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# What a setup save (setup()) holds no value for, since nothing was recorded: every frame, stat and verdict field, the
+# measured part, the note and the headroom keys; the refresh rate it keeps. setup() writes each None, and read() reads
+# each back as None from a file of kind "setup" whatever it says, so a save never shows a figure or a better side.
+SETUP_BLANK = (tuple(k for k in NUMBERS if k != "refresh_hz")
+               + ("recorded_s", "measured_from_s", "measured_to_s", PART_HOW_KEY, "lag_type", "headline", "top_cause",
+                  "frames_source", NOTE_KEY)
+               + tuple(headroom_fields({})))
+
+
 def _sha(v: Any) -> str | None:
     return v.lower()[:SHA_CHARS] if isinstance(v, str) and len(v) >= SHA_CHARS and all(
         ch in "0123456789abcdefABCDEF" for ch in v) else None
@@ -355,17 +364,13 @@ def setup(cap: Capture) -> dict[str, Any]:
         "exe": exe,
         "exe_name": _text(target.get("name")) or (_text(ntpath.basename(exe)) if exe else None),
         "started_at": _text(cap.started_at),
-        **dict.fromkeys(NUMBERS),
-        "recorded_s": None, "measured_from_s": None, "measured_to_s": None, PART_HOW_KEY: None,
-        "lag_type": None, "headline": None, "top_cause": None, "frames_source": None,
+        **dict.fromkeys(SETUP_BLANK),
         "frames_measured": False,
         "refresh_hz": number(refresh_hz(cap)),
         "power_plan": _text(power.get("scheme_name")),
         "power_mode": _text(labels.power_mode(power)),
         "launcher": _text(game.get("launcher")),
         **game_files(inv),
-        NOTE_KEY: None,
-        **headroom_fields({}),
         PC_KEY: pc_facts(inv),
     }
 
@@ -401,4 +406,6 @@ def read(folder: Path) -> dict[str, Any] | None:
     out[NOTE_KEY] = clean_note(data.get(NOTE_KEY))
     out.update(headroom_fields(data))
     out[PC_KEY] = _read_pc(data.get(PC_KEY))
+    if out["kind"] == SETUP_KIND:          # nothing recorded: whatever its file says, no figure or verdict
+        out.update(dict.fromkeys(SETUP_BLANK))
     return out

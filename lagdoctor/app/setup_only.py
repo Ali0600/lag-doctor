@@ -26,9 +26,11 @@ MAX_GAMES = 500
 MAX_BYTES = 64 << 10
 
 
-def load(home: Path) -> tuple[set[str], list[str]]:
+def load(home: Path) -> tuple[set[str] | None, list[str]]:
     """The game ids whose setup is saved instead of recorded, and what could not be read (plain words; none when the
-    file is not there yet)."""
+    file is not there yet). None in place of the ids when the file is there but could not be read whole (too large,
+    locked, a link off the local disks, not JSON, not lag-doctor's version): then no game's choice is known, which the
+    game's page says, and each game is recorded; an entry left out alone (not a game, past MAX_GAMES) keeps the rest."""
     path = Path(home) / NAME
     problems = stores.Problems("the games' When it starts choices")
     try:
@@ -38,13 +40,13 @@ def load(home: Path) -> tuple[set[str], list[str]]:
             there = stores.exists(path)            # never through a link onto a share: local_problem first
         except OSError:
             there = True
-        return set(), [str(exc)] if there else []
+        return (None, [str(exc)]) if there else (set(), [])
     try:
         doc = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):
-        return set(), [f"{path} is not a list of games lag-doctor wrote"]
+        return None, [f"{path} is not a list of games lag-doctor wrote"]
     if not isinstance(doc, dict) or doc.get("version") != VERSION or not isinstance(doc.get("games"), list):
-        return set(), [f"{path} is not a list of games lag-doctor wrote"]
+        return None, [f"{path} is not a list of games lag-doctor wrote"]
     out: set[str] = set()
     for game in doc["games"]:
         if len(out) >= MAX_GAMES:

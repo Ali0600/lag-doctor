@@ -652,11 +652,18 @@ def test_through_the_service_a_program_from_the_folder_older_than_the_ask_is_alr
 # ---------------------------------------------------------------- watch --setup-only ---
 
 SECOND_SCREEN = "\\\\.\\DISPLAY2"
-# What a made-up PC ran, as inventory.collect gives it: its game on its second screen, at 165 Hz.
+NVIDIA_LUID = "0x0000000000011111"
+INTEL_LUID = "0x0000000000022222"
+# What a made-up PC ran, as inventory.collect gives it: its game on its second screen, at 165 Hz, and an NVIDIA GPU
+# beside the Intel one (Windows names its driver 32.0.15.9186; NVIDIA's own number, 591.86, is NVML's).
 SETUP_INV = {"os": {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "version": "25H2"},
              "bios": {"version": "X123.45", "date": "2021-04-07"},
-             "adapters": [{"name": "Intel(R) UHD Graphics", "vendor": "intel", "driver_version": "31.0.101.5555",
-                           "driver_date": "2023-06-15", "hags": False}],
+             "adapters": [{"luid": INTEL_LUID, "name": "Intel(R) UHD Graphics", "vendor": "intel",
+                           "driver_version": "31.0.101.5555", "driver_date": "2023-06-15", "hags": False,
+                           "pci": "00:02.0"},
+                          {"luid": NVIDIA_LUID, "name": "NVIDIA GeForce RTX 3070 Laptop GPU", "vendor": "nvidia",
+                           "driver_version": "32.0.15.9186", "driver_date": "2026-01-20", "hags": True,
+                           "pci": "02:00.0"}],
              "displays": [{"device": "\\\\.\\DISPLAY1", "primary": True, "hz": 59.94},
                           {"device": SECOND_SCREEN, "primary": False, "hz": 165.0}],
              "settings": {"game_mode": True, "hags": False, "memory_integrity": False, "vrr": None},
@@ -664,16 +671,55 @@ SETUP_INV = {"os": {"name": "Windows 11 Home", "build": 26200, "ubr": 4321, "ver
              "game": {"exe": FOUND["exe"], "launcher": "epic", "exe_bytes": 81_234_567,
                       "exe_modified": "2026-11-30T10:00:00+01:00", "drop_ins": {"files": [], "more": 0},
                       "unreal": {"found": False, "config": [], "mods": []}},
-             "errors": {}}
+             "nvidia": None, "errors": {}}
+# NVML's GPUs, as Nvml.devices lists them: a made-up second NVIDIA GPU first, so a pick by the game's PCI location
+# shows (pick_device; NVML's bus id holds a domain, Windows' does not).
+NV_DEVICES = [{"index": 0, "name": "NVIDIA RTX A500 Embedded", "pci_bus_id": "00000000:01:00.0", "mem_total_mb": 4096.0,
+               "clock_max_mhz": 1800, "temp_target_c": 85, "power_default_w": 35.0},
+              {"index": 1, "name": "NVIDIA GeForce RTX 3070 Laptop GPU", "pci_bus_id": "00000000:02:00.0",
+               "mem_total_mb": 8192.0, "clock_max_mhz": 2100, "temp_target_c": 87, "power_default_w": 80.0}]
+
+
+class FakeNvml:
+    """NVML as a setup save reads it once (gpumon.device_once): its GPUs and its driver, each call noted, and `fails`
+    naming the one call that raises."""
+
+    def __init__(self, devices=NV_DEVICES, driver="591.86", fails=None):
+        self.calls, self._devices, self._driver, self.fails = [], devices, driver, fails
+
+    def devices(self):
+        self.calls.append("devices")
+        if self.fails == "devices":
+            raise OSError("nvmlDeviceGetCount_v2 failed: Unknown Error (NVML error 999)")
+        return [dict(d) for d in self._devices]
+
+    def driver_version(self):
+        self.calls.append("driver_version")
+        return self._driver
+
+    def close(self):
+        self.calls.append("close")
+        if self.fails == "close":
+            raise OSError("nvmlShutdown failed")
+
+
+def _opens(made: list, **kw):
+    """gpumon._open_nvml's stand-in: a FakeNvml each time, kept in `made`."""
+    def open_nvml():
+        made.append(FakeNvml(**kw))
+        return made[-1]
+    return open_nvml
 
 
 @pytest.fixture
 def setup_only(play, fake_world, monkeypatch):
     """watch --setup-only's world: Play's (the play fixture), with the game found on its second screen, the setup read
-    from SETUP_INV (each target it was read for kept, and whether the capture lock was held then), and every part a
-    recording starts made to fail the test: PresentMon's check, the relay, the capture service, the UAC prompt, the
-    trace lock and the session (whose keys and collectors a setup save never starts)."""
-    play["read_for"], play["lock_held"] = [], []
+    from SETUP_INV (each target it was read for kept, and whether the capture lock was held then), NVML a FakeNvml
+    (each one opened kept in play["nvml"]), and every part a recording starts made to fail the test: PresentMon's
+    check, the relay, the capture service, the UAC prompt, the trace lock and the session (whose keys and collectors a
+    setup save never starts)."""
+    from lagdoctor.capture import gpumon
+    play["read_for"], play["lock_held"], play["nvml"] = [], [], []
     stand_in = tgt.wait_for_game
     monkeypatch.setattr(tgt, "wait_for_game",
                         lambda folder, **kw: dict(stand_in(folder, **kw), monitor_device=SECOND_SCREEN))
@@ -685,6 +731,7 @@ def setup_only(play, fake_world, monkeypatch):
         play["read_for"].append(dict(target))
         return json.loads(json.dumps(SETUP_INV))
     monkeypatch.setattr(sess, "_collect_inventory", read)
+    monkeypatch.setattr(gpumon, "_open_nvml", _opens(play["nvml"]))
 
     def never(what):
         def refuse(*a, **k):
@@ -699,6 +746,19 @@ def setup_only(play, fake_world, monkeypatch):
     return play
 
 
+def _setup_args(tmp_path, *extra, keys=("none", "none")):
+    """watch --setup-only's command line as the app gives it (recording.setup_argv): its folder, and none of the
+    options a save refuses (SETUP_REFUSED); `keys`, the lag key and the start key, which a save never registers."""
+    return cli.build_parser().parse_args(["watch", "--wait-folder", GAME_DIR, "--setup-only", "--hotkey", keys[0],
+                                          "--start-key", keys[1], "--out", str(tmp_path / "out"), *extra])
+
+
+def _save(play, tmp_path, *extra, cancel=None, keys=("none", "none")):
+    observers = sess.Observers(on_event=lambda kind, data: play["events"].append(kind))
+    return cli.cmd_watch(_setup_args(tmp_path, *extra, keys=keys), say=play["said"].append, observers=observers,
+                         cancel=cancel)
+
+
 def _saved(tmp_path) -> list:
     out = tmp_path / "out"
     return sorted(out.iterdir()) if out.is_dir() else []
@@ -707,7 +767,7 @@ def _saved(tmp_path) -> list:
 def test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup(setup_only, tmp_path):
     from lagdoctor.report import summary
     play = setup_only
-    assert _watch(play, tmp_path, "--setup-only") == 0
+    assert _save(play, tmp_path) == 0
     # Play's order, with no prompt and nothing recorded: the store link, the wait, the game, then the save.
     assert [e for e in play["events"] if e in PLAY_STEPS + ("saving", "saved")] == [
         "launch", "waiting", "wait", "target", "saving", "saved"]
@@ -723,9 +783,67 @@ def test_a_setup_save_waits_for_the_game_as_play_does_and_keeps_only_its_setup(s
     assert s["refresh_hz"] == 165.0                                             # its own screen's, not the primary's
     assert s["power_plan"] == "Balanced" and s["power_mode"] == "best_performance"
     assert s["pc"]["build"] == "26200.4321" and s["pc"]["bios"] == "X123.45"
+    # NVIDIA's own driver number, read once from NVML (the game's GPU is not known yet: the first NVIDIA GPU), as a
+    # recording's GPU source reads it; NVML only listed the GPUs, named its driver and was shut down.
+    assert [(g["name"], g["nvidia"]) for g in s["pc"]["gpus"]] == [("Intel(R) UHD Graphics", None),
+                                                                  ("NVIDIA GeForce RTX 3070 Laptop GPU", "591.86")]
+    assert [n.calls for n in play["nvml"]] == [["devices", "driver_version", "close"]]
     assert s["game_exe"]["bytes"] == 81_234_567 and s["drop_ins"]["state"] == summary.CHECKED
     assert s["frames_measured"] is False and s["avg_fps"] is None and s["lag_type"] is None
     assert play["said"][-1] == f"Saved this PC's setup for Lantern Drift ({folder.name})."
+
+
+def test_a_setup_save_reads_nvidias_number_on_the_games_nvidia_gpu_and_never_wakes_another(monkeypatch):
+    from lagdoctor.capture import gpumon
+    made = []
+    monkeypatch.setattr(gpumon, "_open_nvml", _opens(made))
+    inv = json.loads(json.dumps(SETUP_INV))
+    on = {"Intel": dict(FOUND, adapter_luid=INTEL_LUID), "NVIDIA": dict(FOUND, adapter_luid=NVIDIA_LUID)}
+    assert cli._nvidia_of(on["Intel"], inv) is None and made == []           # the game on the Intel GPU: NVML left alone
+    got = cli._nvidia_of(on["NVIDIA"], inv)                                    # by the game's PCI location: the second
+    assert got == {"name": "NVIDIA GeForce RTX 3070 Laptop GPU", "clock_max_mhz": 2100, "mem_total_mb": 8192.0,
+                   "temp_target_c": 87, "power_default_w": 80.0, "driver": "591.86"}
+    assert cli._nvidia_of(dict(FOUND), inv)["name"] == "NVIDIA RTX A500 Embedded"     # not known: the first
+    alone = dict(inv, adapters=[inv["adapters"][0]])
+    assert cli._nvidia_of(dict(FOUND), alone) is None and len(made) == 2      # a PC listing no NVIDIA GPU
+
+
+@pytest.mark.parametrize("fails, kw", [("open", {}), ("none", {}), ("devices", {"fails": "devices"}),
+                                       ("no such gpu", {"devices": []}), ("close", {"fails": "close"}),
+                                       ("odd driver", {"driver": "release 591"})])
+def test_nvidias_number_read_once_is_none_whatever_fails_and_nvml_is_always_shut(monkeypatch, fails, kw):
+    from lagdoctor.capture import gpumon
+    made = []
+    if fails == "open":
+        monkeypatch.setattr(gpumon, "_open_nvml", lambda: 1 / 0)
+    elif fails == "none":
+        monkeypatch.setattr(gpumon, "_open_nvml", lambda: None)
+    else:
+        monkeypatch.setattr(gpumon, "_open_nvml", _opens(made, **kw))
+    got = gpumon.device_once(None)
+    if fails == "close":                          # read, then shut down as far as it goes
+        assert got["driver"] == "591.86"
+    elif fails == "odd driver":                   # not NVIDIA's form of a number: not kept
+        assert got["name"] == "NVIDIA RTX A500 Embedded" and got["driver"] is None
+    else:
+        assert got is None
+    assert all(n.calls[-1] == "close" for n in made) and all(c in ("devices", "driver_version", "close")
+                                                             for n in made for c in n.calls)
+
+
+def test_the_guard_stops_a_setup_saves_nvml_read_in_a_test_and_fails_it():
+    from lagdoctor.capture import gpumon
+    from tests.conftest import nvml_once_guard
+    mp = pytest.MonkeyPatch()
+    try:
+        guard = nvml_once_guard(mp)
+        caught = next(guard)
+        assert gpumon.device_once(None) is None               # answered as a PC whose NVML does not open
+        assert caught == ["a test tried to open the real NVML for a setup save"]
+        with pytest.raises(AssertionError, match="a test tried to open the real NVML"):
+            next(guard)
+    finally:
+        mp.undo()
 
 
 def test_a_console_setup_save_prepares_no_chimes(monkeypatch, _no_real_keys_or_sounds):
@@ -742,7 +860,28 @@ def test_setup_only_goes_with_wait_folder_and_is_refused_before_anything_starts(
     assert fake_world["find"] == [] and fake_world["sessions"] == [] and not (tmp_path / "out").exists()
 
 
-@pytest.mark.parametrize("fails", ["write", "read"])
+@pytest.mark.parametrize("given", [["--note", "faster since the driver"], ["--duration", "5"],
+                                   ["--server", "192.0.2.10"], ["--no-network"], ["--elevate"], ["--no-elevate"]])
+def test_setup_only_refuses_by_name_each_option_a_save_has_no_use_for(fake_world, tmp_path, capsys, given):
+    assert cli.main(["watch", "--wait-folder", GAME_DIR, "--setup-only", "--hotkey", "none", "--start-key", "none",
+                     "--out", str(tmp_path / "out"), *given]) == cli.EXIT_BAD_ARGS
+    said = [line for line in capsys.readouterr().out.splitlines() if "--setup-only" in line]
+    assert said == [f"{given[0]} does not go with --setup-only: a setup save records nothing, so it has no use for it."]
+    assert fake_world["find"] == [] and fake_world["sessions"] == [] and not (tmp_path / "out").exists()
+
+
+def test_a_setup_save_takes_no_key_so_the_two_keys_never_clash(setup_only, tmp_path):
+    assert _save(setup_only, tmp_path, keys=("ctrl+alt+l", "ctrl+alt+l")) == 0
+    assert len(_saved(tmp_path)) == 1 and not any("same key" in line for line in setup_only["said"])
+
+
+def test_a_setup_save_waits_as_long_as_it_is_told(setup_only, tmp_path):
+    assert _save(setup_only, tmp_path, "--wait-s", "60") == 0
+    (kw,) = setup_only["waits"]
+    assert 59.0 < kw["deadline_s"] <= 60.0
+
+
+@pytest.mark.parametrize("fails", ["write", "read", "folder"])
 def test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why(setup_only, monkeypatch, tmp_path, fails):
     play = setup_only
     if fails == "write":
@@ -750,11 +889,16 @@ def test_a_setup_that_cannot_be_saved_leaves_no_folder_and_says_why(setup_only, 
             path.with_name(path.name + ".tmp").write_text(text[:10], encoding="utf-8")
             raise PermissionError(13, "Access is denied")
         monkeypatch.setattr(cli, "_write_text", write)
-    else:
+    elif fails == "read":
         monkeypatch.setattr(sess, "_collect_inventory", lambda target: 1 / 0)
-    assert _watch(play, tmp_path, "--setup-only") == 1
+    else:
+        def made(*a, **k):                       # its folder cannot be made (session_dir's mkdir)
+            raise PermissionError(13, "Access is denied")
+        monkeypatch.setattr(sess, "session_dir", made)
+    assert _save(play, tmp_path) == 1
     assert _saved(tmp_path) == [] and "saved" not in play["events"]
-    words = "The setup could not be saved" if fails == "write" else "The setup could not be read"
+    words = {"write": "The setup could not be saved (", "read": "The setup could not be read",
+             "folder": "The setup could not be saved: its folder could not be made"}[fails]
     assert any(line.startswith(words) for line in play["said"]), play["said"]
 
 
@@ -763,20 +907,56 @@ def test_a_setup_save_is_cancelled_in_its_wait_and_refused_for_a_game_already_ru
     cancel = threading.Event()
     play["in_wait"] = cancel.set
     play["wait_raises"] = tgt.WaitCancelled("the wait for the game was cancelled")
-    assert _watch(play, tmp_path, "--setup-only", cancel=cancel) == cli.EXIT_CANCELLED
+    assert _save(play, tmp_path, cancel=cancel) == cli.EXIT_CANCELLED
     assert _saved(tmp_path) == [] and play["read_for"] == []
     assert play["waits"][0]["cancel"] is cancel                          # the wait looks at the window's Cancel
     play["in_wait"] = play["wait_raises"] = None
     play["running"] = [[{"pid": 4242, "create_time": NOW - 60 * SECOND, "name": "lantern_.exe", "exe": FOUND["exe"]}]]
     play["windows"] = [_window_of(4242)]
     play["events"].clear()
-    assert _watch(play, tmp_path, "--setup-only") == cli.EXIT_BAD_ARGS
+    play["said"].clear()
+    assert _save(play, tmp_path) == cli.EXIT_BAD_ARGS
     assert [e for e in play["events"] if e in PLAY_STEPS] == ["already_running"] and play["read_for"] == []
+    # Said as a save: nothing was saved, and no recording (watch --pid) is offered.
+    assert ("Not saved: lantern_.exe already runs from the game's folder with a window, and a store starts nothing "
+            "for a game that is running. Close it and run this again.") in play["said"]
+    assert not any("--pid" in line or "record" in line.casefold() for line in play["said"]), play["said"]
+
+
+def test_a_cancel_that_lands_as_the_game_is_found_saves_nothing(setup_only, tmp_path):
+    play = setup_only
+    cancel = threading.Event()
+    play["in_wait"] = cancel.set                  # the wait returns the game, but the window's Cancel came meanwhile
+    assert _save(play, tmp_path, cancel=cancel) == cli.EXIT_CANCELLED
+    assert _saved(tmp_path) == [] and play["read_for"] == [] and "saving" not in play["events"]
+
+
+def test_a_game_that_drew_before_the_wait_or_cannot_be_looked_at_is_said_as_not_saved(setup_only, monkeypatch, tmp_path):
+    play = setup_only
+    early = {"pid": 4300, "create_time": NOW - 60 * SECOND, "name": "lantern_.exe", "exe": FOUND["exe"]}
+    play["running"] = [[early], [early]]         # no window at the pre-flight, one by the time the wait begins
+    play["windows_seq"] = [[], [_window_of(4300)]]
+    assert _save(play, tmp_path) == cli.EXIT_BAD_ARGS and play["waits"] == []
+    assert play["said"][-1] == ("Not saved: lantern_.exe already runs from the game's folder with a window, and a "
+                                "store starts nothing for a game that is running. Close it and run this again.")
+    calls = []
+
+    def unreadable(forms, resolve=True):
+        calls.append(forms)
+        if len(calls) > 1:
+            raise PermissionError(5, "Access is denied")
+        return {"running": [], "unreadable": []}
+    monkeypatch.setattr(tgt, "running_from", unreadable)
+    play["said"].clear()
+    assert _save(play, tmp_path) == 1 and _saved(tmp_path) == []
+    assert play["said"][-1].startswith("Not saved: what runs from the game's folder could not be read (")
 
 
 def test_the_window_hears_a_setup_save_end_as_completed_with_its_session(setup_only, tmp_path):
     window = tc.Window()
-    assert _serve(setup_only, window, tmp_path, "--setup-only") == 0
+    code = control.serve(_setup_args(tmp_path, "--control", "stdio"), window.recorder_in, window.recorder_out)
+    window.finish()
+    assert window.errors == [] and code == 0
     assert [k for k in window.kinds() if k != "say"] == ["hello", "launch", "waiting", "target", "saving", "saved",
                                                          "done"]
     (folder,) = _saved(tmp_path)
@@ -787,6 +967,7 @@ def test_the_window_hears_a_setup_save_end_as_completed_with_its_session(setup_o
 @pytest.mark.parametrize("code, seen, stopped_by, reason", [
     (0, {"launch", "waiting", "target", "saving", "saved"}, "", "completed"),       # a setup save, saved
     (1, {"launch", "waiting", "target", "saving"}, "", "failed"),                    # its write failed
+    (1, {"launch", "waiting", "target", "saving", "saved"}, "", "failed"),           # saved, then watch failed
     (0, {"target", "recording", "stopping", "saving", "saved"}, "stopped from the window", "stopped"),   # a recording
     (0, {"target", "recording", "saving", "saved"}, "", "stopped"),
     (1, {"target", "recording", "saving", "saved"}, "", "analysis_failed"),

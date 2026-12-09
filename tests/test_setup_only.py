@@ -29,8 +29,15 @@ def test_choices_saved_are_read_back_and_none_are_there_at_first(tmp_path):
                                  {"version": 1, "games": GAME}])
 def test_a_file_lag_doctor_did_not_write_is_said_and_read_as_none(tmp_path, doc):
     write(tmp_path, doc)
+    chosen, problems = setup_only.load(tmp_path)          # not read whole: no game's choice is known
+    assert chosen is None and problems == [f"{tmp_path / setup_only.NAME} is not a list of games lag-doctor wrote"]
+
+
+@pytest.mark.parametrize("raw", [b"{not json", bytes([0xFF, 0xFE]) + b"{}", b"[" * 100_000])
+def test_a_file_that_is_not_json_is_said_and_read_as_none(tmp_path, raw):
+    (tmp_path / setup_only.NAME).write_bytes(raw[:setup_only.MAX_BYTES])
     chosen, problems = setup_only.load(tmp_path)
-    assert chosen == set() and problems == [f"{tmp_path / setup_only.NAME} is not a list of games lag-doctor wrote"]
+    assert chosen is None and problems == [f"{tmp_path / setup_only.NAME} is not a list of games lag-doctor wrote"]
 
 
 def test_entries_that_are_not_a_game_are_left_out_and_named(tmp_path):
@@ -48,7 +55,7 @@ def test_at_most_its_bound_is_read(tmp_path, monkeypatch):
     whole = json.dumps({"version": 1, "games": [GAME]}).encode("utf-8")      # past the cap, even when what fits is
     (tmp_path / setup_only.NAME).write_bytes(whole + b" " * setup_only.MAX_BYTES)   # a whole list: never read
     chosen, problems = setup_only.load(tmp_path)
-    assert chosen == set() and len(problems) == 1
+    assert chosen is None and len(problems) == 1
 
 
 def test_only_games_are_written_and_at_most_its_bound(tmp_path, monkeypatch):

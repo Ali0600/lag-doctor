@@ -164,6 +164,36 @@ def pick_device(devices: Sequence[dict], adapter: dict | None) -> tuple[dict | N
     return first, "the game's GPU has no PCI location; watching the first NVIDIA GPU"
 
 
+_open_nvml = Nvml.open          # device_once's NVML (tests/conftest.py's _no_real_nvml_once replaces it)
+
+
+def device_once(adapter: dict | None) -> dict | None:
+    """inventory["nvidia"] read once, as a recording's GPU source fills it (its result's device and driver, which
+    Session._assemble keeps): the NVIDIA GPU the game renders on (pick_device, by the adapter's PCI location, else the
+    first), its DEVICE_KEYS, and NVIDIA's own number for the driver ("591.86", nvidia_driver; None when unread). A
+    setup save (watch --setup-only), which starts no collector, reads it this way. Read-only: NVML lists the GPUs and
+    names its driver, and is shut down before this returns. None when NVML cannot be opened, lists no such GPU, or
+    fails: whatever goes wrong, this never raises."""
+    try:
+        nv = _open_nvml()
+    except Exception:  # noqa: BLE001 - no NVIDIA number, and the save goes on
+        return None
+    if nv is None:
+        return None
+    try:
+        dev, _how = pick_device(nv.devices(), adapter)
+        if dev is None:
+            return None
+        return dict({k: dev.get(k) for k in DEVICE_KEYS}, driver=nvidia_driver(nv.driver_version()))
+    except Exception:  # noqa: BLE001 - as above
+        return None
+    finally:
+        try:
+            nv.close()
+        except Exception:  # noqa: BLE001 - shut down as far as it goes
+            pass
+
+
 def share_pct(prev: dict | None, cur: dict | None, dt_s: Any, reasons: Sequence[str]) -> float | None:
     """Share (0..100) of dt_s that `reasons` held the clocks down, from two readings of the cumulative
     per-reason nanosecond counters. None when it cannot be known: no earlier reading, no counter in both,

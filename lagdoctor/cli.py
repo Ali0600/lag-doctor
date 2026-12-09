@@ -422,6 +422,13 @@ def main(argv: list[str] | None = None) -> int:
 
 # ------------------------------------------------------------------- watch --
 
+# What watch --setup-only refuses, each named when given (its option, its argparse dest): a setup save keeps no note,
+# runs no length, pings no server, reads no network and asks for no prompt (the options with defaults, such as the keys,
+# cannot be told from what was typed, and a save ignores them).
+SETUP_REFUSED = (("--note", "note"), ("--duration", "duration"), ("--server", "server"),
+                 ("--no-network", "no_network"), ("--elevate", "elevate"), ("--no-elevate", "no_elevate"))
+
+
 def _watch_here(args: argparse.Namespace) -> int:
     """`lagdoctor watch` typed in a console: cmd_watch with this console's own chimes, unless --no-sound or a setup
     save (--setup-only, which plays none)."""
@@ -509,16 +516,22 @@ def cmd_watch(args: argparse.Namespace, *, stop: threading.Event | None = None,
     say = _teller(say)
     observers = observers if observers is not None else sess.Observers()
     start_key, lag_key = getattr(args, "start_key", "none") or "none", getattr(args, "hotkey", "none") or "none"
-    # Both come through the parser (_hotkey) in their one spelling, so one key however written is one string here.
-    if start_key != "none" and start_key == lag_key:
+    setup_only = bool(getattr(args, "setup_only", False))
+    # Both come through the parser (_hotkey) in their one spelling, so one key however written is one string here. A
+    # setup save registers neither, so their defaults never clash there.
+    if not setup_only and start_key != "none" and start_key == lag_key:
         say(f"The start key and the lag key are the same key ({start_key.title()}): give --start-key another one.")
         return EXIT_BAD_ARGS
     if getattr(args, "wait_s", None) is not None and getattr(args, "wait_folder", None) is None:
         say("--wait-s goes with --wait-folder: it is how long watch waits for the game to start from its folder.")
         return EXIT_BAD_ARGS
-    setup_only = bool(getattr(args, "setup_only", False))
     if setup_only and getattr(args, "wait_folder", None) is None:
         say("--setup-only goes with --wait-folder: it saves the setup once the game starts from its folder.")
+        return EXIT_BAD_ARGS
+    taken = next((opt for opt, dest in SETUP_REFUSED if setup_only and getattr(args, dest, None) not in (None, False)),
+                 None)
+    if taken is not None:
+        say(f"{taken} does not go with --setup-only: a setup save records nothing, so it has no use for it.")
         return EXIT_BAD_ARGS
     # One recording at a time, checked before PresentMon or any ETW session can start (they share fixed
     # session names, so a second one would silently end the first one's tracing). This window holds the lock
@@ -702,11 +715,12 @@ def _setup_only(args: argparse.Namespace, *, say: Callable[[str], None], cancel:
     folder = args.wait_folder
     wait_s = getattr(args, "wait_s", None) or WAIT_DEFAULT_S
     _check_cancel(cancel)
-    forms, code, looked = _play_forms(folder, say=say, observers=observers)
+    forms, code, looked = _play_forms(folder, say=say, observers=observers, setup=True)
     if code is not None:
         return code
     _check_cancel(cancel)
-    target, code = _play_wait(folder, forms, looked, wait_s, None, say=say, cancel=cancel, observers=observers)
+    target, code = _play_wait(folder, forms, looked, wait_s, None, say=say, cancel=cancel, observers=observers,
+                              setup=True)
     if code is not None:
         return code
     _watching(target, observers, say)
@@ -726,6 +740,7 @@ def _save_setup(args: argparse.Namespace, target: dict[str, Any], *, say: Callab
     say("Saving this PC's setup...")
     try:
         inv = sess._collect_inventory(target)        # with running process names, as a recording's
+        inv["nvidia"] = _nvidia_of(target, inv)       # NVIDIA's own driver number, which a recording's GPU source reads
         cap = Capture(started_at=datetime.now().astimezone().isoformat(timespec="seconds"), clock_origin=0.0,
                       duration_s=0.0, target=dict(target), sources={}, inventory=inv, tool_version=__version__)
         data = summary.setup(cap)
@@ -746,6 +761,20 @@ def _save_setup(args: argparse.Namespace, target: dict[str, Any], *, say: Callab
     observers.event("saved", session=out_dir.name)
     say(f"Saved this PC's setup for {data.get('game') or target.get('name')} ({out_dir.name}).")
     return 0
+
+
+def _nvidia_of(target: dict[str, Any], inv: dict[str, Any]) -> dict[str, Any] | None:
+    """A setup save's inventory["nvidia"], as a recording's holds it from its GPU source (Session._assemble): the NVIDIA
+    GPU the game runs on and NVIDIA's own number for the driver, read once through NVML, read-only, and NVML shut down
+    after (gpumon.device_once). None on a PC that lists no NVIDIA GPU, for a game on another vendor's GPU (as
+    default_collectors starts no GPU source then, so a sleeping NVIDIA GPU stays asleep), and whenever the read
+    fails: a save never fails for it."""
+    from lagdoctor.capture import gpumon
+    from lagdoctor.capture import session as sess
+    adapter = sess._game_adapter(target, inv)
+    if not sess._has_nvidia(inv) or (adapter is not None and adapter.get("vendor") != "nvidia"):
+        return None
+    return gpumon.device_once(adapter)
 
 
 def _discard_setup(out_dir: Path, name: str) -> None:
@@ -1033,14 +1062,14 @@ def _elevation(args: argparse.Namespace, target: dict[str, Any] | None, exe: Pat
     return relay, frames, frames_why, None
 
 
-def _play_forms(folder: str, *, say: Callable[[str], None],
-                observers: Any) -> tuple[tuple[str, ...] | None, int | None, int]:
+def _play_forms(folder: str, *, say: Callable[[str], None], observers: Any,
+                setup: bool = False) -> tuple[tuple[str, ...] | None, int | None, int]:
     """watch --wait-folder before any prompt: the forms of the game's folder that the prompt approves
     (target.folder_forms), and whether the game already runs from it, owning a window: a store starts nothing for a
     game that runs, and the wait sees only programs started after it began, so it would wait out its whole time.
     That one is told to the observers as `already_running` (the app's channel: done's game_running).
     (forms, None, a create time: a program from the folder started after it is new), or (None, watch's exit code, 0)
-    with why said."""
+    with why said; for a setup save (`setup`, --setup-only) in its own words, which offer no recording."""
     from lagdoctor.capture import target as tgt
     from lagdoctor.winapi import windows
     try:
@@ -1060,9 +1089,13 @@ def _play_forms(folder: str, *, say: Callable[[str], None],
     if there:
         observers.event("already_running", name=there[0]["name"], pid=there[0]["pid"])
         names = ", ".join(sorted({p["name"] or "a program" for p in there}))
-        say(f"Not started: {names} already runs from the game's folder with a window, and a store starts nothing for a "
-            f"game that is running. Close it and run this again, or record it as it runs: lagdoctor watch --pid "
-            f"{there[0]['pid']}.")
+        if setup:
+            say(f"Not saved: {names} already runs from the game's folder with a window, and a store starts nothing for "
+                "a game that is running. Close it and run this again.")
+        else:
+            say(f"Not started: {names} already runs from the game's folder with a window, and a store starts nothing "
+                f"for a game that is running. Close it and run this again, or record it as it runs: lagdoctor watch "
+                f"--pid {there[0]['pid']}.")
         return None, EXIT_BAD_ARGS, 0
     return forms, None, looked
 
@@ -1103,8 +1136,8 @@ class _PlayStatus:
 
 
 def _play_wait(folder: str, forms: tuple[str, ...], looked: int, wait_s: float, relay: Any, *,
-               say: Callable[[str], None], cancel: threading.Event | None,
-               observers: Any) -> tuple[dict[str, Any] | None, int | None]:
+               say: Callable[[str], None], cancel: threading.Event | None, observers: Any,
+               setup: bool = False) -> tuple[dict[str, Any] | None, int | None]:
     """watch --wait-folder's wait for the game (target.wait_for_game: the re-arm, one deadline of `wait_s`).
 
     Play's order (the app's channel, control.py): the observers are told `launch`, then `waiting`, only once every
@@ -1123,7 +1156,8 @@ def _play_wait(folder: str, forms: tuple[str, ...], looked: int, wait_s: float, 
     was up), and one without that started while the prompt was up (a stub, whose game may start after the relay) is
     said and waited past. Either way a short name is written out long only in a window without administrator rights
     (program_reason; with the relay only to say that such a program is from the folder).
-    (target, None), or (None, watch's exit code) with why said."""
+    (target, None), or (None, watch's exit code) with why said; for a setup save (`setup`, --setup-only, which never
+    has the relay) in its own words, which offer no recording."""
     from lagdoctor.capture import target as tgt
     from lagdoctor.relay import client
     from lagdoctor.winapi import windows
@@ -1136,7 +1170,7 @@ def _play_wait(folder: str, forms: tuple[str, ...], looked: int, wait_s: float, 
         before = [p for p in tgt.running_from(forms, resolve=_unelevated())["running"] if p["create_time"] <= since]
         shown = tgt.windows_by_pid(windows.top_windows()) if before else {}
     except OSError as exc:
-        say(f"Not recorded: what runs from the game's folder could not be read ({exc}).")
+        say(f"Not {'saved' if setup else 'recorded'}: what runs from the game's folder could not be read ({exc}).")
         return None, 1
     drawn = [p for p in before if p["pid"] in shown]
     if drawn:
@@ -1144,7 +1178,10 @@ def _play_wait(folder: str, forms: tuple[str, ...], looked: int, wait_s: float, 
         named = during or drawn
         observers.event("already_running", name=named[0]["name"], pid=named[0]["pid"])
         names = ", ".join(sorted({p["name"] or "a program" for p in named}))
-        if during:
+        if setup:                 # no relay: only a program from before the pre-flight, which a store would not start
+            say(f"Not saved: {names} already runs from the game's folder with a window, and a store starts nothing for "
+                "a game that is running. Close it and run this again.")
+        elif during:
             say(f"Not recorded: {names} started from the game's folder {_while_ready(relay)}, and a recording "
                 f"started this way takes only a game that starts after it. Record it as it runs: lagdoctor watch "
                 f"--pid {named[0]['pid']}.")

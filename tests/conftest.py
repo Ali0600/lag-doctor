@@ -149,6 +149,30 @@ def nvidia_driver_guard(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_nvml_once(monkeypatch):
+    """No test reads this PC's NVIDIA GPU through a setup save's one NVML read (capture/gpumon.device_once, which `watch
+    --setup-only` makes in place of a recording's GPU source): it would pass or fail on what the PC has. A reach is
+    caught, answered as a PC whose NVML does not open (None), and fails the test at its end. A test that drives a setup
+    save patches gpumon._open_nvml with a stand-in of its own, which overrides this; a test that asks for this fixture
+    gets the list of reaches."""
+    yield from nvml_once_guard(monkeypatch)
+
+
+def nvml_once_guard(monkeypatch):
+    """_no_real_nvml_once's body: refuses the real NVML while it is suspended, yields the list of reaches, and raises
+    AssertionError at its end if anything reached (tests/test_watch_folder.py drives it to prove that)."""
+    from lagdoctor.capture import gpumon
+    caught = []
+
+    def refuse():
+        caught.append("a test tried to open the real NVML for a setup save")
+        return None
+    monkeypatch.setattr(gpumon, "_open_nvml", refuse)
+    yield caught
+    assert not caught, ", then ".join(caught)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_keys_or_sounds(monkeypatch):
     """No test registers a key the owner may use (Ctrl+Alt+L, Ctrl+Alt+S: their own watch or sweep may hold it), and
     none makes a sound. Since `watch` measures from a start key by default, a test that reaches the real listener

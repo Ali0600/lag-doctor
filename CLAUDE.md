@@ -277,7 +277,9 @@ host answered 504 to whole jobs' tries on 2026-11-08: rerun the failed job befor
   commit, never from recall. The inventory reads it for every recording, so `tests/conftest.py`'s
   `_no_real_nvidia_driver` fails a test that reaches `nvapi.dll_path` (it answers as a PC without the driver),
   except those marked `needs("nvidia")` (`tests/test_nvapi_live.py`, which reads this PC's settings). An agent may
-  run those: they only read.
+  run those: they only read. A setup save (`watch --setup-only`) reads NVIDIA's own driver number once through NVML
+  (`capture/gpumon.device_once`), so `_no_real_nvml_once` fails a test that reaches `gpumon._open_nvml`; a test that
+  drives a setup save patches it with a stand-in (`tests/test_watch_folder.py`'s `FakeNvml`).
 - **Fixes go through `lagdoctor/fixes/base.py`** (journal first, readback, undo). Never offered: disabling
   security features, killing or suspending processes, HKLM or policy tweaks, anything on the game process. A new fix
   says whether its params still mean what they meant however long ago a report wrote them (`Fix.stands_alone`, no by

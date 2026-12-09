@@ -198,6 +198,33 @@ def test_add_a_game_reads_the_chosen_programs_name_and_icon_and_records_it_when_
     assert run["wait_done"] == {"title": "Cancelled", "again": "Try again"}
     assert run["wait_report"]["prompt"] == "approved"
     assert [m["t"] for m in run["wait_report"]["got"]] == ["elevated", "cancel"]
+
+
+@pytest.mark.needs("webview2")
+def test_when_it_starts_on_an_added_game_says_unread_choices_and_its_page_follows_the_choice(run):
+    from lagdoctor.app import setup_only
+    _ok(run)
+    record, setup = views.no_recordings(False, "wait")["record"], views.no_recordings(False, "wait")["setup"]
+    # setup-only.json could not be read: said under the picker, which reads Record it, and the page as a recording's.
+    unread = run["starts_unread"]
+    assert unread["value"] == "record" and unread["label"] == "Record when it starts" and unread["none"] == record
+    assert unread["note"] == views.SETUP_ONLY_UNREAD.format(button="Record when it starts") and not unread["error"]
+    # A choice the app refused went back, said, with the wait's button on.
+    refused = run["starts_refused"]
+    assert refused["value"] == "record" and refused["error"] and refused["wait_off"] is False
+    assert refused["label"] == "Record when it starts" and refused["none"] == record
+    assert run["starts_pending"] is True                  # the wait's button is off while a choice is being saved
+    # Saved: the button, the card and the "No recordings" line read as a save, and the note went; drawn again, the same.
+    saved = run["starts_setup"]
+    assert saved == {"value": "setup", "label": views.SETUP_ONLY_WAIT_LABEL, "wait_off": False, "none": setup,
+                     "text": views.setup_only_view(True, None)["text"], "note": None, "error": False}
+    assert run["starts_setup_again"] == saved
+    # Picked back: as before, its wait's words the card had.
+    assert run["starts_record"] == dict(saved, value="record", label="Record when it starts", none=record,
+                                        text=unread["text"])
+    assert run["starts_wait_refused"] is False and run["starts_wait_pending"] is True
+    assert setup_only.load(Path(run["_home"]))[0] is not None         # written anew, the unread one moved aside
+    assert len(list(Path(run["_home"]).glob("setup-only.unread-*.json"))) == 1
     # In the Library with its icon, among the games not recorded yet; removed with a second click, and gone.
     lib = run["library_with_added"]
     assert lib["names"] == run["library"]["names"] + [app_demo.MARKUP_ADDED]
@@ -252,8 +279,10 @@ def test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_si
     assert chosen["text"] == views.setup_only_view(True, "Steam")["text"]
     # Play opened the store link as before, raised no prompt, and its end offers the save's page, not results.
     assert run["setup_links"] == [racer.link] and run["setup_prompts"] == 0
+    assert run["setup_bar"] == "Saving the setup"                     # the bar back to it says what runs
     done = run["setup_done"]
     assert done["title"] == "Setup saved" and done["detail"] == "Saved the setup of Demo Racer." and not done["results"]
+    assert done["bar"] == "Setup saved"
     rep = run["setup_report"]
     assert done["session"] == rep["setup_session"] and rep["prompt"] is None and rep["got"] == []
     folder = home / "sessions" / done["session"]
@@ -270,12 +299,17 @@ def test_a_games_setup_is_saved_when_it_starts_and_its_page_says_what_changed_si
     assert [x.split(":")[0] for x in page["since"][1:]] == ["Drop-in files", "Unreal settings files"]
     # Compare takes the save and that recording: the save's side has a verdict of its own and no figures.
     cmp = run["setup_compare"]
-    assert cmp["what"] == views.COMPARE_WHAT[1]
+    assert cmp["what"] == views.COMPARE_WHAT[1] and cmp["conditions"] == views.COMPARE_CONDITIONS[1]
+    assert "Frames timed" not in cmp["differs"]                       # a save timed no frames: nothing to set beside
     table = {r[0]: r[1:] for r in cmp["rows"]}
     assert table["Verdict"] == [views.SETUP_SAVED, "No lag found"] and table["Average FPS"][0] == "-"
     assert {"Drop-in files", "Unreal settings files"} <= set(cmp["differs"])
     # The demo's own save is the game's first: nothing before it.
     assert run["setup_first"] == views.SINCE_FIRST
+    # A game known only from a save that names no store: its tile names none, its page lists the save below its line
+    # and says nothing of recording it "again".
+    assert run["kite_tile"] == "not recorded yet"
+    assert run["kite_page"] == {"none": views.NO_RECORDINGS_SAVES, "note": views.PLAY_NOTE_SAVES, "saves": 1}
 
 
 @pytest.mark.needs("webview2")
@@ -410,11 +444,13 @@ def test_record_runs_a_recording_the_window_follows_with_the_game_named_as_text(
     assert re.fullmatch(r"\d\d:\d\d of 10:00", r["clock"]) and "Ctrl+Alt+L" in r["detail"] and r["bar"] is True
     d = run["rec_done"]
     assert d["title"] == "Recorded" and d["bar"] is False and "Lag marked 2 times." in d["notes"]
+    assert d["again"] == "Record again"                  # views.again_label's, the same again
     assert run["rec_results"] == app_demo.MARKUP_TITLE
     # The harness's window is never the one in front: the prompt knocks and flashes, and so does the end.
     assert run["rec_played"] == ["ask", "ready", "start", "mark", "mark", "done"]
     assert run["rec_flashes"] == [True, False, True]     # the prompt's, stopped once it was answered, and the end's
-    assert run["bar_after_reload"] == "Recording ended"  # a page loaded again after the end still leads back to it
+    # A page loaded again after the end still leads back to it: the last to end was the setup save, so it says so.
+    assert run["bar_after_reload"] == "Setup saved"
     assert run["rec_older_view"] == {"title": "Recorded", "bar": False}       # an older view changes nothing
     # Ended while the player was in the Library: the bar led back to the end, and the Library was asked again.
     assert run["rec_left_for_the_library"] == {"library_asked_again": 1, "bar": "Recording ended"}

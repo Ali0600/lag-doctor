@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import types
@@ -26,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lagdoctor.app import library, play_in, recording, setup_only, shortcuts, views
-from lagdoctor.app.main import App
+from lagdoctor.app.main import App, Gone
 from lagdoctor.stores import exe as exe_mod
 from lagdoctor.winapi import shelllink
 from lagdoctor.winapi import webview2 as wv
@@ -104,6 +105,14 @@ BITMAP_ICON_ID = "g-00000000000000aa"      # a made-up game id the harness holds
 CLICK_GAME = ("[...document.querySelectorAll('#games .game')].find((b) => "
               "b.querySelector('.name').textContent.includes({name})).click(); true")
 MADE = "document.querySelectorAll('#view img, #view b, #view script, #view iframe').length"
+# When it starts (#setup-only) picked as a player picks it, and the added game's card as it then reads.
+PICK_STARTS = ("(() => {{ const s = document.getElementById('setup-only'); s.value = {value}; "
+               "s.dispatchEvent(new Event('change')); return true; }})()")
+STARTS_STATE = """(() => ({value: document.getElementById('setup-only').value,
+    label: document.getElementById('wait').textContent, wait_off: document.getElementById('wait').disabled,
+    none: document.getElementById('no-recordings').textContent, text: document.getElementById('wait-text').textContent,
+    note: document.getElementById('setup-only-note') ? document.getElementById('setup-only-note').textContent : null,
+    error: !!document.getElementById('rec-error')}))()"""
 
 
 # On the frame chart's (charts[0]) canvas, down the plot's top third: the least opaque column of the time a measured
@@ -404,6 +413,7 @@ def script(facts: dict, app: App):
     yield until("!!document.getElementById('rec-results')")
     facts["rec_done"] = yield js("""(() => ({title: document.getElementById('rec-title').textContent,
         bar: !document.getElementById('rec').hidden,
+        again: document.getElementById('record') ? document.getElementById('record').textContent : null,
         notes: [...document.querySelectorAll('#rec-notes li')].map((n) => n.textContent)}))()""")
     yield shot("recording-done")
     # A view of the recording older than the one shown changes nothing (a reply and a push that crossed).
@@ -600,6 +610,8 @@ def script(facts: dict, app: App):
     }})()""")
     yield until("window.__icoProbe !== 'waiting'")
     facts["bitmap_icon"] = yield js("window.__icoProbe")
+    # A When it starts file lag-doctor cannot read (DECISIONS 2026-12-08): the added game's page says so (below).
+    (app.home / setup_only.NAME).write_bytes(b"{not json")
     yield js(f"document.getElementById('add-name').value = {json.dumps(app_demo.MARKUP_ADDED)}; "
              "document.getElementById('add-confirm').click(); true")
     yield until("!!document.getElementById('wait')")
@@ -610,8 +622,42 @@ def script(facts: dict, app: App):
         shortcut: document.getElementById('shortcut-said') ? document.getElementById('shortcut-said').textContent : null,
         made: {MADE}, pwned: window.__pwned === 1}}))()""")
     yield shot("game-added")
-    prompts_before = len(rig.prompts)
+    # When it starts on the added game, before its wait: the unread choices are said under the picker, which reads
+    # Record it. A choice the app refuses goes back, with the wait's button on again; while one is being saved the
+    # wait's button is off; once saved, the button, the card and the "No recordings" line read as a save, the note
+    # goes, and the page drawn again reads the same; picked back, all read as before.
+    yield until("!!document.getElementById('setup-only')")
+    facts["starts_unread"] = yield js(STARTS_STATE)
+    rig.setup_refuse = True
+    yield js(PICK_STARTS.format(value="'setup'"))
+    yield until("!!document.getElementById('rec-error') && !document.getElementById('setup-only').disabled")
+    facts["starts_refused"] = yield js(STARTS_STATE)
+    rig.setup_hold = threading.Event()
+    yield js(PICK_STARTS.format(value="'setup'"))
+    yield until("document.getElementById('setup-only').disabled")
+    facts["starts_pending"] = yield js("document.getElementById('wait').disabled")
+    rig.setup_hold.set()
+    yield until("document.getElementById('setup-only-said').textContent.includes('Saved')")
+    facts["starts_setup"] = yield js(STARTS_STATE)
+    yield js("document.getElementById('setup-only').dataset.drawn = 'before'; "
+             "go('game', {game: current.args.game}, false); true")
+    yield until("!!document.getElementById('setup-only') && !document.querySelector('[data-drawn]')")
+    facts["starts_setup_again"] = yield js(STARTS_STATE)
+    yield js(PICK_STARTS.format(value="'record'"))
+    yield until("document.getElementById('setup-only-said').textContent.includes('Saved')")
+    facts["starts_record"] = yield js(STARTS_STATE)
+    # Its wait's button pressed while the app refuses it once: the picker, off while the app answered, is on again;
+    # then pressed while the app holds its answer: the picker is off until the running screen replaces the page.
+    rig.wait_refuse = True
     yield js("document.getElementById('wait').click(); true")
+    yield until("!!document.getElementById('rec-error') && !document.getElementById('wait').disabled")
+    facts["starts_wait_refused"] = yield js("document.getElementById('setup-only').disabled")
+    prompts_before = len(rig.prompts)
+    rig.wait_hold = threading.Event()
+    yield js("document.getElementById('wait').click(); true")
+    yield until("document.getElementById('wait').disabled")
+    facts["starts_wait_pending"] = yield js("document.getElementById('setup-only').disabled")
+    rig.wait_hold.set()
     yield until("!!document.querySelector('#running[data-phase=waiting]') && !!document.getElementById('rec-cancel')")
     facts["wait_waiting"] = yield js("""(() => ({title: document.getElementById('rec-title').textContent,
         game: document.getElementById('rec-game') ? document.getElementById('rec-game').textContent : null,
@@ -740,13 +786,14 @@ def script(facts: dict, app: App):
     prompts_before, links_before = len(rig.prompts), len(rig.links)
     yield js("document.getElementById('play').click(); true")
     yield until("!!document.querySelector('#running[data-phase=waiting]')")
+    facts["setup_bar"] = yield js("document.getElementById('rec').textContent")
     yield wait(lambda: bool(wv.IsIconic(app.window.hwnd)))       # out of the way of the store and the game, as Play
     yield ("restore",)
     rig.setup_go.write_text("started", encoding="utf-8")         # the game runs: its setup is saved now
     yield until("!!document.getElementById('rec-setup')")
     facts["setup_done"] = yield js("""(() => ({title: document.getElementById('rec-title').textContent,
         detail: document.getElementById('rec-detail').textContent, results: !!document.getElementById('rec-results'),
-        session: rec.session}))()""")
+        session: rec.session, bar: document.getElementById('rec').textContent}))()""")
     yield shot("setup-done")
     facts["setup_prompts"], facts["setup_links"] = len(rig.prompts) - prompts_before, list(rig.links[links_before:])
     yield js("document.getElementById('rec-setup').click(); true")
@@ -772,6 +819,7 @@ def script(facts: dict, app: App):
     }})()""")
     yield until("!!document.getElementById('compare-table')")
     facts["setup_compare"] = yield js("""(() => ({what: document.getElementById('compare-what').textContent,
+        conditions: document.getElementById('compare-conditions').textContent,
         rows: [...document.querySelectorAll('#view table tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent)),
         differs: [...new Set([...document.querySelectorAll('#view td.differs')].map(
             (td) => td.parentElement.children[0].textContent))]}))()""")
@@ -781,6 +829,23 @@ def script(facts: dict, app: App):
     yield js("const saves = document.querySelectorAll('tr[data-setup]'); saves[saves.length - 1].click(); true")
     yield until("!!document.getElementById('setup-rows')")
     facts["setup_first"] = yield js("document.querySelector('#since p').textContent")
+    # A game known only from a setup save that names no store (a terminal's watch --setup-only, say): its tile names
+    # none, and its page says its save is below and gives the note of a game never recorded. Then it goes.
+    kite = app_demo.write_setup(app.sessions, app_demo.DemoSetup("Kite Harbour", "D:\\Play\\Kite Harbour\\kite.exe",
+                                                                 datetime(2026, 11, 20, 18, 0, 0)))
+    made = json.loads((kite / "summary.json").read_text(encoding="utf-8"))
+    (kite / "summary.json").write_text(json.dumps(dict(made, launcher=None)), encoding="utf-8")
+    yield js("document.querySelector('[data-go=library]').click(); true")
+    yield until("[...document.querySelectorAll('#games .game .name')].some((n) => n.textContent === 'Kite Harbour')")
+    facts["kite_tile"] = yield js("[...document.querySelectorAll('#games .game')].find((g) => "
+                                  "g.querySelector('.name').textContent === 'Kite Harbour').querySelector('.sub')"
+                                  ".textContent")
+    yield js(CLICK_GAME.format(name=json.dumps("Kite Harbour")))
+    yield until("!!document.getElementById('no-recordings')")
+    facts["kite_page"] = yield js("""(() => ({none: document.getElementById('no-recordings').textContent,
+        note: document.getElementById('play-note').textContent,
+        saves: document.querySelectorAll('tr[data-setup]').length}))()""")
+    shutil.rmtree(kite)
 
     # Recovery. The renderer crashes: the window loads its page again.
     yield ("crash_renderer",)
@@ -1053,6 +1118,23 @@ def main(argv: list[str]) -> int:
               fixes=fake_fixes.StandInFixes(home, store=rig.fix_store), ghelper=rig.ghelper, processes=lambda: {},
               shortcuts=shortcuts.Shortcuts(desktop=lambda: str(rig.desktop)), setup_recorder=setup_recorder)
     app.harness = rig
+    # When it starts' save and Record when it starts, which the script may refuse once or hold while the page shows it
+    rig.setup_refuse = rig.wait_refuse = False
+    rig.setup_hold = rig.wait_hold = None
+    real_setup_only, real_wait = app.do_setup_only, app.do_wait
+
+    def held(name: str, real):
+        def ask(*args, **kwargs):
+            hold = getattr(rig, f"{name}_hold")
+            if hold is not None:
+                hold.wait(STEP_TIMEOUT_S)
+                setattr(rig, f"{name}_hold", None)
+            if getattr(rig, f"{name}_refuse"):
+                setattr(rig, f"{name}_refuse", False)
+                raise Gone("The harness refused it once.")
+            return real(*args, **kwargs)
+        return ask
+    app.do_setup_only, app.do_wait = held("setup", real_setup_only), held("wait", real_wait)
     real_library = app.do_library
     app.do_library = lambda: (rig.library_asks.append(1), real_library())[1]     # counts the page's asks
     app.window.notify_state = lambda: wv.QUNS_ACCEPTS_NOTIFICATIONS   # the flash's own wait is tested apart

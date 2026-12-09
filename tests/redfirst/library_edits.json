@@ -322,8 +322,8 @@
  {
   "name": "app: recordings deleted while one runs",
   "file": "lagdoctor/app/main.py",
-  "old": "            if self.rec_state is not None and self.rec_state.active:\n                self.window.post(bridge.reply(req.id, error=\"A recording is running",
-  "new": "            if False:\n                self.window.post(bridge.reply(req.id, error=\"A recording is running",
+  "old": "            if busy is not None:\n                self.window.post(bridge.reply(req.id, error=busy))",
+  "new": "            if False:\n                self.window.post(bridge.reply(req.id, error=busy))",
   "tests": [
    "tests/test_app_edits.py::test_nothing_is_deleted_while_a_recording_runs"
   ]
@@ -394,8 +394,8 @@
  {
   "name": "views: one recording said as many",
   "file": "lagdoctor/app/views.py",
-  "old": "    said = [DELETED_ONE if done == 1 else DELETED.format(n=done)] if done else []",
-  "new": "    said = [DELETED.format(n=done)] if done else []",
+  "old": "        said = [DELETED_ONE if done == 1 else DELETED.format(n=done)]",
+  "new": "        said = [DELETED.format(n=done)]",
   "tests": [
    "tests/test_app_edits.py::test_deleting_picked_recordings_moves_each_folder_by_its_full_path_and_the_game_stays",
    "tests/test_app_edits.py::test_the_words_a_deletion_says"
@@ -404,7 +404,7 @@
  {
   "name": "views: what was not deleted left unsaid",
   "file": "lagdoctor/app/views.py",
-  "old": "    said += [NOT_DELETED.format(when=when_text(e.started) if e.started else e.id, why=why) for e, why in failed]",
+  "old": "    said += [(NOT_DELETED_SAVE if e.is_setup else NOT_DELETED).format(when=when_text(e.started) if e.started else e.id,\n                                                                       why=why) for e, why in failed]",
   "new": "    said += []",
   "tests": [
    "tests/test_app_edits.py::test_a_move_windows_refused_or_that_left_the_folder_is_said_and_the_others_still_go",
@@ -687,8 +687,8 @@
  {
   "name": "views: an undated recording named as -",
   "file": "lagdoctor/app/views.py",
-  "old": "    said += [NOT_DELETED.format(when=when_text(e.started) if e.started else e.id, why=why) for e, why in failed]",
-  "new": "    said += [NOT_DELETED.format(when=when_text(e.started), why=why) for e, why in failed]",
+  "old": "when=when_text(e.started) if e.started else e.id,",
+  "new": "when=when_text(e.started),",
   "tests": [
    "tests/test_app_edits.py::test_the_words_a_deletion_says"
   ]

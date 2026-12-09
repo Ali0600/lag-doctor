@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import types
+from datetime import datetime
 
 import pytest
 
@@ -15,6 +16,7 @@ from lagdoctor import cli, control
 from lagdoctor.app import added, library, recording, setup_only, views
 from lagdoctor.app import main as app_main
 from tests import app_demo, fake_recorder, pe_build
+from tests import test_app_added as added_tests
 
 LANTERN = next(g for g in app_demo.INSTALLED if g.title == "Lantern Drift")
 LANTERN_ID = library.game_id(f"store:{LANTERN.store}:{LANTERN.id}")
@@ -50,11 +52,13 @@ def demo_home(tmp_path_factory):
 
 def app_for(home, *, installed=None):
     """An App on `home` whose recorders, Play's and a setup save's, each note the folder they were started for and do
-    nothing, and whose prompt fails the test."""
+    nothing, and whose prompt and store link fail the test (the stand-in window runs none of the recorder's messages,
+    so neither is reached)."""
     asked = []
     app = app_main.App(home=home, runtime={"version": "1.0.0.0", "build": 4000}, create_fn=None, log=lambda s: None,
                        play=lambda n: None, flash=lambda on: None,
                        launcher=lambda *a, **k: pytest.fail("a setup save raised a prompt"),
+                       open_link=lambda link, should_go: pytest.fail("a store link was opened"),
                        installed=lambda: list(app_demo.INSTALLED if installed is None else installed),
                        forms_of=lambda folder: (folder,),
                        play_recorder=lambda folder: asked.append(("play", folder)) or list(NOTHING),
@@ -147,6 +151,7 @@ def test_an_added_games_choice_words_its_wait_and_its_button(tmp_path):
     choice = app.do_game(moss)["setup_only"]
     assert choice == views.setup_only_view(False, None) and choice["label"] == views.SETUP_ONLY_WAIT_LABEL
     assert "within 5 minutes" in choice["text"] and "records nothing" in choice["text"]
+    assert app.do_game(moss)["no_recordings"] == views.no_recordings(False, "wait")      # its button: the wait's
     app.do_setup_only(moss, True)
     view = app.do_wait(moss)                                 # Record when it starts follows the choice too
     assert asked == [("setup", added.check_program(str(folder / "mg.exe"))[1])] and app.rec.setup is True
@@ -207,14 +212,83 @@ def test_a_setup_save_is_worded_as_a_save_and_its_end_names_its_session():
     assert all(v["action"] == "cancel" for v in seen[:4]) and seen[4]["action"] is None
 
 
-@pytest.mark.parametrize("reason, title", [("no_game", "The game did not start"), ("game_running", "Not recorded"),
+SELF_SETUP = dict(SETUP_PLAY, self=True, store="")          # Record when it starts, its setup saved only
+
+
+def _said(text: str) -> str:
+    """What a save says, less the two places "record" stands rightly: its recorder's name, and "records nothing"."""
+    return text.replace("records nothing", "").replace("recorder", "").casefold()
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("reason, title", [("no_game", "The game did not start"), ("game_running", "Not saved"),
                                            ("failed", "Not recorded"), ("cancelled", "Cancelled")])
-def test_a_setup_save_that_failed_is_said_in_plays_words(reason, title):
-    state = recording.RecordingState(play=dict(SETUP_PLAY))
+def test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again(by_hand, reason, title):
+    state = recording.RecordingState(play=dict(SELF_SETUP if by_hand else SETUP_PLAY))
     for i, m in enumerate(SETUP_RUN[:3] + [{"t": "done", "reason": reason, "code": 2, "session": None}]):
         state.apply(m, 100.0 + i)
     v = views.recording_view(state, 200.0, "ctrl+alt+l")
     assert v["title"] == title and v["session"] is None and v["ok"] is False
+    assert v["again"] == "Try again" and v["bar"] == "Setup not saved"
+    if reason in ("no_game", "game_running"):
+        said = v["detail"].casefold()
+        assert "record" not in _said(v["detail"]) and ("nothing was saved" in said or "could not save" in said)
+        assert ("press save the setup when it starts again" in said) is by_hand
+        assert ("press play again" in said) is not by_hand
+
+
+def test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end():
+    state = recording.RecordingState(play=dict(SELF_SETUP))
+    seen = []
+    for i, m in enumerate(SETUP_RUN):
+        state.apply(m, 100.0 + i)
+        seen.append(views.recording_view(state, 100.0 + i, "ctrl+alt+l"))
+    assert [v["title"] for v in seen] == ["Getting ready", "Start the game now", "Start the game now",
+                                          "Start the game now", "Saving the setup", "Saving the setup", "Setup saved"]
+    waiting = ("Start Lantern Drift yourself, the way you usually do. lag-doctor is waiting for a program from its "
+               "folder to start and draw, for up to 5 minutes, then saves this PC's setup without touching it. It "
+               "records nothing.")
+    assert seen[1]["detail"] == seen[2]["detail"] == seen[3]["detail"] == waiting
+    assert [v for v in seen if "record" in _said(v["detail"])] == []          # never "records it"
+    done = seen[-1]
+    assert done["detail"] == "Saved the setup of Lantern Drift." and done["ok"] is True
+    assert done["play"] == {"game": LANTERN_ID, "wait": True, "setup": True}
+    # The done screen's button does it again as the game's page names it; the bar names a save.
+    assert done["again"] == "Save the setup again" and [v["again"] for v in seen[:-1]] == ["Try again"] * 6
+    assert [v["bar"] for v in seen] == ["Saving the setup"] * 6 + ["Setup saved"]
+
+
+def test_the_done_screens_button_and_the_bar_are_named_by_what_ran():
+    def done(play, reason="completed"):
+        state = recording.RecordingState(play=play)
+        for i, m in enumerate([{"t": "hello", "v": control.VERSION, "pid": 7},
+                               {"t": "done", "reason": reason, "code": 0, "session": "20261208-120000-x"}]):
+            state.apply(m, 100.0 + i)
+        return views.recording_view(state, 200.0, "ctrl+alt+l")
+    assert done(dict(SETUP_PLAY))["again"] == "Play again"
+    assert done({"game": LANTERN_ID, "title": "Lantern Drift", "store": "Epic Games"})["again"] == "Play again"
+    assert done({"game": LANTERN_ID, "title": "Lantern Drift", "store": "", "self": True})["again"] == "Record it again"
+    recorded = done(None)
+    assert recorded["again"] == "Record again" and recorded["bar"] == "Recording ended"
+    assert done(None, "failed")["again"] == "Try again" and done(None, "failed")["bar"] == "Recording ended"
+    running = recording.RecordingState()
+    assert views.recording_view(running, 1.0, "ctrl+alt+l")["bar"] == "Recording"
+
+
+def test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_names_the_save():
+    state = recording.RecordingState(play=dict(SETUP_PLAY))
+    for i, m in enumerate(SETUP_RUN[:6] + [{"t": "done", "reason": "failed", "code": 1, "session": None}]):
+        state.apply(m, 100.0 + i)
+    v = views.recording_view(state, 200.0, "ctrl+alt+l")
+    assert state.reason == "analysis_failed" and v["session"] == "20261208-120000-lanterndrift"
+    assert v["title"] == "Setup saved" and v["detail"] == ("The setup of Lantern Drift was saved, but lag-doctor's "
+                                                           "recorder ended on an error afterwards.")
+    assert v["bar"] == "Setup saved"
+    stopped = recording.RecordingState(play=dict(SETUP_PLAY))
+    for i, m in enumerate(SETUP_RUN[:3] + [{"t": "fault", "why": "it did not answer"}]):
+        stopped.apply(m, 100.0 + i)
+    assert "lag-doctor stopped this save: it did not answer." in views.recording_view(stopped, 200.0,
+                                                                                     "ctrl+alt+l")["notes"]
 
 
 def test_the_app_follows_a_setup_save_to_its_end_through_the_real_channel(tmp_path):
@@ -266,3 +340,102 @@ def test_a_saves_page_compare_and_delete_take_it_and_results_never_do(demo_home)
     assert [e.id for e in trash.entries] == [save.id]
     with pytest.raises(app_main.Gone):
         app.do_delete_recordings(LANTERN_ID, [save.id])      # only under its own game
+
+
+# ------------------------------------------------------------------------------- while a save runs, and after --
+
+def test_while_a_setup_save_runs_what_waits_for_it_says_a_setup_is_being_saved(tmp_path):
+    home = tmp_path / "home"
+    app_demo.build(home)
+    app, _ = app_for(home)
+    app.trash = lambda folder, hwnd: pytest.fail("a folder was deleted while a setup save ran")
+    app.do_setup_only(LANTERN_ID, True)
+    app.do_play(LANTERN_ID)                                   # running until its end is heard (never, here)
+    with pytest.raises(app_main.Gone) as refused:
+        app.do_play(RACER_ID)
+    assert str(refused.value) == "lag-doctor is saving a game's setup: try again once it is done."
+    assert app.change_refusal(None) == "lag-doctor is saving a game's setup: apply or undo fixes once it is done."
+    app.window.posted.clear()
+    app.delete(types.SimpleNamespace(id=7), app_main.Trash(game=RACER_ID, entries=()))
+    assert [r["error"] for r in app.window.posted] == ["lag-doctor is saving a game's setup: delete once it is done."]
+    finished(app)
+    app.do_setup_only(LANTERN_ID, False)
+    app.do_play(LANTERN_ID)                                   # a recording: its words as they always were
+    with pytest.raises(app_main.Gone, match=r"^A recording is already running\.$"):
+        app.do_play(RACER_ID)
+    assert app.change_refusal(None) == "A recording is running: apply or undo fixes once it has ended."
+    finished(app)
+
+
+def test_compare_and_a_saves_page_word_what_is_gone_or_of_another_game_by_what_it_is(demo_home):
+    app, _ = app_for(demo_home)
+    entries = library.scan(demo_home / "sessions")
+    (save,) = (e for e in entries if e.is_setup)
+    racer = next(e for e in entries if e.is_recording and e.game_key == "demoracer")
+    other = next(e for e in entries if e.is_recording and e.game_key != "demoracer")
+    with pytest.raises(app_main.Gone, match=r"^Those two are of different games\.$"):
+        app.do_compare(save.id, other.id)
+    with pytest.raises(app_main.Gone, match=r"^Those two recordings are of different games\.$"):
+        app.do_compare(racer.id, other.id)
+    with pytest.raises(app_main.Gone, match=r"^That setup save is no longer there\.$"):
+        app.do_setup("20261031-200000-gone")
+
+
+def test_deleting_setup_saves_says_them_as_saves_and_recordings_as_always(tmp_path, monkeypatch):
+    from lagdoctor.capture import target
+    from tests.test_app_edits import Bin, recording_of, tile_of
+    app = added_tests.make_app(tmp_path)
+    app.trash = Bin(tmp_path)
+    rec = recording_of(app.home, "20261110-100000-moss")
+    first, second = (app_demo.write_setup(app.sessions, app_demo.DemoSetup(
+        "Moss Garden", "C:\\Games\\Moss\\moss.exe", datetime(2026, 11, day, 10, 0, 0))) for day in (11, 12))
+    moss = tile_of(app, "moss")["id"]
+    got = added_tests.ask(app, "delete_recordings", game=moss, sessions=[first.name])
+    assert got == {"text": views.DELETED_SAVE_ONE, "deleted": 1, "listed": True}
+    assert added_tests.ask(app, "delete_recordings", game=moss, sessions=[first.name]) == (
+        "Some of those recordings or setup saves are no longer listed under this game: open its page again.")
+    monkeypatch.setattr(target, "local_problem", lambda path: "it is on a network share")
+    got = added_tests.ask(app, "delete_recordings", game=moss, sessions=[second.name, rec.name])
+    assert got["deleted"] == 0 and got["text"] == (
+        "The setup save of 12 Nov 2026, 10:00 was not deleted: lag-doctor deletes only setup saves on this PC's own "
+        "disks (it is on a network share). The recording of 10 Nov 2026, 10:00 was not deleted: lag-doctor deletes "
+        "only recordings on this PC's own disks (it is on a network share).")
+    monkeypatch.undo()
+    got = added_tests.ask(app, "delete_recordings", game=moss, sessions=[second.name, rec.name])
+    assert got == {"text": views.DELETED_KINDS.format(what="1 recording and 1 setup save"), "deleted": 2,
+                   "listed": False}
+
+
+# ------------------------------------------------------------------- a choices file lag-doctor cannot read --
+
+def test_choices_lag_doctor_cannot_read_are_said_the_game_is_recorded_and_a_new_choice_keeps_them_aside(tmp_path):
+    home = tmp_path / "home"
+    app_demo.build(home)
+    app, asked = app_for(home)
+    raw = b'{"version": 1, "games": ' + bytes([0xFF]) + b"]}"
+    (home / setup_only.NAME).write_bytes(raw)
+    page = app.do_game(LANTERN_ID)["setup_only"]
+    assert page["on"] is False and page["note"] == ("lag-doctor could not read the When it starts choices, so Play "
+                                                    "records the game; choose again to save it.")
+    app.do_play(LANTERN_ID)                                   # recorded, as for a game never set
+    assert asked == [("play", LANTERN.folder)] and "setup" not in app.rec_state.play
+    finished(app)
+    assert app.do_setup_only(LANTERN_ID, True) == {"game": LANTERN_ID, "on": True}
+    (aside,) = home.glob("setup-only.unread-*.json")
+    assert aside.read_bytes() == raw                         # moved aside whole, never overwritten
+    assert setup_only.load(home) == ({LANTERN_ID}, []) and app.do_game(LANTERN_ID)["setup_only"]["note"] == ""
+    assert views.setup_only_view(None, None)["note"] == ("lag-doctor could not read the When it starts choices, so "
+                                                         "Record when it starts records the game; choose again to "
+                                                         "save it.")
+
+
+def test_a_choices_file_holding_an_entry_left_out_is_kept_aside_when_a_choice_is_saved(tmp_path):
+    home = tmp_path / "home"
+    app_demo.build(home)
+    app, _ = app_for(home)
+    raw = json.dumps({"version": 1, "games": [RACER_ID, "C:\\Games\\x.exe"]}).encode("utf-8")
+    (home / setup_only.NAME).write_bytes(raw)
+    assert app.do_game(RACER_ID)["setup_only"] == dict(views.setup_only_view(True, "Steam"))      # the rest is read
+    app.do_setup_only(LANTERN_ID, True)
+    (aside,) = home.glob("setup-only.unread-*.json")
+    assert aside.read_bytes() == raw and setup_only.load(home) == ({RACER_ID, LANTERN_ID}, [])

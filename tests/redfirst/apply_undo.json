@@ -360,8 +360,8 @@
  {
   "name": "refusal: this window's recording does not stop a change",
   "file": "lagdoctor/app/main.py",
-  "old": "            if self.rec_state is not None and self.rec_state.active:\n                return \"A recording is running: apply or undo fixes",
-  "new": "            if False:\n                return \"A recording is running: apply or undo fixes",
+  "old": "            if busy is not None:\n                return busy",
+  "new": "            if False:\n                return busy",
   "tests": [
    "tests/test_app_fixes.py::test_nothing_is_changed_while_this_windows_recording_runs"
   ]

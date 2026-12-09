@@ -1633,6 +1633,17 @@ def test_a_game_known_only_from_its_setup_saves_is_listed_with_the_games_not_rec
     page = views.game_view(entries, v["games"][-1]["id"], None)
     assert page["last"] is None and [s["setup"] for s in page["sessions"]] == [True]
     assert page["exe_name"] == "kite.exe" and page["store"] == "Steam"        # its save names its launcher
+    assert v["games"][-1]["store"] == "Steam"                                 # and so does its tile
+    # Never recorded: nothing says to record it "again", and its saves are listed below the line.
+    assert page["play_note"] == views.PLAY_NOTE_SAVES and "again" not in page["play_note"]
+    assert page["no_recordings"] == dict.fromkeys(("record", "setup"),
+                                                  "No recordings of this game yet; its setup saves are below.")
+    unnamed = app_demo.setup_summary(app_demo.DemoSetup("Kite Harbour", "D:\\Play\\Kite Harbour\\kite.exe",
+                                                         datetime(2026, 11, 20, 18, 0, 0)))
+    (save,) = library.scan(sessions)
+    (save.folder / summary.SUMMARY_NAME).write_text(json.dumps(dict(unnamed, launcher=None)), encoding="utf-8")
+    tile = views.library_view(entries_of(home) + library.scan(sessions), READY)["games"][-1]
+    assert tile["name"] == "Kite Harbour" and tile["store"] == ""             # no launcher named: no store
 
 
 def test_the_entry_before_a_save_is_a_recording_or_a_save_and_before_a_recording_a_recording(demo):
@@ -1687,6 +1698,8 @@ def test_a_setup_saves_page_holds_the_rows_compare_shows_of_it_and_what_changed_
     assert first["since"] == {"text": views.SINCE_FIRST, "changes": []}
     shown = {c["name"]: c["a"] for c in views.compare_view(save, save)["conditions"]}
     assert [r["name"] for r in first["rows"]] == [n for n in shown if n not in views.NOT_SETUP_ROWS]
+    names = {r["name"] for r in first["rows"]}
+    assert not names & {"Your note", "Frames timed", "Measured length"}       # nothing a save holds of its own
     rows = {r["name"]: r["value"] for r in first["rows"]}
     assert rows["Power plan and mode"] == "Balanced, power mode best performance" and rows["Refresh rate"] == "144 Hz"
     assert rows["Windows"] == "Windows 11 Home 25H2, build 26200.4321" and rows["NVIDIA driver settings"] == (
@@ -1705,3 +1718,89 @@ def test_compare_with_a_setup_save_reads_setup_saved_and_names_no_better_side(de
     assert views.compare_view(older, newer)["what"] == views.COMPARE_WHAT[0]
     assert all(n["a"] == "-" and n["better"] is None for n in v["numbers"])
     assert {c["name"] for c in v["conditions"] if c.get("differs")} >= {"Drop-in files", "Unreal settings files"}
+
+
+def test_the_no_recordings_line_is_worded_by_what_is_listed_what_starts_the_game_and_the_choice(demo, tmp_path):
+    assert views.no_recordings(False, "play") == {
+        "record": "No recordings of this game yet. Press Play with lag-doctor: once the recording is analysed, it "
+                  "appears here.",
+        "setup": "No recordings of this game yet. Press Play with lag-doctor: once the game runs, its setup is saved "
+                 "and listed here."}
+    assert views.no_recordings(False, "wait") == {
+        "record": "No recordings of this game yet. Press Record when it starts: once the recording is analysed, it "
+                  "appears here.",
+        "setup": "No recordings of this game yet. Press Save the setup when it starts: once the game runs, its setup "
+                 "is saved and listed here."}
+    for how in ("play", "wait", None):                     # saves listed: they are below, whatever starts the game
+        assert views.no_recordings(True, how) == dict.fromkeys(
+            ("record", "setup"), "No recordings of this game yet; its setup saves are below.")
+    assert views.no_recordings(False, None) == dict.fromkeys(("record", "setup"), "No recordings of this game yet.")
+    home, _ = demo
+    entries, games = entries_of(home), _installed()
+    lantern = next(g for g in app_demo.INSTALLED if g.title == "Lantern Drift")
+    racer = next(g for g in app_demo.INSTALLED if g.title == "Demo Racer")
+    assert views.game_view(entries, _store_id(lantern), None, games)["no_recordings"] == views.no_recordings(False,
+                                                                                                          "play")
+    assert views.game_view(entries, _store_id(racer), None, games)["no_recordings"] is None    # it has recordings
+    sessions = tmp_path / "sessions"
+    app_demo.write_setup(sessions, app_demo.DemoSetup("Lantern Drift", lantern.folder + "\\lanterndrift.exe",
+                                                       datetime(2026, 11, 20, 18, 0, 0)))
+    saved = views.game_view(entries + library.scan(sessions), _store_id(lantern), None, games)
+    assert saved["no_recordings"] == views.no_recordings(True, "play") and saved["play_note"] == ""
+
+
+def test_delete_counts_setup_saves_apart_and_says_recordings_alone_as_it_always_did(demo):
+    home, _ = demo
+    save = _save(home)
+    rec = next(e for e in entries_of(home) if e.is_recording)
+    gone = "Unless Windows asked to delete them for good, they are in the Recycle Bin, where Windows can put them back."
+    assert views.deleted_view(2, [], True)["text"] == "2 recordings were deleted. " + gone
+    assert views.deleted_view(1, [], True, 0)["text"] == views.DELETED_ONE
+    assert views.deleted_view(1, [], True, 1)["text"] == (
+        "The setup save was deleted. Unless Windows asked to delete it for good, it is in the Recycle Bin, where "
+        "Windows can put it back.")
+    assert views.deleted_view(3, [], True, 1)["text"] == "2 recordings and 1 setup save were deleted. " + gone
+    assert views.deleted_view(2, [], True, 1)["text"] == "1 recording and 1 setup save were deleted. " + gone
+    assert views.deleted_view(2, [], True, 2)["text"] == "2 setup saves were deleted. " + gone
+    said = views.deleted_view(0, [(save, "it was cancelled"), (rec, "it was not tried")], True)["text"]
+    assert said == ("The setup save of 31 Oct 2026, 20:00 was not deleted: it was cancelled. "
+                    f"The recording of {views.when_text(rec.started)} was not deleted: it was not tried.")
+
+
+def test_compare_words_its_conditions_by_what_is_compared_and_never_flags_a_saves_frames(demo):
+    home, _ = demo
+    save = _save(home)
+    newer, older = (e for e in entries_of(home) if e.game == "Demo Racer" and e.is_recording)
+    v = views.compare_view(save, newer)
+    assert v["conditions_text"] == ("What the recording ran under and what the setup save held: a difference here may "
+                                    "be what changed between them.")
+    assert views.compare_view(older, newer)["conditions_text"] == (
+        "What each recording ran under: a difference here can explain a difference above.")
+    assert views.compare_view(save, save)["conditions_text"] == (
+        "What each setup save held: a difference here is what changed between them.")
+    frames = next(c for c in v["conditions"] if c["name"] == "Frames timed")
+    assert frames["a"] == "-" and frames["b"] != "-" and frames["differs"] is False   # a save timed none
+    two = next(c for c in views.compare_view(older, newer)["conditions"] if c["name"] == "Frames timed")
+    assert two["a"] == two["b"] != "-"
+
+
+def test_a_saves_file_that_claims_figures_shows_none_and_keeps_its_setup(demo, tmp_path):
+    home, _ = demo
+    newer = next(e for e in entries_of(home) if e.game == "Demo Racer" and e.is_recording)
+    made = app_demo.setup_summary(app_demo.SETUPS[0])
+    assert {k for k, v in made.items() if v is None} == set(summary.SETUP_BLANK)     # what setup() leaves None
+    claims = dict(made, avg_fps=144.0, low1_fps=120.0, stutters_per_min=0.0, worst_frame_ms=9.0, duration_s=600.0,
+                  frames=86400, lag_type="none", headline="Smooth.", top_cause="gpu", frames_source="display",
+                  note="after the new driver", steady_fps=150.0, bound="gpu", headroom="Plenty.", recorded_s=600.0)
+    folder = tmp_path / "sessions" / "20261031-200000-demoracer"
+    folder.mkdir(parents=True)
+    (folder / summary.SUMMARY_NAME).write_text(json.dumps(claims), encoding="utf-8")
+    back = summary.read(folder)
+    assert all(back[k] is None for k in summary.SETUP_BLANK) and back["frames_measured"] is False
+    assert back["refresh_hz"] == pytest.approx(synth.REFRESH_HZ) and back["power_plan"] == "Balanced"
+    (claimed,) = library.scan(tmp_path / "sessions")
+    v = views.compare_view(claimed, newer)
+    assert all(n["a"] == "-" and n["better"] is None for n in v["numbers"])
+    assert next(c for c in v["conditions"] if c["name"] == "Your note")["a"] == "-"
+    rows = {r["name"]: r["value"] for r in views.setup_view(claimed, None)["rows"]}
+    assert rows["Refresh rate"] == "144 Hz" and rows["Power plan and mode"] == "Balanced, power mode best performance"

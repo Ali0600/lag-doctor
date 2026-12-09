@@ -182,6 +182,11 @@ class _Game:
         return ADDED_BY_YOU if self.added is not None else ""
 
 
+def _store_of(entry: Entry | None) -> str:
+    """The store an entry's summary names (its launcher, as the store's name), or "" when it names none."""
+    return STORE_NAMES.get(((entry.summary if entry is not None else None) or {}).get("launcher") or "", "")
+
+
 def _newest_exe(recs: list[Entry]) -> str | None:
     """The program of the newest recording that names one (summary.json's exe)."""
     for e in recs:
@@ -287,7 +292,8 @@ def library_view(entries: list[Entry], readiness: dict[str, Any], games: list[In
         n = numbers(latest) if latest is not None else {"lag_type": None, "avg_fps": None}
         out.append({"id": g.id, "name": g.name, "exe_name": latest.exe_name if latest is not None else
                     (exe_file_name(g.added.exe) if g.added is not None else g.saves[0].exe_name if g.saves else None),
-                    "store": g.store, "installed": g.installed is not None or g.added is not None,
+                    "store": g.store or (_store_of(g.saves[0]) if g.saves else ""),
+                    "installed": g.installed is not None or g.added is not None,
                     "added": g.added is not None, "recordings": len(g.recs),
                     "last": when_text(latest.started) if latest is not None else "",
                     "lag_type": lag_text(n["lag_type"]) if latest is not None else "Not recorded yet",
@@ -370,6 +376,11 @@ PLAY_NOTE = ("lag-doctor could not match this game to one Steam or the Epic Game
              "folder of its own, so it cannot record it from its start. To record it again, start the game, then "
              "press Record the game that's running in the Library; or add its program there with Add a game, and "
              "lag-doctor waits for it to start.")
+# The same, for a game never recorded, known only from its setup saves.
+PLAY_NOTE_SAVES = ("lag-doctor could not match this game to one Steam or the Epic Games launcher lists as installed, or "
+                   "to a folder of its own, so it cannot start it or wait for it. To record it, start the game, then "
+                   "press Record the game that's running in the Library; or add its program there with Add a game, and "
+                   "lag-doctor waits for it to start.")
 ADDED_BROAD_NOTE = ("lag-doctor cannot wait for this game by its folder, {folder}: that folder holds another game's "
                     "folder too, or many programs, so the wait could not tell them apart. Remove it from the Library "
                     "and add the game's own program, in a folder of its own.")
@@ -389,17 +400,42 @@ SETUP_ONLY_WAIT = ("Press it, then start the game yourself once lag-doctor says 
                    "drivers, Windows, the power plan and mode, the screen's refresh rate and the game's own files) and "
                    "records nothing. The save shows with the game's recordings.")
 SETUP_ONLY_WAIT_LABEL = "Save the setup when it starts"
+SETUP_ONLY_UNREAD = ("lag-doctor could not read the When it starts choices, so {button} records the game; choose again to "
+                     "save it.")
 
 
-def setup_only_view(on: bool, store: str | None) -> dict[str, Any]:
+def setup_only_view(on: bool | None, store: str | None) -> dict[str, Any]:
     """A game's "When it starts" picker, under Play (`store`, its store's name) or Record when it starts (`store`
-    None): the two choices, the one the game has (`on`: save the setup only), and the words its card shows when the
-    setup is saved (`text`), with the wait's button's label then (`label`; None under Play, whose label stays)."""
+    None): the two choices, the one the game has (`on`: save the setup only; None when the choices could not be read,
+    setup_only.load, which `note` says: the game is recorded then), and the words its card shows when the setup is
+    saved (`text`), with the wait's button's label then (`label`; None under Play, whose label stays)."""
     wait = store is None
     return {"on": bool(on), "choices": SETUP_ONLY_CHOICES,
+            "note": SETUP_ONLY_UNREAD.format(button="Record when it starts" if wait else "Play") if on is None else "",
             "text": SETUP_ONLY_WAIT.format(wait=_length_words(PLAY_WAIT_S)) if wait else
             SETUP_ONLY_PLAY.format(store=store or "the game's store"),
             "label": SETUP_ONLY_WAIT_LABEL if wait else None}
+
+
+NO_RECORDINGS = "No recordings of this game yet."
+NO_RECORDINGS_SAVES = "No recordings of this game yet; its setup saves are below."
+# Its way to start one, by the button offered and the game's "When it starts" choice: the first two as they always read.
+NO_RECORDINGS_PRESS = {
+    ("play", "record"): " Press Play with lag-doctor: once the recording is analysed, it appears here.",
+    ("wait", "record"): " Press Record when it starts: once the recording is analysed, it appears here.",
+    ("play", "setup"): " Press Play with lag-doctor: once the game runs, its setup is saved and listed here.",
+    ("wait", "setup"): " Press Save the setup when it starts: once the game runs, its setup is saved and listed here.",
+}
+
+
+def no_recordings(saves: bool, how: str | None) -> dict[str, str]:
+    """The game page's line for a game with no recording, by its "When it starts" choice ({"record": ..., "setup":
+    ...}, which the page shows as the choice is): its setup saves listed below (`saves`), else the button that makes
+    one (`how`, "play" or "wait"), or nothing to press when neither is offered."""
+    if saves or how is None:
+        text = NO_RECORDINGS_SAVES if saves else NO_RECORDINGS
+        return {"record": text, "setup": text}
+    return {choice: NO_RECORDINGS + NO_RECORDINGS_PRESS[(how, choice)] for choice in ("record", "setup")}
 
 
 def play_words(start_key: str | None, window_s: float, lag_key: str) -> str:
@@ -432,7 +468,7 @@ def game_view(entries: list[Entry], game_id: str, last_id: str | None, games: li
                 "tiles": [["Average FPS", fmt(n["avg_fps"])], ["1% low FPS", fmt(n["low1_fps"])],
                           ["Stutters / min", fmt(n["stutters_per_min"], "{:.1f}")],
                           ["Top cause", labels.cause_text(n["top_cause"]) if n["top_cause"] else "-"]]}
-    store = found.store or STORE_NAMES.get(((newest.summary if newest else None) or {}).get("launcher") or "", "")
+    store = found.store or _store_of(newest)
     wait = None
     if found.folder is not None:                             # a store game's tile has none: it has Play
         wait = {"folder": found.folder, "text": WAIT_TEXT.format(wait=_length_words(PLAY_WAIT_S)) + " " + play}
@@ -446,7 +482,10 @@ def game_view(entries: list[Entry], game_id: str, last_id: str | None, games: li
             "play": {"store": found.installed.store_name, "text": play} if found.installed is not None else None,
             "wait": wait, "added": found.added is not None,
             "play_note": "" if found.installed is not None or wait is not None else
-            ADDED_BROAD_NOTE.format(folder=found.added.folder) if found.broad else PLAY_NOTE}
+            ADDED_BROAD_NOTE.format(folder=found.added.folder) if found.broad else
+            PLAY_NOTE if found.recs or not found.saves else PLAY_NOTE_SAVES,
+            "no_recordings": None if latest is not None else no_recordings(
+                bool(found.saves), "play" if found.installed is not None else "wait" if wait is not None else None)}
 
 
 # ------------------------------------------------------------------------------------------------ add a game --
@@ -489,15 +528,35 @@ DELETED = ("{n} recordings were deleted. Unless Windows asked to delete them for
 DELETED_ONE = ("The recording was deleted. Unless Windows asked to delete it for good, it is in the Recycle Bin, where "
                "Windows can put it back.")
 NOT_DELETED = "The recording of {when} was not deleted: {why}."
+# The same where setup saves (watch --setup-only) are among them: counted by kind.
+DELETED_SAVE_ONE = ("The setup save was deleted. Unless Windows asked to delete it for good, it is in the Recycle Bin, "
+                    "where Windows can put it back.")
+DELETED_KINDS = ("{what} were deleted. Unless Windows asked to delete them for good, they are in the Recycle Bin, where "
+                 "Windows can put them back.")
+NOT_DELETED_SAVE = "The setup save of {when} was not deleted: {why}."
 
 
-def deleted_view(done: int, failed: list[tuple[Entry, str]], listed: bool) -> dict[str, Any]:
-    """What the page says once recordings were deleted (`done` of them handed to the Recycle Bin, `failed` with why
-    not, each by its start, else its folder's name), and whether their game is still in the Library (`listed`: a
-    recorded game no store lists and nobody added leaves it with its last recording). A folder Windows asked to
-    delete for good, and the player let it, is gone too, and lag-doctor cannot tell it from one recycled."""
-    said = [DELETED_ONE if done == 1 else DELETED.format(n=done)] if done else []
-    said += [NOT_DELETED.format(when=when_text(e.started) if e.started else e.id, why=why) for e, why in failed]
+def _counted(n: int, one: str) -> str:
+    return f"{n} {one}" + ("" if n == 1 else "s")
+
+
+def deleted_view(done: int, failed: list[tuple[Entry, str]], listed: bool, saves: int = 0) -> dict[str, Any]:
+    """What the page says once recordings were deleted (`done` of them handed to the Recycle Bin, `saves` of those
+    setup saves, `failed` with why not, each by its start, else its folder's name), and whether their game is still in
+    the Library (`listed`: a recorded game no store lists and nobody added leaves it with its last recording). A
+    folder Windows asked to delete for good, and the player let it, is gone too, and lag-doctor cannot tell it from one
+    recycled. Recordings alone are said as they always were; setup saves among them are counted apart."""
+    if not done:
+        said = []
+    elif not saves:
+        said = [DELETED_ONE if done == 1 else DELETED.format(n=done)]
+    elif done == 1:
+        said = [DELETED_SAVE_ONE]
+    else:
+        what = [_counted(done - saves, "recording")] if done > saves else []
+        said = [DELETED_KINDS.format(what=" and ".join(what + [_counted(saves, "setup save")]))]
+    said += [(NOT_DELETED_SAVE if e.is_setup else NOT_DELETED).format(when=when_text(e.started) if e.started else e.id,
+                                                                       why=why) for e, why in failed]
     return {"text": " ".join(said), "deleted": done, "listed": listed}
 
 
@@ -1049,6 +1108,12 @@ def pc_rows(pa: dict | None, pb: dict | None) -> list[dict[str, Any]]:
 
 COMPARE_WHAT = {0: "Two recordings side by side.", 1: "A recording and a setup save side by side.",
                 2: "Two setup saves side by side."}
+# The conditions' line, by the same count of setup saves: two recordings' as it always read.
+COMPARE_CONDITIONS = {
+    0: "What each recording ran under: a difference here can explain a difference above.",
+    1: "What the recording ran under and what the setup save held: a difference here may be what changed between them.",
+    2: "What each setup save held: a difference here is what changed between them.",
+}
 
 
 def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
@@ -1108,7 +1173,9 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
             return None
         return ", ".join(x for x in (plan, f"power mode {mode.replace('_', ' ')}" if mode else None) if x)
 
-    def source(n):
+    def source(e, n):                # a setup save timed no frames: nothing to set beside a recording's
+        if e.is_setup:
+            return None
         kind = n.get("frames_source")
         if kind == "display":
             return "when frames reached the screen"
@@ -1131,6 +1198,7 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
         "a": {"id": a.id, "when": when_text(a.started), "lag_type": verdict(a, na)},
         "b": {"id": b.id, "when": when_text(b.started), "lag_type": verdict(b, nb)},
         "game": a.game, "what": COMPARE_WHAT[a.is_setup + b.is_setup],
+        "conditions_text": COMPARE_CONDITIONS[a.is_setup + b.is_setup],
         "numbers": [row("Average FPS", "avg_fps", better="high"), row("1% low FPS", "low1_fps", better="high"),
                     row("Stutters / min", "stutters_per_min", "{:.1f}", better="low"),
                     row("Worst frame", "worst_frame_ms", suffix=" ms", better="low"),
@@ -1152,7 +1220,7 @@ def compare_view(a: Entry, b: Entry) -> dict[str, Any]:
                        text_row("Power plan and mode", power(na), power(nb)),
                        text_row("Refresh rate", fmt(na.get("refresh_hz"), suffix=" Hz") if na.get("refresh_hz")
                                 else None, fmt(nb.get("refresh_hz"), suffix=" Hz") if nb.get("refresh_hz") else None),
-                       text_row("Frames timed", source(na), source(nb)),
+                       text_row("Frames timed", source(a, na), source(b, nb)),
                        text_row("Measured length", fmt_elapsed(na.get("duration_s")) if na.get("duration_s")
                                 is not None else None,
                                 fmt_elapsed(nb.get("duration_s")) if nb.get("duration_s") is not None else None)]
@@ -1379,7 +1447,31 @@ SETUP_TITLES = {"starting": "Getting ready", "saving": "Saving the setup", "anal
 SETUP_SAVING = ("The game is running: lag-doctor is saving this PC's setup (its drivers, Windows, the power plan and "
                 "mode, the screen's refresh rate and the game's own files). It records nothing.")
 SETUP_DETAILS = {"saving": SETUP_SAVING, "analysing": SETUP_SAVING}
-SETUP_ENDS = {"completed": ("Setup saved", "Saved the setup of {title}.")}
+# Record when it starts (the player starts the game), whose wait says what happens once the game runs.
+SETUP_SELF_WAITING = ("Start {title} yourself, the way you usually do. lag-doctor is waiting for a program from its "
+                      "folder to start and draw, for up to {wait}, then saves this PC's setup without touching it. It "
+                      "records nothing.")
+SETUP_SELF_DETAILS = {"launching": SETUP_SELF_WAITING, "waiting": SETUP_SELF_WAITING}
+# Its ends: saved; saved, then the recorder failed (it is listed); and by hand or under Play, the game that did not
+# start, or already ran, naming the button that starts it again ("Save the setup when it starts" by hand).
+SETUP_ENDS = {"completed": ("Setup saved", "Saved the setup of {title}."),
+              "analysis_failed": ("Setup saved", "The setup of {title} was saved, but lag-doctor's recorder ended on "
+                                                 "an error afterwards.")}
+SETUP_SELF_ENDS = {
+    "no_game": ("The game did not start", "No program from the game's folder started and drew within {wait}, so "
+                                          "nothing was saved. Press Save the setup when it starts again, then start "
+                                          "the game once lag-doctor says to."),
+    "game_running": ("Not saved", "A program from the game's folder was already running, so lag-doctor could not save "
+                                  "the setup as the game starts. Close the game, press Save the setup when it starts "
+                                  "again and start the game once lag-doctor says to."),
+}
+SETUP_PLAY_ENDS = {
+    "no_game": ("The game did not start", "No program from the game's folder started and drew within {wait}, so "
+                                          "nothing was saved. If {store} was downloading an update or asking "
+                                          "something, let it finish, then press Play again."),
+    "game_running": ("Not saved", "The game was already running, so its store would start nothing and lag-doctor "
+                                  "could not save the setup as it starts. Close the game, then press Play again."),
+}
 # Play in (a game's page, app/mode_switch.py): the G-Helper mode a game is played in, and how its switch went.
 PLAY_IN_LEAVE = "Leave it as it is"
 PLAY_IN_TEXT = ("lag-doctor switches G-Helper to this mode as the game starts, and puts back the mode it was in once "
@@ -1513,6 +1605,24 @@ def _key_words(text: str, state: Any, key: str) -> str:
                        start_by=_length_words(state.start_by_s) or "the time it had")
 
 
+# The page's bar (its button back to the running screen), while it runs, once it ended with its folder kept, and once
+# it ended otherwise.
+RECORDING_BAR = {"active": "Recording", "ok": "Recording ended", "ended": "Recording ended"}
+SETUP_BAR = {"active": "Saving the setup", "ok": "Setup saved", "ended": "Setup not saved"}
+
+
+def again_label(play: bool, by_hand: bool, setup: bool, ok: bool) -> str:
+    """The done screen's button that does the same again: Play's, Record when it starts' (a setup save's by hand
+    names it as its button does), or Record the game that's running's; "Try again" after one that did not end well."""
+    if not ok:
+        return "Try again"
+    if not play:
+        return "Record again"
+    if by_hand:
+        return "Save the setup again" if setup else "Record it again"
+    return "Play again"
+
+
 def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
                    start_key: str | None = None) -> dict[str, Any]:
     """Screen 3, the running state of a recording the app started (recording.RecordingState): where it has got to,
@@ -1540,7 +1650,7 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
                      "the game"}
     notes = []
     if state.fault:
-        notes.append(f"lag-doctor stopped this recording: {state.fault}.")
+        notes.append(f"lag-doctor stopped this {'save' if setup else 'recording'}: {state.fault}.")
     if play is not None and getattr(state, "launch_failed", None) and state.phase in ("launching", "waiting"):
         notes.append(LAUNCH_FAILED.format(store=store, why=state.launch_failed))
     notes.extend(getattr(state, "mode_notes", ()))          # Play in: how G-Helper's switch, and its undo, went
@@ -1566,6 +1676,8 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
     if state.phase == "done":
         title, detail = RECORDING_ENDS.get(state.reason or "failed", RECORDING_ENDS["failed"])
         ends = SELF_ENDS if by_hand else PLAY_ENDS
+        if setup:
+            ends = SETUP_SELF_ENDS if by_hand else SETUP_PLAY_ENDS
         if play is not None and state.reason in ends:
             title, detail = ends[state.reason]
             detail = detail.format(**play_words_of)
@@ -1586,6 +1698,8 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
         if by_hand and state.phase in SELF_DETAILS:
             title = SELF_TITLES.get(state.phase, title)
             detail = SELF_DETAILS[state.phase].format(**play_words_of)
+            if setup and state.phase in SETUP_SELF_DETAILS:      # its wait, in a save's words
+                detail = SETUP_SELF_DETAILS[state.phase].format(**play_words_of)
         elif play is not None and state.phase in PLAY_DETAILS:
             title = PLAY_TITLES.get(state.phase, title)
             detail = PLAY_DETAILS[state.phase].format(**play_words_of)
@@ -1623,6 +1737,11 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
             # and whether it saves the game's setup only, which its end's way to the save's page follows
             "play": {"game": play["game"], "wait": by_hand, **({"setup": True} if setup else {})}
             if play is not None else None,
+            "again": again_label(play is not None, by_hand, setup, state.phase == "done" and state.ok),
+            # the bar's button back to this screen: a setup save says it saves, not that it records, and once it ended,
+            # whether it was saved (its session: also when the recorder failed after the save)
+            "bar": (SETUP_BAR if setup else RECORDING_BAR)[
+                "active" if state.active else "ok" if state.phase == "done" and state.session else "ended"],
             "action": ("cancel" if state.phase in ("starting", "waiting", "asking", "preparing", "launching") else
                        "stop" if state.phase == "recording" else None),
             "ok": state.phase == "done" and state.ok,
