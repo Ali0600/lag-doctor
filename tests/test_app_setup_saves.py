@@ -222,7 +222,7 @@ def _said(text: str) -> str:
 
 @pytest.mark.parametrize("by_hand", [False, True])
 @pytest.mark.parametrize("reason, title", [("no_game", "The game did not start"), ("game_running", "Not saved"),
-                                           ("failed", "Not recorded"), ("cancelled", "Cancelled")])
+                                           ("failed", "Not saved"), ("busy", "Not saved"), ("cancelled", "Cancelled")])
 def test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again(by_hand, reason, title):
     state = recording.RecordingState(play=dict(SELF_SETUP if by_hand else SETUP_PLAY))
     for i, m in enumerate(SETUP_RUN[:3] + [{"t": "done", "reason": reason, "code": 2, "session": None}]):
@@ -235,6 +235,8 @@ def test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_start
         assert "record" not in _said(v["detail"]) and ("nothing was saved" in said or "could not save" in said)
         assert ("press save the setup when it starts again" in said) is by_hand
         assert ("press play again" in said) is not by_hand
+    if reason == "cancelled":
+        assert v["detail"] == "Nothing was saved."
 
 
 def test_a_setup_save_by_hand_is_worded_as_a_save_from_its_wait_to_its_end():
@@ -289,6 +291,8 @@ def test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_
         stopped.apply(m, 100.0 + i)
     assert "lag-doctor stopped this save: it did not answer." in views.recording_view(stopped, 200.0,
                                                                                      "ctrl+alt+l")["notes"]
+    stopped.apply({"t": "done", "reason": "cancelled", "code": 1, "session": None}, 110.0)
+    assert views.recording_view(stopped, 200.0, "ctrl+alt+l")["title"] == "Not saved"     # stopped by lag-doctor
 
 
 def test_the_app_follows_a_setup_save_to_its_end_through_the_real_channel(tmp_path):

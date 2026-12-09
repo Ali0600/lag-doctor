@@ -1454,7 +1454,9 @@ SETUP_SELF_WAITING = ("Start {title} yourself, the way you usually do. lag-docto
 SETUP_SELF_DETAILS = {"launching": SETUP_SELF_WAITING, "waiting": SETUP_SELF_WAITING}
 # Its ends: saved; saved, then the recorder failed (it is listed); and by hand or under Play, the game that did not
 # start, or already ran, naming the button that starts it again ("Save the setup when it starts" by hand).
+NOT_RECORDED_TITLE, NOT_SAVED_TITLE = "Not recorded", "Not saved"     # a save's own title for RECORDING_ENDS' other ends
 SETUP_ENDS = {"completed": ("Setup saved", "Saved the setup of {title}."),
+              "cancelled": ("Cancelled", "Nothing was saved."),
               "analysis_failed": ("Setup saved", "The setup of {title} was saved, but lag-doctor's recorder ended on "
                                                  "an error afterwards.")}
 SETUP_SELF_ENDS = {
@@ -1689,6 +1691,8 @@ def recording_view(state: Any, now: float, lag_key: str, log: Any = None,
             detail = _key_words(detail, state, key)
         if state.fault:
             title, detail = "Not recorded", "lag-doctor stopped it."
+        if setup and title == NOT_RECORDED_TITLE:         # every other way a save ends without its folder
+            title = NOT_SAVED_TITLE
         if said:
             detail += " What lag-doctor said is below."
         if failed and log is not None and state.unexplained:

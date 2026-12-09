@@ -1584,5 +1584,24 @@
   "tests": [
    "tests/test_watch_folder.py::test_how_a_setup_save_ended_is_told_apart_from_a_recording"
   ]
+ },
+ {
+  "name": "views: a save that ended any other way without its folder said Not recorded",
+  "file": "lagdoctor/app/views.py",
+  "old": "        if setup and title == NOT_RECORDED_TITLE:         # every other way a save ends without its folder",
+  "new": "        if False:",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again",
+   "tests/test_app_setup_saves.py::test_a_setup_save_saved_before_its_recorder_failed_is_said_saved_and_a_stop_names_the_save"
+  ]
+ },
+ {
+  "name": "views: a cancelled save said nothing was recorded",
+  "file": "lagdoctor/app/views.py",
+  "old": "              \"cancelled\": (\"Cancelled\", \"Nothing was saved.\"),\n",
+  "new": "",
+  "tests": [
+   "tests/test_app_setup_saves.py::test_a_setup_save_that_failed_is_said_as_a_save_naming_the_button_that_starts_it_again"
+  ]
  }
 ]
