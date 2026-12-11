@@ -1809,3 +1809,27 @@ leaves out `SWP_NOACTIVATE`. LagLab now makes them inside `out_of_sight.quiet`, 
 **Takeaway**: to keep a window from taking the focus, find every call that can activate it, a library's included, give
 it `WS_EX_NOACTIVATE` against the user's clicks, and prove the outcome with an outside watcher of the foreground, never
 with the window's own flags.
+
+### Reading a PC's setup needs no administrator rights; only tracing it does
+What a PC runs with can be read as an ordinary user: Windows' build and update, the BIOS, each GPU's driver, the
+settings in the registry, NVIDIA's driver settings (NVAPI, read only) and its driver number (NVML), the power plan and
+mode, and the displays' refresh rates. What needs administrator rights is watching events as they happen: ETW sessions
+such as PresentMon's frame timing and the kernel's network events.
+**Why it came up**: the owner wanted the PC's setup kept without recording a game, to check what changed when the frame
+rate drops. Read alone, lag-doctor's record of the setup took 0.3 to 0.6 s from an unelevated shell, with no section
+failing. So a setup save (`watch --setup-only`, PR #100) runs the recorder's front half (the store link, Play in's
+switch, the wait for the game) and then reads that record, with no UAC prompt, capture service, ETW session or trace
+lock.
+**Takeaway**: before building a feature on the elevated path, time the read it needs as an ordinary user. Reading
+state rarely needs rights; tracing events does.
+
+### Moving a test's assertions orphans the mutations that name the test
+A red-first mutation is paired with the tests it names, not with the assertions inside them. Move a test's assertions
+into another test and every mutation that names the first one still runs it, but that test no longer asserts what the
+mutation breaks, so the mutation survives. An anchor check, which reads the sabotaged code, cannot see it.
+**Why it came up**: PR #100's first review fixes put a new window test in the middle of the add-a-game test, and its
+last seven assertions (the Library's new game, Remove's first and second click) went with the new test.
+`add_game.json`'s "Remove at the first click" still named the add-a-game test. The second review read the diff of the
+test file against the specs and found it before the gate ran.
+**Takeaway**: when a change moves assertions between tests, grep the mutation specs for the old test's name, and point
+each mutation at the test that now asserts what it breaks, or move the assertions back.
